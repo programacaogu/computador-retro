@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Atualização do Computador Retrô
+Comment=Pesquisa o repositório no GitHub ao ligar e instala a versão mais recente
+Exec=sh -c "$HOME/computador-retro/atualizar-sistema.sh --ao-ligar"
+Icon=software-update-available
+Terminal=false
+X-GNOME-Autostart-enabled=true

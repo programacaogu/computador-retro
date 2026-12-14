@@ -1,0 +1,11 @@
+[Unit]
+Description=Computador Retro: pesquisar atualizacoes no GitHub ao ligar
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/computador-retro/atualizar-sistema.sh --ao-ligar
+
+[Install]
+WantedBy=default.target

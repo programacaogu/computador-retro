@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Abrir jogo no emulador certo
+Comment=Reconhece o sistema pela extensao e abre no emulador dele
+Exec=/workspaces/computador-retro/abrir-jogo %f
+Icon=applications-games
+Terminal=false
+Categories=Game;Emulator;
+MimeType=application/x-retro-jogo;application/x-ms-dos-executable;application/vnd.android.package-archive;

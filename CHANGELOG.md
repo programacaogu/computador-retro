@@ -1,0 +1,41 @@
+# Novidades do Computador Retrô
+
+## v6 — 2026-12-14
+
+- **Atualização automática ao ligar**: toda vez que o PC liga e você
+  entra, o sistema pesquisa o repositório `programacaogu/computador-retro`
+  no GitHub, compara a versão e, se tiver versão mais recente, baixa e
+  instala sozinho. Seus jogos e arquivos nunca são apagados.
+- **Tela de Atualizações nos Ajustes**: liga/desliga a atualização
+  automática, mostra a versão atual e a última verificação, e tem o
+  botão "Verificar agora".
+- Comando manual: `./atualizar-sistema.sh` (ou `--check` só para ver
+  se tem versão nova).
+- Semáforo clássico do MacBook nas janelas, página FIFA / Modo Game e
+  memória virtual até 16 GB, vindos da v5.
+
+## v5 — 2026-12-14
+
+- Semáforo vermelho/amarelo/verde no canto das janelas, igual ao macOS.
+- Página "FIFA / Modo Game" nos Ajustes e memória virtual até 16 GB.
+
+## v4 — 2026-12-14
+
+- Calculadora estilo Apple por dentro, ícones sem fundo preto, barra
+  superior única com todos os botões dentro dela.
+- Configuração Inicial: armazenamento, memória virtual e modos
+  Mais desempenho / Mais visual / Modo Game.
+
+## v3 — 2026-12-14
+
+- Apps mais Apple, mais Liquid Glass, desempenho otimizado.
+
+## v2 — 2026-12-14
+
+- Papel de parede estilo Apple, dock Liquid Glass, ícones maiores e
+  barra superior fina.
+
+## v1 — 2026-12-14
+
+- Sistema real com área de trabalho estilo iPad/Mac, Spotlight,
+  emuladores, navegador, calculadora, lembretes e multi-tela.

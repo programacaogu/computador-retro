@@ -1,0 +1,22 @@
+Coloque cada jogo na pasta do sistema dele:
+
+- nes/           Nintendo 8 bits (.nes)
+- snes/          Super Nintendo (.sfc, .smc)
+- gameboy/       Game Boy e Game Boy Color (.gb, .gbc)
+- gba/           Game Boy Advance (.gba)
+- n64/           Nintendo 64 (.n64, .z64)
+- nds/           Nintendo DS (.nds)
+- ps1/           PlayStation 1 (.cue, .chd, .iso)
+- ps2/           PlayStation 2 (.iso, precisa do PCSX2)
+- psp/           PSP (.cso, .iso)
+- gamecube-wii/  GameCube e Wii (.rvz, .wbfs, .iso)
+- mega-drive/    Mega Drive (.md, .gen)
+- dreamcast/     Dreamcast (.cdi, .gdi)
+- windows/       Programas de Windows (.exe, pelo Wine)
+- android/       Aplicativos de Android (.apk)
+
+Depois e so clicar duas vezes no jogo, ou rodar:
+./abrir-jogo jogos/snes/meu-jogo.sfc
+
+Use apenas copias dos jogos que voce possui. Este projeto nao traz
+jogos nem BIOS.

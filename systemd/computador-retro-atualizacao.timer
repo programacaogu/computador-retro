@@ -1,0 +1,10 @@
+[Unit]
+Description=Computador Retro: verificar atualizacoes todo dia tambem
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1d
+Persistent=true
+
+[Install]
+WantedBy=timers.target

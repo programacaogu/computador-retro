@@ -1,0 +1,14 @@
+# Nunca enviar jogos, ROMs, BIOS, segredos ou o sistema inteiro
+jogos/*
+!jogos/LEIA-ME.txt
+*.zip
+*.tar
+*.tar.gz
+*.xz
+*.iso
+*.img
+__pycache__/
+*.pyc
+github-token
+.token
+*.muse-github-snapshot-sync.json

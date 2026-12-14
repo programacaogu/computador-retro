@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-retro-jogo">
+    <comment>Jogo de videogame antigo</comment>
+    <glob pattern="*.nes"/>
+    <glob pattern="*.sfc"/>
+    <glob pattern="*.smc"/>
+    <glob pattern="*.gb"/>
+    <glob pattern="*.gbc"/>
+    <glob pattern="*.gba"/>
+    <glob pattern="*.n64"/>
+    <glob pattern="*.z64"/>
+    <glob pattern="*.v64"/>
+    <glob pattern="*.nds"/>
+    <glob pattern="*.cue"/>
+    <glob pattern="*.chd"/>
+    <glob pattern="*.pbp"/>
+    <glob pattern="*.md"/>
+    <glob pattern="*.gen"/>
+    <glob pattern="*.smd"/>
+    <glob pattern="*.cdi"/>
+    <glob pattern="*.gdi"/>
+    <glob pattern="*.rvz"/>
+    <glob pattern="*.wbfs"/>
+    <glob pattern="*.gcm"/>
+    <glob pattern="*.cso"/>
+    <glob pattern="*.xiso"/>
+  </mime-type>
+</mime-info>
