@@ -55,4 +55,5 @@ Name=Aquecer cache
 Exec=bash $(pwd)/aquecer-cache.sh
 X-GNOME-Autostart-enabled=true
 EOF
-echo "Visual Liquid Glass v3 aplicado: apps squircle de vidro, dock 72px, barra fina, Spotlight liquid."
+python3 aplicar-visual-macbook-v8.py "$HOME" || echo "AVISO: visual MacBook v8 nao aplicado."
+echo "Visual MacBook v8 aplicado: aurora padrao, suave e arredondado.": apps squircle de vidro, dock 72px, barra fina, Spotlight liquid."

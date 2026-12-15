@@ -59,7 +59,7 @@ for p in $PACOTES; do
     || echo "AVISO: nao consegui instalar $p nesta versao do Linux, seguindo sem ele."
 done
 
-chmod +x abrir-jogo atualizar-sistema.sh ajustar-graficos.sh memoria-otimizada.sh rom-1gb.sh otimizar-desempenho.sh aquecer-cache.sh instalar-pesados.sh aplicar-visual-ipad-mac.sh associacoes/instalar-associacoes.sh || true
+chmod +x abrir-jogo atualizar-sistema.sh ajustar-graficos.sh memoria-otimizada.sh rom-1gb.sh otimizar-desempenho.sh aquecer-cache.sh instalar-pesados.sh aplicar-visual-ipad-mac.sh aplicar-visual-macbook-v8.py apps/tela-bloqueio.py associacoes/instalar-associacoes.sh || true
 # Atualizacao automatica ao ligar: autostart na entrada + servico systemd
 # do usuario. Toda vez que ligar e entrar, pesquisa o repositorio no
 # GitHub (programacaogu/computador-retro) e instala a versao mais recente.

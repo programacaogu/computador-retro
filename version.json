@@ -2,13 +2,13 @@
   "branch": "main",
   "canal": "estavel",
   "data": "2026-12-15",
-  "nome": "v7",
+  "nome": "v8",
   "novidades": [
-    "Ajustes com todas as secoes do iPadOS 26 adaptadas ao Linux/UTM, marcando o que nao existe aqui",
-    "Tudo mais refinado e leve: menos pacotes duplicados, servicos leves, Liquid Glass Transparente/Tingido",
-    "Aparencia Claro/Escuro, Acessibilidade, Tela e Brilho, Papel de Parede, Foco, Multitarefa e Gestos funcionais",
-    "Atualizacao automatica ao ligar continua: pesquisa o GitHub e instala a versao mais recente"
+    "Visual de MacBook: suave, arredondado, desktop limpa, sem cara de terminal",
+    "Papel de parede aurora do Gustavo como padrao, na area de trabalho e na tela de bloqueio",
+    "Tela de bloqueio estilo Mac com relogio e usuario, dock amigavel com zoom, transicoes suaves",
+    "Ajustes completos do iPadOS 26 e atualizacao automatica ao ligar continuam"
   ],
   "repositorio": "programacaogu/computador-retro",
-  "versao": "7.0.0"
+  "versao": "8.0.0"
 }

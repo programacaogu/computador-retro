@@ -1,5 +1,17 @@
 # Novidades do Computador Retrô
 
+## v8 — 2026-12-15
+
+- **Cara de MacBook, não de experiência nerd**: desktop limpa, sem
+  terminal na dock, nomes amigáveis, tudo suave e bem arredondado,
+  semáforo nas janelas, barra superior e dock Liquid Glass com zoom.
+- **Papel de parede aurora** (a foto que o Gustavo mandou) como
+  padrão na área de trabalho e na tela de bloqueio, com relógio e
+  usuário estilo Mac.
+- Transições suaves de janela e Spotlight, mantendo o sistema leve.
+- Pacote UTM SE novo: `computador-retro-utm-se-v8.zip`, máquina
+  `ComputadorRetroV8.utm`, tela `ramfb`.
+
 ## v7 — 2026-12-15
 
 - **Tudo mais refinado e leve**: instalação padrão sem duplicados
