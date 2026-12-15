@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Instala os emuladores leves e as associacoes, cabendo em 1 GB de ROM.
+# v7 refinado e leve: um navegador, uma calculadora (a nossa, estilo
+# Apple), um tema. Pesados (Wine, Chromium, Dolphin) ficam no
+# instalar-pesados.sh, fora da instalacao padrao.
 # ROM e armazenamento, nao RAM. Wine, navegador pesado e emulador pesado
 # ficam no instalar-pesados.sh, fora do limite de 1 GB. Nao instala PS3.
 set -u
@@ -24,21 +26,12 @@ libretro-stella2014
 libretro-dosbox-pure
 libretro-vice
 scummvm
-dolphin-emu
-wine
-winetricks
-chromium
-firefox-esr
-gnome-calculator
-gnome-calendar
-endeavour
 arandr
 xfce4-display-settings
 earlyoom
 zram-tools
 xdg-utils
 falkon
-galculator
 thunar
 mousepad
 xfce4-terminal
@@ -58,7 +51,6 @@ librsvg2-common
 dconf-cli
 papirus-icon-theme
 materia-gtk-theme
-arc-theme
 python3-pil
 "
 for p in $PACOTES; do

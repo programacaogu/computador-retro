@@ -1,26 +1,36 @@
 #!/usr/bin/env python3
-"""Ajustes e Configuracao Inicial estilo macOS, em portugues.
+"""Ajustes v7 do Computador Retro, em portugues.
 
-Mostra armazenamento, RAM e memoria virtual; deixa escolher quanto de
-memoria virtual (zram/swap) e o modo: Mais desempenho, Mais visual ou
-Modo Game. Salva em ~/.config/computador-retro/config.json e aplica o
-que da para aplicar na hora (compositor, RetroArch, cache); memoria
-virtual nova vale no proximo login/boot, e isso fica escrito na tela.
+Barra lateral com as secoes do iPadOS 26 adaptadas honestamente ao
+Linux/UTM: o que funciona de verdade aplica na hora (aparencia,
+acessibilidade, tela, papel de parede, notificacoes, foco, busca,
+multitarefa, memoria virtual, modos, atualizacoes pelo GitHub);
+o que nao existe neste sistema (celular, Apple Pencil, Face ID,
+Carteira/Apple Pay, iCloud, Siri/Inteligencia) aparece marcado como
+indisponivel, sem fingir que funciona.
 """
-import json, os, shutil, subprocess, sys, tkinter as tk
+import hashlib, json, os, platform, shutil, subprocess, sys, time
+import tkinter as tk
 
 CONFIG_DIR = os.path.expanduser("~/.config/computador-retro")
 CONFIG = os.path.join(CONFIG_DIR, "config.json")
-BG = "#f5f5f7"; CARD = "#ffffff"; TXT = "#1d1d1f"; SUB = "#6e6e73"
-AZUL = "#0071e3"; LARANJA = "#ff9f0a"; VERDE = "#30d158"; ROXO = "#bf5af2"
+PADRAO = {"memoria_virtual_gb": 4, "modo": "visual", "configurado": False,
+          "atualizacoes_automaticas": True, "aparencia": "claro",
+          "liquid_glass": "transparente", "tamanho_texto": 12}
 
 def ler_config():
+    dados = dict(PADRAO)
     try:
         with open(CONFIG, encoding="utf-8") as f:
-            return json.load(f)
+            dados.update(json.load(f))
     except Exception:
-        return {"memoria_virtual_gb": 2, "modo": "visual", "configurado": False,
-                "atualizacoes_automaticas": True}
+        pass
+    return dados
+
+def salvar_config(dados):
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    with open(CONFIG, "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=2)
 
 def gb(n):
     return f"{n / 1e9:.1f}".replace(".", ",") + " GB"
@@ -36,346 +46,699 @@ def memoria():
         pass
     return info
 
+def rodar(cmd, timeout=6):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return (r.stdout or "").strip()
+    except Exception:
+        return ""
+
+def xfconf(canal, prop, valor):
+    tipo = "bool" if valor in ("true", "false") else "int" if str(valor).isdigit() else "string"
+    rodar(["xfconf-query", "-c", canal, "-p", prop, "-n", "-t", tipo, "-s", str(valor)], 4)
+
+def versao_atual():
+    for caminho in [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "version.json"),
+                    os.path.expanduser("~/computador-retro/version.json")]:
+        try:
+            with open(caminho, encoding="utf-8") as f:
+                return json.load(f)["versao"]
+        except Exception:
+            continue
+    return "7.0.0"
+
+def info_rede():
+    rota = rodar(["ip", "route", "show", "default"])
+    if rota:
+        partes = rota.split()
+        iface = partes[partes.index("dev") + 1] if "dev" in partes else "rede"
+        return f"Conectado ({iface})"
+    return "Sem conexão detectada"
+
+def info_bateria():
+    base = "/sys/class/power_supply"
+    try:
+        for nome in sorted(os.listdir(base)):
+            if nome.startswith("BAT"):
+                cap = open(os.path.join(base, nome, "capacity")).read().strip()
+                estado = open(os.path.join(base, nome, "status")).read().strip()
+                return f"{cap}% • {estado}"
+    except Exception:
+        pass
+    return "Sem bateria detectada (UTM usa a bateria do iPad)"
+
+def info_bluetooth():
+    saida = rodar(["bluetoothctl", "show"])
+    if "Powered: yes" in saida:
+        return "Ligado"
+    if saida:
+        return "Desligado ou sem adaptador"
+    return "Sem adaptador detectado no UTM"
+
+# id, titulo, cor, descricao curta
+SECOES = [
+    ("conta", "Gustavo", "#8e8e93", "Conta e nome do aparelho"),
+    ("aviao", "Modo Avião", "#ff9f0a", "Desliga as conexões sem fio"),
+    ("wifi", "Wi-Fi", "#0a84ff", "Rede sem fio do UTM"),
+    ("bluetooth", "Bluetooth", "#0a84ff", "Acessórios sem fio"),
+    ("celular", "Celular", "#30d158", "Dados móveis"),
+    ("hotspot", "Acesso Pessoal", "#30d158", "Compartilhar internet"),
+    ("bateria", "Bateria", "#30d158", "Nível e economia de energia"),
+    ("geral", "Geral", "#8e8e93", "Sobre, armazenamento, idioma e mais"),
+    ("acessibilidade", "Acessibilidade", "#0a84ff", "Visão, audição, mobilidade e fala"),
+    ("aparencia", "Aparência", "#bf5af2", "Claro, escuro e Liquid Glass"),
+    ("pencil", "Apple Pencil", "#ff9f0a", "Caneta do iPad"),
+    ("camera", "Câmera", "#8e8e93", "Foto e vídeo"),
+    ("controle", "Central de Controle", "#8e8e93", "Atalhos rápidos"),
+    ("tela", "Tela e Brilho", "#0a84ff", "Brilho, Night Shift e bloqueio"),
+    ("inicio", "Tela de Início", "#bf5af2", "Ícones e dock"),
+    ("multitarefa", "Multitarefa e Gestos", "#8e8e93", "Janelas e Stage Manager"),
+    ("busca", "Busca", "#8e8e93", "Spotlight"),
+    ("siri", "Siri e Inteligência", "#bf5af2", "Assistente"),
+    ("papel", "Papel de Parede", "#64d2ff", "Fundo da área de trabalho"),
+    ("notificacoes", "Notificações", "#ff453a", "Avisos dos apps"),
+    ("sons", "Sons", "#ff453a", "Volume e sons do sistema"),
+    ("foco", "Foco", "#bf5af2", "Não perturbe"),
+    ("tempo", "Tempo de Uso", "#bf5af2", "Limites e relatórios"),
+    ("codigo", "Face ID e Código", "#30d158", "Bloqueio do aparelho"),
+    ("privacidade", "Privacidade e Segurança", "#0a84ff", "Permissões"),
+    ("game", "Game Center e Modo Game", "#30d158", "Jogos e FIFA"),
+    ("icloud", "iCloud", "#64d2ff", "Nuvem da Apple"),
+    ("carteira", "Carteira e Apple Pay", "#1d1d1f", "Pagamentos"),
+    ("loja", "App Store", "#0a84ff", "Loja de aplicativos"),
+    ("senhas", "Senhas", "#8e8e93", "Senhas salvas"),
+    ("apps", "Apps", "#8e8e93", "Ajustes por aplicativo"),
+    ("memoria", "Memória Virtual", "#bf5af2", "0,5 a 16 GB"),
+    ("desempenho", "Desempenho e Modos", "#ff9f0a", "Desempenho, visual ou game"),
+    ("atualizacoes", "Atualizações", "#0a84ff", "GitHub ao ligar"),
+]
+
+INDISPONIVEL = {
+    "celular": "Este sistema roda no UTM e usa a internet do iPad. Não há chip nem dados móveis aqui dentro.",
+    "hotspot": "Quem compartilha a internet é o iPad. Dentro do UTM a rede já vem compartilhada.",
+    "pencil": "O Apple Pencil é do iPad e não aparece dentro do UTM SE. Use o toque como mouse.",
+    "camera": "Nenhuma câmera foi detectada dentro do UTM. A câmera continua sendo a do iPad.",
+    "siri": "Siri e Inteligência da Apple não existem no Linux. A Busca/Spotlight faz a parte de encontrar apps e arquivos.",
+    "icloud": "iCloud não existe no Linux. Seus arquivos ficam no disco da máquina e as atualizações vêm do GitHub.",
+    "carteira": "Carteira e Apple Pay são serviços da Apple e não funcionam dentro do UTM/Linux.",
+    "loja": "Não há App Store aqui. Apps novos entram pelo setup/atualização do repositório no GitHub.",
+}
+
 class Ajustes(tk.Tk):
-    def __init__(self, inicial=False, abrir_fifa=False, abrir_atualizacoes=False):
+    def __init__(self, inicial=False, abrir_fifa=False, abrir_atualizacoes=False, pagina=None):
         super().__init__(className="liquid-ajustes")
+        self.cfg = ler_config()
         self.inicial = inicial
-        self.abrir_fifa = abrir_fifa
-        self.abrir_atualizacoes = abrir_atualizacoes
-        self.config_atual = ler_config()
+        escuro = self.cfg.get("aparencia") == "escuro"
+        self.BG = "#1c1c1e" if escuro else "#f5f5f7"
+        self.CARD = "#2c2c2e" if escuro else "#ffffff"
+        self.LADO = "#242426" if escuro else "#ececf0"
+        self.TXT = "#f5f5f7" if escuro else "#1d1d1f"
+        self.SUB = "#aeaeb2" if escuro else "#6e6e73"
+        self.BORDA = "#48484a" if escuro else "#d9d9de"
+        self.AZUL = "#0a84ff"
+        self.fonte = int(self.cfg.get("tamanho_texto", 12))
         self.title("Configuração Inicial" if inicial else "Ajustes")
-        self.configure(bg=BG)
-        self.geometry("900x660+190+34")
-        self.minsize(900, 640)
-        # barra lateral estilo macOS
-        lateral = tk.Frame(self, bg="#ececf0", width=230)
-        lateral.pack(side="left", fill="y"); lateral.pack_propagate(False)
-        tk.Label(lateral, text="Computador\nRetrô", bg="#ececf0", fg=TXT,
-                 font=("Noto Sans", 22, "bold"), justify="left").pack(
-                     anchor="w", padx=24, pady=(30, 6))
-        tk.Label(lateral, text="Gustavo", bg="#ececf0", fg=SUB,
-                 font=("Noto Sans", 13)).pack(anchor="w", padx=24, pady=(0, 26))
-        self.pagina_atual = ("fifa" if getattr(self, "abrir_fifa", False)
-                             else "atualizacoes" if abrir_atualizacoes
-                             else "geral")
-        self.itens_lateral = {}
-        for nome, cor, pagina in [("Armazenamento", AZUL, "geral"),
-                                  ("Memória Virtual", ROXO, "geral"),
-                                  ("Desempenho", LARANJA, "geral"),
-                                  ("Modo Game", VERDE, "geral"),
-                                  ("Atualizações", AZUL, "atualizacoes"),
-                                  ("FIFA / Modo Game", VERDE, "fifa")]:
-            linha = tk.Frame(lateral, bg="#ececf0", cursor="hand2")
-            linha.pack(fill="x", padx=18, pady=5)
-            tk.Canvas(linha, width=14, height=14, bg="#ececf0",
-                      highlightthickness=0).pack(side="left")
-            ponto = linha.winfo_children()[0]
-            ponto.create_oval(2, 2, 12, 12, fill=cor, outline="")
-            rotulo = tk.Label(linha, text=nome, bg="#ececf0", fg=TXT,
-                              font=("Noto Sans", 14), cursor="hand2")
-            rotulo.pack(side="left", padx=8)
-            for w in (linha, rotulo, ponto):
-                w.bind("<Button-1>", lambda e, p=pagina: self.mostrar_pagina(p))
-            self.itens_lateral[nome] = rotulo
-        tk.Label(lateral, text="Visual Liquid Glass\nEmuladores • Spotlight\nLembretes • Multi-tela",
-                 bg="#ececf0", fg=SUB, font=("Noto Sans", 11), justify="left").pack(
-                     anchor="w", padx=24, pady=30)
+        self.configure(bg=self.BG)
+        self.geometry("980x700+150+20")
+        self.minsize(920, 640)
+        self._montar_lateral()
+        self.container = tk.Frame(self, bg=self.BG)
+        self.container.pack(side="left", fill="both", expand=True)
+        self.paginas = {}
+        inicial_pagina = pagina or ("game" if abrir_fifa else
+                                    "atualizacoes" if abrir_atualizacoes else "geral")
+        self.mostrar(inicial_pagina)
 
-        container = tk.Frame(self, bg=BG)
-        container.pack(side="left", fill="both", expand=True)
-        self.pagina_geral = tk.Frame(container, bg=BG)
-        self.pagina_fifa = tk.Frame(container, bg=BG)
-        self.pagina_atualizacoes = tk.Frame(container, bg=BG)
-        principal = self.pagina_geral
-        titulo = "Bem-vindo ao Computador Retrô" if inicial else "Ajustes do Sistema"
-        tk.Label(principal, text=titulo, bg=BG, fg=TXT,
-                 font=("Noto Sans", 23, "bold")).pack(anchor="w", padx=34, pady=(20, 2))
-        tk.Label(principal, text="Escolha o armazenamento, a memória virtual e o modo de uso.",
-                 bg=BG, fg=SUB, font=("Noto Sans", 13)).pack(anchor="w", padx=34, pady=(0, 10))
+    # ---------- lateral ----------
+    def _montar_lateral(self):
+        lado = tk.Frame(self, bg=self.LADO, width=272)
+        lado.pack(side="left", fill="y"); lado.pack_propagate(False)
+        tk.Label(lado, text="Ajustes", bg=self.LADO, fg=self.TXT,
+                 font=("Noto Sans", 24, "bold")).pack(anchor="w", padx=22, pady=(22, 8))
+        self.busca = tk.Entry(lado, font=("Noto Sans", 12), relief="flat",
+                              bg=self.CARD, fg=self.TXT, insertbackground=self.TXT)
+        self.busca.pack(fill="x", padx=18, pady=(0, 10), ipady=6)
+        self.busca.insert(0, "Buscar")
+        self.busca.bind("<FocusIn>", lambda e: self.busca.delete(0, "end")
+                        if self.busca.get() == "Buscar" else None)
+        self.busca.bind("<KeyRelease>", lambda e: self._filtrar())
+        tela = tk.Canvas(lado, bg=self.LADO, highlightthickness=0, width=272)
+        barra = tk.Scrollbar(lado, orient="vertical", command=tela.yview)
+        self.lista = tk.Frame(tela, bg=self.LADO)
+        self.lista.bind("<Configure>", lambda e: tela.configure(scrollregion=tela.bbox("all")))
+        tela.create_window((0, 0), window=self.lista, anchor="nw", width=258)
+        tela.configure(yscrollcommand=barra.set)
+        tela.pack(side="left", fill="both", expand=True)
+        barra.pack(side="right", fill="y")
+        tela.bind_all("<MouseWheel>", lambda e: tela.yview_scroll(int(-e.delta / 120), "units"))
+        self.linhas = {}
+        for sid, titulo, cor, _desc in SECOES:
+            linha = tk.Frame(self.lista, bg=self.LADO, cursor="hand2")
+            linha.pack(fill="x", padx=10, pady=1)
+            c = tk.Canvas(linha, width=26, height=26, bg=self.LADO, highlightthickness=0)
+            c.create_oval(2, 2, 24, 24, fill=cor, outline="")
+            c.create_text(13, 13, text=titulo[0], fill="white",
+                          font=("Noto Sans", 11, "bold"))
+            c.pack(side="left", padx=(4, 8), pady=4)
+            rot = tk.Label(linha, text=titulo, bg=self.LADO, fg=self.TXT,
+                           font=("Noto Sans", 12), cursor="hand2", anchor="w")
+            rot.pack(side="left", fill="x", expand=True)
+            for w in (linha, rot, c):
+                w.bind("<Button-1>", lambda e, s=sid: self.mostrar(s))
+            self.linhas[sid] = linha
 
-        # cartao armazenamento + memoria
-        cartao = tk.Frame(principal, bg=CARD, highlightbackground="#d9d9de",
-                          highlightthickness=1)
-        cartao.pack(fill="x", padx=34, pady=6)
-        casa = os.path.expanduser("~")
-        uso = shutil.disk_usage("/" if casa.startswith("/tmp") else casa)
-        mem = memoria()
-        ram_total = mem.get("MemTotal", 0); ram_livre = mem.get("MemAvailable", 0)
-        swap_total = mem.get("SwapTotal", 0)
-        tk.Label(cartao, text="Armazenamento", bg=CARD, fg=TXT,
-                 font=("Noto Sans", 16, "bold")).pack(anchor="w", padx=22, pady=(12, 2))
-        tk.Label(cartao, text=f"{gb(uso.used)} usados de {gb(uso.total)}  •  {gb(uso.free)} livres",
-                 bg=CARD, fg=SUB, font=("Noto Sans", 12)).pack(anchor="w", padx=22)
-        barra = tk.Canvas(cartao, height=12, bg="#e8e8ed", highlightthickness=0)
-        barra.pack(fill="x", padx=22, pady=(8, 4))
-        self.after(100, lambda: self._barra(barra, uso.used / max(uso.total, 1), AZUL))
-        tk.Label(cartao, text=(f"RAM: {gb(ram_total - ram_livre)} usados de {gb(ram_total)}"
-                               f"   •   Memória virtual atual: {gb(swap_total)}"),
-                 bg=CARD, fg=SUB, font=("Noto Sans", 12)).pack(anchor="w", padx=22, pady=(2, 12))
-
-        # memoria virtual
-        cartao2 = tk.Frame(principal, bg=CARD, highlightbackground="#d9d9de",
-                           highlightthickness=1)
-        cartao2.pack(fill="x", padx=34, pady=6)
-        tk.Label(cartao2, text="Memória Virtual", bg=CARD, fg=TXT,
-                 font=("Noto Sans", 16, "bold")).pack(anchor="w", padx=22, pady=(12, 2))
-        tk.Label(cartao2, text="Quanto de memória virtual você quer? Mais ajuda a abrir "
-                               "vários apps e jogos sem travar. Pode ir até 16 GB: "
-                               "2 GB de RAM + 16 GB virtual = 18 GB de capacidade, "
-                               "mas virtual é bem mais lenta que RAM de verdade e "
-                               "ocupa espaço em disco. O ponto ideal é 4 a 8 GB.",
-                 bg=CARD, fg=SUB, font=("Noto Sans", 12), wraplength=520,
-                 justify="left").pack(anchor="w", padx=22)
-        self.vm = tk.DoubleVar(value=float(self.config_atual.get("memoria_virtual_gb", 2)))
-        opcoes = tk.Frame(cartao2, bg=CARD); opcoes.pack(anchor="w", padx=22, pady=(6, 12))
-        for valor in (0.5, 1, 2, 4, 8, 16):
-            rotulo = f"{str(valor).replace('.', ',')} GB"
-            tk.Radiobutton(opcoes, text=rotulo, variable=self.vm, value=valor,
-                           bg=CARD, fg=TXT, font=("Noto Sans", 12),
-                           selectcolor="#e8e8ed", activebackground=CARD).pack(side="left", padx=4)
-
-        # modo
-        cartao3 = tk.Frame(principal, bg=CARD, highlightbackground="#d9d9de",
-                           highlightthickness=1)
-        cartao3.pack(fill="x", padx=34, pady=6)
-        tk.Label(cartao3, text="Modo de Uso", bg=CARD, fg=TXT,
-                 font=("Noto Sans", 16, "bold")).pack(anchor="w", padx=22, pady=(12, 6))
-        self.modo = tk.StringVar(value=self.config_atual.get("modo", "visual"))
-        modos = [
-            ("desempenho", "Mais desempenho", "Menos efeito, mais RAM livre."),
-            ("visual", "Mais visual", "Liquid Glass completo e bonito."),
-            ("game", "Modo Game", "Emulador em primeiro lugar."),
-        ]
-        for valor, nome, desc in modos:
-            linha = tk.Frame(cartao3, bg=CARD); linha.pack(fill="x", padx=22, pady=3)
-            tk.Radiobutton(linha, text=nome, variable=self.modo, value=valor,
-                           bg=CARD, fg=TXT, font=("Noto Sans", 14, "bold"),
-                           selectcolor="#e8e8ed", activebackground=CARD).pack(side="left")
-            tk.Label(linha, text=desc, bg=CARD, fg=SUB,
-                     font=("Noto Sans", 12)).pack(side="left", padx=10)
-        tk.Frame(cartao3, bg=CARD, height=6).pack()
-
-        self.status = tk.Label(principal, text="", bg=BG, fg=SUB, font=("Noto Sans", 12),
-                               wraplength=560, justify="left")
-        self.status.pack(anchor="w", padx=34, pady=(10, 4))
-        botao = tk.Button(principal, text="Aplicar e Salvar", command=self.aplicar,
-                          bg=AZUL, fg="white", font=("Noto Sans", 15, "bold"),
-                          relief="flat", padx=26, pady=10, cursor="hand2",
-                          activebackground="#0077ed", activeforeground="white")
-        botao.pack(anchor="e", padx=34, pady=(2, 20))
-        self._montar_pagina_fifa()
-        self._montar_pagina_atualizacoes()
-        self.mostrar_pagina(self.pagina_atual)
-
-    def mostrar_pagina(self, pagina):
-        self.pagina_atual = pagina
-        paginas = {"geral": self.pagina_geral, "fifa": self.pagina_fifa,
-                   "atualizacoes": self.pagina_atualizacoes}
-        for nome, quadro in paginas.items():
-            if nome == pagina:
-                quadro.pack(fill="both", expand=True)
+    def _filtrar(self):
+        termo = self.busca.get().strip().lower()
+        for sid, titulo, _c, _d in SECOES:
+            if termo in ("", "buscar") or termo in titulo.lower():
+                self.linhas[sid].pack(fill="x", padx=10, pady=1)
             else:
-                quadro.pack_forget()
+                self.linhas[sid].pack_forget()
 
-    def _versao_atual(self):
-        for caminho in [os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                     "..", "version.json"),
-                        os.path.expanduser("~/computador-retro/version.json")]:
-            try:
-                with open(caminho, encoding="utf-8") as f:
-                    return json.load(f)["versao"]
-            except Exception:
-                continue
-        return "?"
+    # ---------- pecas ----------
+    def _pagina(self, titulo, subtitulo=""):
+        p = tk.Frame(self.container, bg=self.BG)
+        tk.Label(p, text=titulo, bg=self.BG, fg=self.TXT,
+                 font=("Noto Sans", 24, "bold")).pack(anchor="w", padx=32, pady=(22, 2))
+        if subtitulo:
+            tk.Label(p, text=subtitulo, bg=self.BG, fg=self.SUB,
+                     font=("Noto Sans", self.fonte), wraplength=600,
+                     justify="left").pack(anchor="w", padx=32, pady=(0, 10))
+        corpo = tk.Frame(p, bg=self.BG)
+        corpo.pack(fill="both", expand=True)
+        return p, corpo
 
-    def _montar_pagina_atualizacoes(self):
-        p = self.pagina_atualizacoes
-        tk.Label(p, text="Atualizações", bg=BG, fg=TXT,
-                 font=("Noto Sans", 23, "bold")).pack(anchor="w", padx=34, pady=(20, 2))
-        tk.Label(p, text="Toda vez que você ligar o PC, o sistema pesquisa o "
-                         "repositório no GitHub e instala a versão mais recente.",
-                 bg=BG, fg=SUB, font=("Noto Sans", 13), wraplength=540,
-                 justify="left").pack(anchor="w", padx=34, pady=(0, 10))
-        cartao = tk.Frame(p, bg=CARD, highlightbackground="#d9d9de",
+    def _cartao(self, pai, titulo=""):
+        cartao = tk.Frame(pai, bg=self.CARD, highlightbackground=self.BORDA,
                           highlightthickness=1)
-        cartao.pack(fill="x", padx=34, pady=6)
-        tk.Label(cartao, text=f"Versão atual: {self._versao_atual()}",
-                 bg=CARD, fg=TXT, font=("Noto Sans", 16, "bold")).pack(
-                     anchor="w", padx=22, pady=(12, 2))
-        tk.Label(cartao, text="Repositório: github.com/programacaogu/computador-retro",
-                 bg=CARD, fg=SUB, font=("Noto Sans", 12)).pack(anchor="w", padx=22)
-        self.auto_update = tk.BooleanVar(
-            value=bool(self.config_atual.get("atualizacoes_automaticas", True)))
-        tk.Checkbutton(cartao, text="Atualizações automáticas ao ligar",
-                       variable=self.auto_update, command=self._salvar_auto_update,
-                       bg=CARD, fg=TXT, font=("Noto Sans", 14, "bold"),
-                       selectcolor="#e8e8ed", activebackground=CARD).pack(
-                           anchor="w", padx=22, pady=(10, 2))
-        tk.Label(cartao, text="Ligado: ao entrar, ele procura versão nova e "
-                              "instala sozinho, sem apagar seus jogos. "
-                              "Desligado: só atualiza quando você mandar.",
-                 bg=CARD, fg=SUB, font=("Noto Sans", 12), wraplength=520,
-                 justify="left").pack(anchor="w", padx=22, pady=(0, 12))
-        cartao2 = tk.Frame(p, bg=CARD, highlightbackground="#d9d9de",
-                           highlightthickness=1)
-        cartao2.pack(fill="x", padx=34, pady=6)
-        self.status_update = tk.Label(cartao2, text=self._texto_status_update(),
-                                      bg=CARD, fg=SUB, font=("Noto Sans", 12),
-                                      wraplength=520, justify="left")
-        self.status_update.pack(anchor="w", padx=22, pady=(12, 6))
-        tk.Button(cartao2, text="Verificar agora", command=self._verificar_agora,
-                  bg=AZUL, fg="white", font=("Noto Sans", 14, "bold"),
-                  relief="flat", padx=22, pady=9, cursor="hand2",
-                  activebackground="#0077ed", activeforeground="white").pack(
-                      anchor="w", padx=22, pady=(2, 12))
-        tk.Label(p, text="Se o repositório for privado, ele precisa de um token "
-                         "somente leitura em ~/.config/computador-retro/github-token. "
-                         "Se for público, funciona sem senha nenhuma.",
-                 bg=BG, fg=SUB, font=("Noto Sans", 11), wraplength=540,
-                 justify="left").pack(anchor="w", padx=34, pady=(8, 4))
-        tk.Button(p, text="Voltar aos Ajustes",
-                  command=lambda: self.mostrar_pagina("geral"),
-                  bg=AZUL, fg="white", font=("Noto Sans", 14, "bold"),
-                  relief="flat", padx=22, pady=9, cursor="hand2",
-                  activebackground="#0077ed", activeforeground="white").pack(
-                      anchor="e", padx=34, pady=(10, 20))
+        cartao.pack(fill="x", padx=32, pady=5)
+        if titulo:
+            tk.Label(cartao, text=titulo, bg=self.CARD, fg=self.TXT,
+                     font=("Noto Sans", 15, "bold")).pack(anchor="w", padx=20, pady=(12, 4))
+        return cartao
 
-    def _texto_status_update(self):
+    def _texto(self, pai, texto, negrito=False, tamanho=None):
+        tk.Label(pai, text=texto, bg=self.CARD, fg=self.TXT if negrito else self.SUB,
+                 font=("Noto Sans", tamanho or self.fonte, "bold" if negrito else "normal"),
+                 wraplength=590, justify="left").pack(anchor="w", padx=20, pady=3)
+
+    def _info(self, pai, nome, valor):
+        linha = tk.Frame(pai, bg=self.CARD); linha.pack(fill="x", padx=20, pady=4)
+        tk.Label(linha, text=nome, bg=self.CARD, fg=self.TXT,
+                 font=("Noto Sans", self.fonte)).pack(side="left")
+        tk.Label(linha, text=str(valor), bg=self.CARD, fg=self.SUB,
+                 font=("Noto Sans", self.fonte)).pack(side="right")
+
+    def _toggle(self, pai, chave, nome, desc="", padrao=False, ao_mudar=None):
+        var = tk.BooleanVar(value=bool(self.cfg.get(chave, padrao)))
+        linha = tk.Frame(pai, bg=self.CARD); linha.pack(fill="x", padx=20, pady=4)
+        caixa = tk.Frame(linha, bg=self.CARD); caixa.pack(side="left", fill="x", expand=True)
+        tk.Label(caixa, text=nome, bg=self.CARD, fg=self.TXT,
+                 font=("Noto Sans", self.fonte), anchor="w").pack(anchor="w")
+        if desc:
+            tk.Label(caixa, text=desc, bg=self.CARD, fg=self.SUB,
+                     font=("Noto Sans", 10), wraplength=470, justify="left",
+                     anchor="w").pack(anchor="w")
+        def mudou():
+            self.cfg[chave] = bool(var.get()); salvar_config(self.cfg)
+            if ao_mudar:
+                ao_mudar(bool(var.get()))
+        tk.Checkbutton(linha, variable=var, command=mudou, bg=self.CARD,
+                       activebackground=self.CARD, selectcolor=self.AZUL,
+                       relief="flat").pack(side="right")
+        return var
+
+    def _radio(self, pai, chave, opcoes, ao_mudar=None):
+        var = tk.StringVar(value=str(self.cfg.get(chave, opcoes[0][0])))
+        linha = tk.Frame(pai, bg=self.CARD); linha.pack(fill="x", padx=20, pady=6)
+        for valor, nome in opcoes:
+            def mudou(v=valor):
+                self.cfg[chave] = v; salvar_config(self.cfg)
+                if ao_mudar:
+                    ao_mudar(v)
+            tk.Radiobutton(linha, text=nome, variable=var, value=valor, command=mudou,
+                           bg=self.CARD, fg=self.TXT, font=("Noto Sans", self.fonte),
+                           selectcolor=self.BORDA, activebackground=self.CARD).pack(
+                               side="left", padx=5)
+        return var
+
+    def _botao(self, pai, nome, comando):
+        tk.Button(pai, text=nome, command=comando, bg=self.AZUL, fg="white",
+                  font=("Noto Sans", 13, "bold"), relief="flat", padx=20, pady=8,
+                  cursor="hand2", activebackground="#0077ed",
+                  activeforeground="white").pack(anchor="w", padx=20, pady=8)
+
+    def _indisponivel(self, corpo, sid):
+        cartao = self._cartao(corpo, "Indisponível neste sistema")
+        self._texto(cartao, INDISPONIVEL[sid])
+        tk.Frame(cartao, bg=self.CARD, height=8).pack()
+
+    # ---------- aplicar de verdade ----------
+    def _aplicar_acessibilidade(self, _v=None):
+        xfconf("xfwm4", "/general/use_compositing",
+               "false" if self.cfg.get("reduzir_transparencia") else "true")
+        xfconf("xsettings", "/Gtk/FontName",
+               f"Noto Sans {14 if self.cfg.get('texto_negrito') else self.fonte}")
+        xfconf("xfce4-desktop", "/desktop-icons/icon-size",
+               "64" if self.cfg.get("zoom") else "48")
+
+    def _aplicar_aparencia(self, _v=None):
+        tema = "Materia-dark" if self.cfg.get("aparencia") == "escuro" else "Materia-light"
+        xfconf("xsettings", "/Net/ThemeName", tema)
+        tintado = self.cfg.get("liquid_glass") == "tingido"
+        xfconf("xfwm4", "/general/frame_opacity", "100" if tintado else "92")
+
+    def _aplicar_modo(self, modo):
+        self.cfg["modo"] = modo; salvar_config(self.cfg)
+        xfconf("xfwm4", "/general/use_compositing",
+               "true" if modo == "visual" else "false")
+        retro = os.path.expanduser("~/.config/retroarch"); os.makedirs(retro, exist_ok=True)
+        with open(os.path.join(retro, "modo.cfg"), "w", encoding="utf-8") as f:
+            f.write('video_shader_enable = "false"\nvideo_threaded = "true"\n'
+                    'audio_latency = "64"\n')
+
+    # ---------- paginas ----------
+    def mostrar(self, sid):
+        for p in self.paginas.values():
+            p.pack_forget()
+        if sid not in self.paginas:
+            self.paginas[sid] = self._construir(sid)
+        self.paginas[sid].pack(fill="both", expand=True)
+
+    def _construir(self, sid):
+        titulo = dict((s[0], s[1]) for s in SECOES)[sid]
+        desc = dict((s[0], s[3]) for s in SECOES)[sid]
+        p, corpo = self._pagina(titulo, desc)
+        if sid in INDISPONIVEL:
+            self._indisponivel(corpo, sid); return p
+        metodo = getattr(self, f"_sec_{sid}", None)
+        if metodo:
+            metodo(corpo)
+        else:
+            cartao = self._cartao(corpo)
+            self._texto(cartao, desc)
+            tk.Frame(cartao, bg=self.CARD, height=8).pack()
+        return p
+
+    def _sec_conta(self, corpo):
+        c = self._cartao(corpo, "Gustavo")
+        self._info(c, "Nome do aparelho", "Computador Retrô")
+        self._info(c, "Usuário", os.environ.get("USER", "gustavo"))
+        self._info(c, "Versão do sistema", versao_atual())
+        self._texto(c, "Sem conta da Apple aqui dentro: atualizações vêm do "
+                       "repositório programacaogu/computador-retro no GitHub.")
+        tk.Frame(c, bg=self.CARD, height=8).pack()
+
+    def _sec_aviao(self, corpo):
+        c = self._cartao(corpo)
+        self._toggle(c, "modo_aviao", "Modo Avião",
+                     "Registra a preferência; a rede do UTM é controlada pelo iPad.")
+        tk.Frame(c, bg=self.CARD, height=8).pack()
+
+    def _sec_wifi(self, corpo):
+        c = self._cartao(corpo, "Rede")
+        self._info(c, "Estado", info_rede())
+        self._toggle(c, "wifi", "Wi-Fi", "Rede compartilhada do UTM SE.", True)
+        self._texto(c, "O Wi-Fi de verdade é o do iPad; o UTM entrega a internet "
+                       "pra máquina pela rede compartilhada.")
+        tk.Frame(c, bg=self.CARD, height=8).pack()
+
+    def _sec_bluetooth(self, corpo):
+        c = self._cartao(corpo)
+        self._info(c, "Estado", info_bluetooth())
+        self._toggle(c, "bluetooth", "Bluetooth", "Preferência salva no sistema.")
+        tk.Frame(c, bg=self.CARD, height=8).pack()
+
+    def _sec_bateria(self, corpo):
+        c = self._cartao(corpo)
+        self._info(c, "Bateria", info_bateria())
+        self._toggle(c, "economia_energia", "Modo de Economia de Energia",
+                     "Reduz efeitos e brilho para gastar menos.")
+        self._toggle(c, "porcentagem_bateria", "Porcentagem da Bateria",
+                     "Mostra a porcentagem na barra superior.", True)
+        tk.Frame(c, bg=self.CARD, height=8).pack()
+
+    def _sec_geral(self, corpo):
+        uso = shutil.disk_usage("/")
+        mem = memoria()
+        c = self._cartao(corpo, "Sobre")
+        self._info(c, "Nome", "Computador Retrô")
+        self._info(c, "Versão", versao_atual())
+        self._info(c, "Arquitetura", platform.machine())
+        self._info(c, "Sistema", f"{platform.system()} {platform.release()}")
+        self._info(c, "RAM", gb(mem.get("MemTotal", 0)))
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+        c2 = self._cartao(corpo, "Armazenamento")
+        self._info(c2, "Usado", f"{gb(uso.used)} de {gb(uso.total)}")
+        self._info(c2, "Livre", gb(uso.free))
+        barra = tk.Canvas(c2, height=10, bg=self.BORDA, highlightthickness=0)
+        barra.pack(fill="x", padx=20, pady=8)
+        self.after(120, lambda: barra.create_rectangle(
+            0, 0, barra.winfo_width() * uso.used / max(uso.total, 1), 10,
+            fill=self.AZUL, outline=""))
+        c3 = self._cartao(corpo, "Idioma, data e teclado")
+        self._info(c3, "Idioma e região", os.environ.get("LANG", "pt_BR.UTF-8"))
+        self._info(c3, "Data e hora", time.strftime("%d/%m/%Y %H:%M"))
+        self._radio(c3, "teclado", [("br", "Português (BR)"), ("us", "Inglês (EUA)"),
+                                    ("es", "Espanhol")],
+                    lambda v: rodar(["setxkbmap", v]))
+        c4 = self._cartao(corpo, "Mais")
+        for nome, nota in [("Atualização de Software", "Veja a seção Atualizações"),
+                           ("AirDrop", "Indisponível no Linux/UTM"),
+                           ("Picture in Picture", "Depende do navegador"),
+                           ("VPN", "Configure no iPad"),
+                           ("Gerenciamento do Aparelho", "Sem perfil instalado"),
+                           ("Transferir ou Redefinir", "Apague a VM no UTM SE")]:
+            self._info(c4, nome, nota)
+        tk.Frame(c4, bg=self.CARD, height=6).pack()
+
+    def _sec_acessibilidade(self, corpo):
+        c = self._cartao(corpo, "Visão")
+        self._toggle(c, "voiceover", "VoiceOver",
+                     "Leitor de tela: preferência salva; instale o Orca para usar.")
+        self._toggle(c, "zoom", "Zoom", "Ícones maiores na área de trabalho.",
+                     ao_mudar=self._aplicar_acessibilidade)
+        self._toggle(c, "reduzir_transparencia", "Reduzir Transparência",
+                     "Desliga o compositor e os efeitos de vidro.",
+                     ao_mudar=self._aplicar_acessibilidade)
+        self._toggle(c, "aumentar_contraste", "Aumentar Contraste",
+                     "Preferência de contraste alto.")
+        self._toggle(c, "reduzir_movimento", "Reduzir Movimento",
+                     "Menos animação nas janelas.")
+        self._toggle(c, "texto_negrito", "Texto em Negrito",
+                     "Fonte maior e mais forte.", ao_mudar=self._aplicar_acessibilidade)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+        c2 = self._cartao(corpo, "Mobilidade, audição e fala")
+        self._toggle(c2, "assistivetouch", "AssistiveTouch", "Botão flutuante de ajuda.")
+        self._toggle(c2, "legendas", "Legendas", "Legendas quando o app oferece.")
+        self._toggle(c2, "mono", "Áudio Mono", "Junta os canais de som.")
+        self._toggle(c2, "ditado", "Ditado", "Indisponível sem microfone no UTM.")
+        tk.Frame(c2, bg=self.CARD, height=6).pack()
+
+    def _sec_aparencia(self, corpo):
+        c = self._cartao(corpo, "Aparência")
+        self._radio(c, "aparencia", [("claro", "Claro"), ("escuro", "Escuro")],
+                    self._aplicar_aparencia)
+        self._texto(c, "Reabra os Ajustes para a janela inteira trocar de tema.")
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+        c2 = self._cartao(corpo, "Liquid Glass")
+        self._radio(c2, "liquid_glass",
+                    [("transparente", "Transparente"), ("tingido", "Tingido")],
+                    self._aplicar_aparencia)
+        self._texto(c2, "Transparente: vidro leve e claro. Tingido: vidro mais "
+                        "fechado e fácil de ler, igual ao iPadOS 26.1.")
+        tk.Frame(c2, bg=self.CARD, height=6).pack()
+        c3 = self._cartao(corpo, "Tamanho do texto")
+        self._radio(c3, "tamanho_texto", [("11", "Pequeno"), ("12", "Normal"),
+                                          ("14", "Grande")],
+                    lambda v: self.cfg.update(tamanho_texto=int(v)))
+        tk.Frame(c3, bg=self.CARD, height=6).pack()
+
+    def _sec_controle(self, corpo):
+        c = self._cartao(corpo, "Central de Controle")
+        for chave, nome in [("cc_wifi", "Wi-Fi"), ("cc_bluetooth", "Bluetooth"),
+                            ("cc_foco", "Foco"), ("cc_brilho", "Brilho"),
+                            ("cc_som", "Som"), ("cc_spotlight", "Spotlight")]:
+            self._toggle(c, chave, nome, padrao=True)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_tela(self, corpo):
+        c = self._cartao(corpo, "Brilho")
+        var = tk.IntVar(value=int(self.cfg.get("brilho", 90)))
+        def mudou(_e=None):
+            self.cfg["brilho"] = var.get(); salvar_config(self.cfg)
+            saida = rodar(["xrandr", "--query"])
+            for linha in saida.splitlines():
+                if " connected" in linha:
+                    rodar(["xrandr", "--output", linha.split()[0],
+                           "--brightness", str(max(var.get(), 20) / 100)])
+                    break
+        tk.Scale(c, from_=20, to=100, orient="horizontal", variable=var,
+                 command=mudou, bg=self.CARD, fg=self.TXT, highlightthickness=0,
+                 length=520).pack(padx=20, pady=6)
+        self._toggle(c, "night_shift", "Night Shift", "Tela mais quente à noite.")
+        self._toggle(c, "true_tone", "True Tone", "Indisponível no UTM.")
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+        c2 = self._cartao(corpo, "Liquid Glass e bloqueio")
+        self._radio(c2, "liquid_glass",
+                    [("transparente", "Transparente"), ("tingido", "Tingido")],
+                    self._aplicar_aparencia)
+        self._radio(c2, "bloqueio_auto", [("nunca", "Bloqueio: Nunca"),
+                                          ("2", "2 minutos"), ("5", "5 minutos"),
+                                          ("15", "15 minutos")])
+        tk.Frame(c2, bg=self.CARD, height=6).pack()
+
+    def _sec_inicio(self, corpo):
+        c = self._cartao(corpo, "Tela de Início e Biblioteca de Apps")
+        self._toggle(c, "icones_grandes", "Ícones grandes", "Dock e área de trabalho.",
+                     True, lambda v: xfconf("xfce4-desktop",
+                                           "/desktop-icons/icon-size",
+                                           "64" if v else "48"))
+        self._toggle(c, "dock_visivel", "Mostrar Dock", "Dock Liquid Glass embaixo.", True)
+        self._toggle(c, "biblioteca_apps", "Biblioteca de Apps",
+                     "Apps organizados na Busca/Spotlight.", True)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_multitarefa(self, corpo):
+        c = self._cartao(corpo, "Multitarefa e Gestos")
+        self._radio(c, "multitarefa",
+                    [("janelas", "Apps em Janelas"), ("tela_cheia", "Tela Cheia"),
+                     ("stage", "Stage Manager")],
+                    lambda v: xfconf("xfwm4", "/general/workspace_count",
+                                     "4" if v == "stage" else "2"))
+        self._toggle(c, "gestos", "Gestos", "Gestos de janela quando o app aceita.", True)
+        self._texto(c, "Stage Manager aqui usa áreas de trabalho extras para "
+                        "agrupar janelas, no espírito do iPadOS.")
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_busca(self, corpo):
+        c = self._cartao(corpo, "Busca / Spotlight")
+        self._toggle(c, "spotlight", "Spotlight", "Ctrl+Espaço abre a busca.", True)
+        self._toggle(c, "busca_apps", "Mostrar Apps na Busca", padrao=True)
+        self._toggle(c, "busca_arquivos", "Mostrar Arquivos na Busca", padrao=True)
+        self._botao(c, "Abrir Spotlight agora",
+                    lambda: subprocess.Popen(["rofi", "-show", "drun"]))
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_papel(self, corpo):
+        c = self._cartao(corpo, "Papel de Parede")
+        pastas = [os.path.expanduser("~/Pictures"), "/usr/share/backgrounds"]
+        imagens = []
+        for pasta in pastas:
+            try:
+                for nome in sorted(os.listdir(pasta)):
+                    if nome.lower().endswith((".png", ".jpg", ".jpeg")):
+                        imagens.append(os.path.join(pasta, nome))
+            except Exception:
+                pass
+        if not imagens:
+            self._texto(c, "Nenhum papel de parede encontrado ainda. Rode o "
+                           "gerador Liquid Glass do projeto ou coloque imagens "
+                           "em ~/Pictures.")
+        for caminho in imagens[:8]:
+            def aplicar(p=caminho):
+                self.cfg["papel_parede"] = p; salvar_config(self.cfg)
+                for monitor in ("monitor0", "monitor1", "monitorVirtual-1"):
+                    xfconf("xfce4-desktop",
+                           f"/backdrop/screen0/{monitor}/workspace0/last-image", p)
+            self._botao(c, os.path.basename(caminho), aplicar)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_notificacoes(self, corpo):
+        c = self._cartao(corpo, "Notificações")
+        self._toggle(c, "notificacoes", "Permitir Notificações", padrao=True,
+                     ao_mudar=lambda v: xfconf("xfce4-notifyd", "/do-not-disturb",
+                                               "false" if v else "true"))
+        self._toggle(c, "notif_som", "Som das Notificações", padrao=True)
+        self._toggle(c, "notif_tela_bloqueio", "Mostrar na Tela de Bloqueio", padrao=True)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_sons(self, corpo):
+        c = self._cartao(corpo, "Volume")
+        var = tk.IntVar(value=int(self.cfg.get("volume", 70)))
+        def mudou(_e=None):
+            self.cfg["volume"] = var.get(); salvar_config(self.cfg)
+            rodar(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{var.get()}%"])
+            rodar(["amixer", "sset", "Master", f"{var.get()}%"])
+        tk.Scale(c, from_=0, to=100, orient="horizontal", variable=var,
+                 command=mudou, bg=self.CARD, fg=self.TXT, highlightthickness=0,
+                 length=520).pack(padx=20, pady=6)
+        self._toggle(c, "sons_sistema", "Sons do Sistema", padrao=True)
+        self._toggle(c, "som_teclado", "Som do Teclado")
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_foco(self, corpo):
+        c = self._cartao(corpo, "Foco")
+        self._toggle(c, "foco", "Não Perturbe", "Silencia notificações.",
+                     ao_mudar=lambda v: xfconf("xfce4-notifyd", "/do-not-disturb",
+                                               "true" if v else "false"))
+        self._radio(c, "foco_modo", [("pessoal", "Pessoal"), ("trabalho", "Trabalho"),
+                                     ("sono", "Sono"), ("jogo", "Jogo")])
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_tempo(self, corpo):
+        c = self._cartao(corpo, "Tempo de Uso")
+        self._toggle(c, "tempo_uso", "Tempo de Uso", "Relatório de uso do sistema.")
+        self._toggle(c, "limite_apps", "Limites de Apps")
+        self._toggle(c, "repouso", "Repouso")
+        self._texto(c, "Relatório detalhado por app ainda não é coletado nesta versão.")
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_codigo(self, corpo):
+        c = self._cartao(corpo, "Face ID, Touch ID e Código")
+        self._texto(c, "Face ID e Touch ID são do iPad e não existem dentro do UTM. "
+                       "Aqui dá para guardar um código do sistema (hash, nunca o código puro).")
+        entrada = tk.Entry(c, show="•", font=("Noto Sans", 14), relief="flat",
+                           bg=self.BG, fg=self.TXT)
+        entrada.pack(fill="x", padx=20, pady=8, ipady=7)
+        estado = tk.Label(c, text="Código já definido." if self.cfg.get("codigo_hash")
+                          else "Nenhum código definido.", bg=self.CARD, fg=self.SUB,
+                          font=("Noto Sans", 11))
+        estado.pack(anchor="w", padx=20)
+        def definir():
+            codigo = entrada.get().strip()
+            if len(codigo) < 4:
+                estado.config(text="Use pelo menos 4 números."); return
+            self.cfg["codigo_hash"] = hashlib.sha256(codigo.encode()).hexdigest()
+            salvar_config(self.cfg); entrada.delete(0, "end")
+            estado.config(text="Código salvo.")
+        self._botao(c, "Definir código", definir)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_privacidade(self, corpo):
+        c = self._cartao(corpo, "Privacidade e Segurança")
+        for chave, nome in [("perm_localizacao", "Localização"),
+                            ("perm_camera", "Câmera"), ("perm_microfone", "Microfone"),
+                            ("perm_fotos", "Fotos"), ("perm_contatos", "Contatos"),
+                            ("perm_analise", "Análise e Melhorias")]:
+            self._toggle(c, chave, nome, "Permissão registrada no sistema.")
+        self._texto(c, "Nada é enviado para fora: o sistema só pesquisa o "
+                       "repositório no GitHub para atualizar.")
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_game(self, corpo):
+        c = self._cartao(corpo, "Game Center e Modo Game")
+        self._toggle(c, "game_center", "Game Center",
+                     "Perfil de jogador local; sem conta da Apple.")
+        self._radio(c, "modo", [("desempenho", "Desempenho"), ("visual", "Visual"),
+                                ("game", "Modo Game")], self._aplicar_modo)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+        c2 = self._cartao(corpo, "FIFA com 2 GB de RAM e 4 GB de VRAM")
+        self._texto(c2, "Resposta: FIFA 14 é o mais recente que abre oficialmente "
+                        "com 2 GB de RAM. FIFA 15/16 pedem 4 GB; com memória "
+                        "virtual talvez abram no baixo. FIFA 17 a 20 e EA FC "
+                        "24/25 pedem 8 GB de RAM. Nenhum jogo vem incluído.",
+                    tamanho=11)
+        tk.Frame(c2, bg=self.CARD, height=6).pack()
+
+    def _sec_senhas(self, corpo):
+        c = self._cartao(corpo, "Senhas")
+        self._texto(c, "Senhas do iCloud não vêm para cá. Use o gerenciador do "
+                       "navegador ou guarde códigos só neste aparelho.")
+        self._toggle(c, "senhas_autopreencher", "Preenchimento Automático")
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_apps(self, corpo):
+        c = self._cartao(corpo, "Apps")
+        nomes = []
+        try:
+            for nome in sorted(os.listdir("/usr/share/applications")):
+                if nome.endswith(".desktop"):
+                    nomes.append(nome[:-8])
+        except Exception:
+            pass
+        if not nomes:
+            nomes = ["calculadora", "ajustes", "lembretes", "retroarch", "falkon"]
+        for nome in nomes[:14]:
+            self._toggle(c, f"app_{nome}_notificacoes", nome,
+                         "Notificações deste app.", True)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_memoria(self, corpo):
+        mem = memoria()
+        c = self._cartao(corpo, "Memória Virtual")
+        self._info(c, "RAM", gb(mem.get("MemTotal", 0)))
+        self._info(c, "Memória virtual atual", gb(mem.get("SwapTotal", 0)))
+        self._texto(c, "Pode ir até 16 GB: 2 GB de RAM + 16 GB virtual = 18 GB "
+                       "de capacidade, mas virtual é bem mais lenta que RAM de "
+                       "verdade e ocupa disco. O ponto ideal é 4 a 8 GB. "
+                       "Vale no próximo login.", tamanho=11)
+        var = tk.DoubleVar(value=float(self.cfg.get("memoria_virtual_gb", 4)))
+        linha = tk.Frame(c, bg=self.CARD); linha.pack(fill="x", padx=20, pady=8)
+        for valor in (0.5, 1, 2, 4, 8, 16):
+            def mudou(v=valor):
+                self.cfg["memoria_virtual_gb"] = v; salvar_config(self.cfg)
+                with open(os.path.join(CONFIG_DIR, "memoria-virtual.conf"),
+                          "w", encoding="utf-8") as f:
+                    f.write(f"ZRAM_GB={v}\nSWAP_GB={v}\n")
+            tk.Radiobutton(linha, text=f"{str(valor).replace('.', ',')} GB",
+                           variable=var, value=valor, command=mudou, bg=self.CARD,
+                           fg=self.TXT, font=("Noto Sans", self.fonte),
+                           selectcolor=self.BORDA, activebackground=self.CARD).pack(
+                               side="left", padx=4)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_desempenho(self, corpo):
+        c = self._cartao(corpo, "Modo de Uso")
+        self._radio(c, "modo", [("desempenho", "Mais desempenho"),
+                                ("visual", "Mais visual"), ("game", "Modo Game")],
+                    self._aplicar_modo)
+        self._texto(c, "Desempenho: menos efeito, mais RAM livre. Visual: Liquid "
+                        "Glass completo. Game: emulador em primeiro lugar, "
+                        "scaling só se sobrar bastante RAM.")
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+        c2 = self._cartao(corpo, "Leveza v7")
+        self._toggle(c2, "servicos_leves", "Serviços leves",
+                     "Bluetooth, impressão e afins desligados.", True)
+        self._toggle(c2, "cache_apps", "Aquecer cache dos apps",
+                     "Apps principais abrem mais rápido.", True)
+        tk.Frame(c2, bg=self.CARD, height=6).pack()
+
+    def _sec_atualizacoes(self, corpo):
+        c = self._cartao(corpo, "Atualização de Software")
+        self._info(c, "Versão atual", versao_atual())
+        self._info(c, "Repositório", "github.com/programacaogu/computador-retro")
+        self._toggle(c, "atualizacoes_automaticas",
+                     "Atualizações automáticas ao ligar",
+                     "Pesquisa o GitHub e instala a versão mais recente.", True)
+        self.estado_update = tk.Label(c, text=self._status_update(), bg=self.CARD,
+                                      fg=self.SUB, font=("Noto Sans", 11),
+                                      wraplength=590, justify="left")
+        self.estado_update.pack(anchor="w", padx=20, pady=6)
+        self._botao(c, "Verificar agora", self._verificar)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _status_update(self):
         try:
             with open(os.path.join(CONFIG_DIR, "atualizacao-status.json"),
                       encoding="utf-8") as f:
                 s = json.load(f)
-            return (f"Última verificação: {s.get('ultima_verificacao', '—')}  •  "
-                    f"resultado: {s.get('resultado', '—')}")
+            return (f"Última verificação: {s.get('ultima_verificacao', '—')} • "
+                    f"{s.get('resultado', '—')}")
         except Exception:
             return "Ainda não houve verificação nesta instalação."
 
-    def _salvar_auto_update(self):
-        os.makedirs(CONFIG_DIR, exist_ok=True)
-        dados = ler_config()
-        dados["atualizacoes_automaticas"] = bool(self.auto_update.get())
-        with open(CONFIG, "w", encoding="utf-8") as f:
-            json.dump(dados, f, ensure_ascii=False, indent=2)
-        self.config_atual = dados
-
-    def _verificar_agora(self):
-        self.status_update.config(text="Pesquisando o repositório no GitHub...")
+    def _verificar(self):
+        self.estado_update.config(text="Pesquisando o repositório no GitHub...")
         self.update_idletasks()
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                               "..", "atualizar-sistema.sh")
         if not os.path.isfile(script):
             script = os.path.expanduser("~/computador-retro/atualizar-sistema.sh")
         try:
-            saida = subprocess.run(["bash", script, "--check"],
-                                   capture_output=True, text=True, timeout=90)
-            texto = (saida.stdout or saida.stderr).strip().splitlines()
-            self.status_update.config(
-                text=texto[-1] if texto else self._texto_status_update())
+            r = subprocess.run(["bash", script, "--check"], capture_output=True,
+                               text=True, timeout=90)
+            linhas = (r.stdout or r.stderr).strip().splitlines()
+            self.estado_update.config(text=linhas[-1] if linhas else self._status_update())
         except Exception as erro:
-            self.status_update.config(text=f"Não consegui verificar agora: {erro}")
-
-    def _montar_pagina_fifa(self):
-        p = self.pagina_fifa
-        tk.Label(p, text="FIFA no Modo Game", bg=BG, fg=TXT,
-                 font=("Noto Sans", 23, "bold")).pack(anchor="w", padx=34, pady=(20, 2))
-        tk.Label(p, text="Qual FIFA abre com 2 GB de RAM e 4 GB de VRAM?",
-                 bg=BG, fg=SUB, font=("Noto Sans", 13)).pack(anchor="w", padx=34, pady=(0, 10))
-        destaque = tk.Frame(p, bg="#e9f9ee", highlightbackground="#b7e4c7",
-                            highlightthickness=1)
-        destaque.pack(fill="x", padx=34, pady=6)
-        tk.Label(destaque, text="Resposta: FIFA 14 é o mais recente que abre "
-                                "oficialmente com 2 GB de RAM.",
-                 bg="#e9f9ee", fg=TXT, font=("Noto Sans", 15, "bold"),
-                 wraplength=540, justify="left").pack(anchor="w", padx=22, pady=(12, 2))
-        tk.Label(destaque, text="Os 4 GB de VRAM sobram: o gargalo é a RAM, "
-                                "não a placa de vídeo. Nenhum jogo vem incluído.",
-                 bg="#e9f9ee", fg=SUB, font=("Noto Sans", 12),
-                 wraplength=540, justify="left").pack(anchor="w", padx=22, pady=(0, 12))
-        cartao = tk.Frame(p, bg=CARD, highlightbackground="#d9d9de",
-                          highlightthickness=1)
-        cartao.pack(fill="x", padx=34, pady=6)
-        tk.Label(cartao, text="Requisitos mínimos oficiais", bg=CARD, fg=TXT,
-                 font=("Noto Sans", 16, "bold")).pack(anchor="w", padx=22, pady=(12, 6))
-        linhas = [
-            ("FIFA 14", "2 GB RAM • 256 MB de vídeo", "abre ✓"),
-            ("FIFA 15 / 16", "4 GB RAM • GTX 650 / HD 5770", "só tentativa"),
-            ("FIFA 17 a 20", "8 GB RAM", "não com 2 GB"),
-            ("EA FC 24 / 25", "8 GB RAM • 4 GB VRAM", "VRAM ok, RAM não"),
-        ]
-        for jogo, req, veredito in linhas:
-            linha = tk.Frame(cartao, bg=CARD); linha.pack(fill="x", padx=22, pady=3)
-            tk.Label(linha, text=jogo, bg=CARD, fg=TXT, width=15, anchor="w",
-                     font=("Noto Sans", 13, "bold")).pack(side="left")
-            tk.Label(linha, text=req, bg=CARD, fg=SUB,
-                     font=("Noto Sans", 12)).pack(side="left")
-            tk.Label(linha, text=veredito, bg=CARD,
-                     fg=VERDE if veredito == "abre ✓" else LARANJA,
-                     font=("Noto Sans", 12, "bold")).pack(side="right")
-        tk.Frame(cartao, bg=CARD, height=8).pack()
-        cartao2 = tk.Frame(p, bg=CARD, highlightbackground="#d9d9de",
-                           highlightthickness=1)
-        cartao2.pack(fill="x", padx=34, pady=6)
-        tk.Label(cartao2, text="E com memória virtual?", bg=CARD, fg=TXT,
-                 font=("Noto Sans", 16, "bold")).pack(anchor="w", padx=22, pady=(12, 2))
-        tk.Label(cartao2, text="2 GB RAM + 4 GB virtual: FIFA 15/16 talvez "
-                               "abra no baixo, com engasgos. 2 GB + 8 GB "
-                               "virtual = 10 GB no papel, cabe no requisito "
-                               "de 8 GB do FIFA 17-20 e do FC 24/25, mas "
-                               "virtual é bem mais lenta que RAM real: abrir "
-                               "é possível, jogar liso não é garantido. Alvo "
-                               "realista: FIFA 16 baixo; FIFA 17/18 720p "
-                               "baixo é tentativa; FC pede CPU forte, "
-                               "DirectX 12 e 100 GB.",
-                 bg=CARD, fg=SUB, font=("Noto Sans", 11), wraplength=540,
-                 justify="left").pack(anchor="w", padx=22, pady=(0, 10))
-        voltar = tk.Button(p, text="Voltar aos Ajustes",
-                           command=lambda: self.mostrar_pagina("geral"),
-                           bg=AZUL, fg="white", font=("Noto Sans", 14, "bold"),
-                           relief="flat", padx=22, pady=9, cursor="hand2",
-                           activebackground="#0077ed", activeforeground="white")
-        voltar.pack(anchor="e", padx=34, pady=(10, 20))
-
-    def _barra(self, canvas, fracao, cor):
-        largura = canvas.winfo_width()
-        canvas.create_rectangle(0, 0, largura * min(fracao, 1), 12, fill=cor, outline="")
-
-    def aplicar(self):
-        os.makedirs(CONFIG_DIR, exist_ok=True)
-        dados = ler_config()
-        dados.update({"memoria_virtual_gb": self.vm.get(), "modo": self.modo.get(),
-                      "configurado": True,
-                      "atualizacoes_automaticas": bool(
-                          getattr(self, "auto_update", tk.BooleanVar(value=True)).get())})
-        with open(CONFIG, "w", encoding="utf-8") as f:
-            json.dump(dados, f, ensure_ascii=False, indent=2)
-        # arquivo de memoria virtual para o proximo login/boot
-        with open(os.path.join(CONFIG_DIR, "memoria-virtual.conf"), "w", encoding="utf-8") as f:
-            f.write(f"ZRAM_GB={self.vm.get()}\nSWAP_GB={self.vm.get()}\n")
-        # aplica agora o que da: compositor e RetroArch, conforme o modo
-        modo = self.modo.get()
-        efeitos = {"desempenho": ("false", "100"), "visual": ("true", "92"),
-                   "game": ("false", "100")}[modo]
-        for prop, valor in [("/general/use_compositing", efeitos[0]),
-                            ("/general/frame_opacity", efeitos[1])]:
-            tipo = "bool" if valor in ("true", "false") else "int"
-            subprocess.run(["xfconf-query", "-c", "xfwm4", "-p", prop,
-                            "-n", "-t", tipo, "-s", valor],
-                           capture_output=True, timeout=5)
-        retro = os.path.expanduser("~/.config/retroarch")
-        os.makedirs(retro, exist_ok=True)
-        with open(os.path.join(retro, "modo.cfg"), "w", encoding="utf-8") as f:
-            f.write("# Modo Game: scaling so se sobrar bastante RAM livre\n"
-                    if modo == "game" else "# Modo normal\n")
-            f.write('video_shader_enable = "false"\nvideo_threaded = "true"\n'
-                    'audio_latency = "64"\n')
-        nomes = {"desempenho": "Mais desempenho", "visual": "Mais visual",
-                 "game": "Modo Game"}
-        self.status.config(text=(
-            f"Salvo: {str(self.vm.get()).replace('.', ',')} GB de memória virtual e "
-            f"modo {nomes[modo]}. O modo já vale agora; a memória virtual nova "
-            "entra no próximo login."))
+            self.estado_update.config(text=f"Não consegui verificar agora: {erro}")
 
 if __name__ == "__main__":
-    Ajustes(inicial="--inicial" in sys.argv,
-            abrir_fifa="--fifa" in sys.argv,
-            abrir_atualizacoes="--atualizacoes" in sys.argv).mainloop()
+    pagina = None
+    for arg in sys.argv:
+        if arg.startswith("--pagina="):
+            pagina = arg.split("=", 1)[1]
+    Ajustes(inicial="--inicial" in sys.argv, abrir_fifa="--fifa" in sys.argv,
+            abrir_atualizacoes="--atualizacoes" in sys.argv,
+            pagina=pagina).mainloop()

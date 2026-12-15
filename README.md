@@ -225,3 +225,19 @@ escolha de memoria virtual e modo desempenho/visual/game.
   token vem embutido. O sistema inteiro (rootfs de ~2 GB) nao vai
   para o GitHub: la ficam o codigo e as configuracoes, e uma versao
   nova completa pode ir como asset de release.
+
+## v7 — refinado, leve e Ajustes estilo iPadOS 26
+
+- Ajustes com todas as seções do iPadOS 26 em português, adaptadas
+  ao Linux/UTM: o que funciona aplica de verdade (Aparência
+  Claro/Escuro, Liquid Glass Transparente/Tingido, Acessibilidade,
+  Tela e Brilho, Papel de Parede, Notificações, Sons, Foco,
+  Multitarefa e Gestos, Busca/Spotlight, Memória Virtual até
+  16 GB, modos Desempenho/Visual/Game, Atualizações pelo GitHub);
+  o que não existe aqui (Celular, Apple Pencil, Face ID, iCloud,
+  Carteira/Apple Pay, Siri) aparece como indisponível.
+- Instalação padrão mais leve: sem navegador/calculadora/tema
+  duplicados; pesados ficam no `instalar-pesados.sh`.
+- UTM SE: use `computador-retro-utm-se-v7.zip` (máquina
+  `ComputadorRetroV7.utm`, tela `ramfb`) e apague a VM antiga
+  Computador Retro/ComputadorRetro2 e os zips corrigido/corrigido2.

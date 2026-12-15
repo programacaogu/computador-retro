@@ -1,5 +1,29 @@
 # Novidades do Computador Retrô
 
+## v7 — 2026-12-15
+
+- **Tudo mais refinado e leve**: instalação padrão sem duplicados
+  (um navegador, a calculadora própria estilo Apple, um tema),
+  serviços leves e visual Liquid Glass mais limpo, menos "Linux".
+- **Ajustes com todas as seções do iPadOS 26**, em português:
+  conta, Modo Avião, Wi-Fi, Bluetooth, Celular, Acesso Pessoal,
+  Bateria, Geral, Acessibilidade, Aparência, Apple Pencil, Câmera,
+  Central de Controle, Tela e Brilho, Tela de Início e Biblioteca,
+  Multitarefa e Gestos, Busca, Siri e Inteligência, Papel de
+  Parede, Notificações, Sons, Foco, Tempo de Uso, Face ID e Código,
+  Privacidade e Segurança, Game Center e Modo Game, iCloud,
+  Carteira e Apple Pay, App Store, Senhas, Apps, Memória Virtual,
+  Desempenho e Modos e Atualizações.
+- Funciona de verdade onde dá: Aparência Claro/Escuro, Liquid Glass
+  Transparente/Tingido, Acessibilidade, brilho, papel de parede,
+  notificações, foco, sons, multitarefa, memória virtual até 16 GB,
+  modos Desempenho/Visual/Game e atualização pelo GitHub.
+- O que não existe no Linux/UTM (Celular, Apple Pencil, Face ID,
+  iCloud, Carteira/Apple Pay, Siri) aparece marcado como
+  indisponível, sem fingir que funciona.
+- Pacote UTM SE novo: `computador-retro-utm-se-v7.zip`, máquina
+  `ComputadorRetroV7.utm`, tela `ramfb`.
+
 ## v6 — 2026-12-14
 
 - **Atualização automática ao ligar**: toda vez que o PC liga e você
