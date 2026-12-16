@@ -1,14 +1,1 @@
-{
-    "branch": "main",
-    "canal": "estavel",
-    "data": "2026-12-15",
-    "nome": "v8.1",
-    "novidades": [
-        "Programas de Windows (.exe) de verdade pelo Wine: Ajustes > Programas de Windows (.exe) > Instalar suporte a .exe",
-        "Provado instalando e abrindo o 7-Zip oficial (.exe) e abrindo o Canva no navegador, em video",
-        "No UTM SE do iPad (ARM64) .exe de PC precisa de box64/Hangover: programa simples, mais lento; FIFA nao vem incluido",
-        "Visual de MacBook com papel de parede aurora, Ajustes do iPadOS 26 e atualizacao automatica continuam"
-    ],
-    "repositorio": "programacaogu/computador-retro",
-    "versao": "8.1.0"
-}
+{"branch":"main","canal":"estavel","data":"2026-12-15","nome":"v8.2","novidades":["Canva como app: icone proprio na dock, abre em janela propria (app do Windows pelo Wine se estiver instalado, senao app web)","Ajustes > Programas de Windows (.exe) > Abrir o Canva (app); sem login automatico, voce entra com sua conta","Programas de Windows (.exe) pelo Wine, visual de MacBook com aurora e Ajustes do iPadOS 26 continuam","No UTM SE do iPad (ARM64) o Canva abre pelo navegador/app web; o .exe do Canva precisaria de traducao de processador"],"repositorio":"programacaogu/computador-retro","versao":"8.2.0"}

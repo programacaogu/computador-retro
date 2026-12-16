@@ -102,6 +102,8 @@ def draw_glyph(d, kind, s):
     elif kind == "screens":
         d.rounded_rectangle([s*.16, s*.30, s*.58, s*.66], radius=s//24, outline=white, width=w)
         d.rounded_rectangle([s*.48, s*.22, s*.86, s*.58], radius=s//24, fill=(255,255,255,225))
+    elif kind == "canva":
+        d.text((s*.50, s*.52), "C", font=font(int(s*.58)), fill=white, anchor="mm")
     elif kind == "help":
         d.text((s*.50, s*.50), "?", font=font(int(s*.55)), fill=white, anchor="mm")
     elif kind == "office":
@@ -125,6 +127,7 @@ APPS = [
     ("multi-tela", "Multi-tela", "arandr", "screens", (110,230,210), (35,160,175), "Settings;"),
     ("documentos", "Documentos", "libreoffice", "office", (120,190,255), (45,105,220), "Office;"),
     ("ajuda", "Ajuda", "mousepad ~/AJUDA-Computador-Retro.md", "help", (170,220,255), (80,150,235), "Utility;"),
+    ("canva", "Canva", "/usr/share/computador-retro/abrir-canva", "canva", (0,196,204), (125,42,232), "Graphics;Network;"),
 ]
 
 def make_icons():

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Abre o Canva no Computador Retrô, como app em janela própria.
+# Ordem: Chrome/Chromium em modo app (janela própria, sem barra de
+# navegador) -> navegador. O app do Windows pelo Wine só abre com
+# CANVA_WINE=1, porque no teste ele fechou sozinho antes da janela.
+# Sem login automático: quem entra é o Gustavo, com a conta dele.
+set -u
+DIR="$(cd "$(dirname "$0")" && pwd)"
+URL="${CANVA_URL:-https://www.canva.com/pt_br/}"
+export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-computador-retro}"
+
+# 1) App oficial do Canva para Windows, se já estiver instalado no Wine
+CANVA_EXE=""
+for candidato in \
+  "$WINEPREFIX/drive_c/users/${USER:-gustavo}/AppData/Local/Programs/Canva/Canva.exe" \
+  "$WINEPREFIX/drive_c/users/root/AppData/Local/Programs/Canva/Canva.exe"; do
+  [ -f "$candidato" ] && CANVA_EXE="$candidato" && break
+done
+if [ "${CANVA_WINE:-0}" = "1" ] && [ -n "$CANVA_EXE" ] && [ "$(uname -m)" = "x86_64" ]; then
+  WINE=wine64
+  command -v wine64 >/dev/null 2>&1 || WINE=/usr/lib/wine/wine64
+  if [ -x "$(command -v "$WINE" 2>/dev/null || echo "$WINE")" ]; then
+    echo "Abrindo o app do Canva (Windows) pelo Wine..."
+    cd "$(dirname "$CANVA_EXE")" || exit 1
+    exec "$WINE" Canva.exe --no-sandbox --disable-gpu --disable-dev-shm-usage
+  fi
+fi
+
+# 2) Canva como app web em janela própria (Chrome/Chromium modo app)
+for navegador in google-chrome chromium chromium-browser; do
+  if command -v "$navegador" >/dev/null 2>&1; then
+    echo "Abrindo o Canva como app em janela própria..."
+    EXTRA=""
+    [ "$(id -u)" = "0" ] && EXTRA="--no-sandbox --disable-dev-shm-usage"
+    exec "$navegador" --no-first-run --password-store=basic $EXTRA ${CANVA_EXTRA_FLAGS:-} ${CANVA_PROXY:+--proxy-server="$CANVA_PROXY"} \
+      --user-data-dir="$HOME/.config/canva-app" \
+      --app="$URL" --window-size=1180,720
+  fi
+done
+
+# 3) Navegador comum do sistema
+for navegador in falkon firefox; do
+  if command -v "$navegador" >/dev/null 2>&1; then
+    echo "Abrindo o Canva no navegador..."
+    exec "$navegador" "$URL"
+  fi
+done
+
+echo "Nenhum navegador encontrado para abrir o Canva."
+command -v notify-send >/dev/null 2>&1 && \
+  notify-send "Computador Retrô" "Instale um navegador para abrir o Canva." || true
+exit 1

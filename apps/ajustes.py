@@ -724,7 +724,7 @@ class Ajustes(tk.Tk):
                                    justify="left")
         self.estado_exe.pack(anchor="w", padx=20, pady=6)
         self._botao(c, "Instalar suporte a .exe", self._instalar_exe)
-        self._botao(c, "Abrir o Canva no navegador", self._abrir_canva)
+        self._botao(c, "Abrir o Canva (app)", self._abrir_canva)
         tk.Frame(c, bg=self.CARD, height=6).pack()
 
     def _instalar_exe(self):
@@ -753,10 +753,20 @@ class Ajustes(tk.Tk):
             self.estado_exe.config(text=f"Não consegui instalar agora: {erro}")
 
     def _abrir_canva(self):
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "..", "abrir-canva")
+        if not os.path.isfile(script):
+            script = os.path.expanduser("~/computador-retro/abrir-canva")
+        if os.path.isfile(script):
+            subprocess.Popen(["bash", script])
+            self.estado_exe.config(
+                text="Abrindo o Canva como app, em janela própria. "
+                     "Entre com sua conta para ver seus designs.")
+            return
         for navegador in ("falkon", "chromium", "chromium-browser",
                           "google-chrome", "firefox"):
             if shutil.which(navegador):
-                subprocess.Popen([navegador, "https://www.canva.com/"])
+                subprocess.Popen([navegador, "https://www.canva.com/pt_br/"])
                 self.estado_exe.config(
                     text="Abrindo o Canva no navegador. Entre com sua conta "
                          "para ver seus designs.")

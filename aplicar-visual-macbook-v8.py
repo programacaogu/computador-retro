@@ -132,7 +132,7 @@ notebook tab { border-radius: 14px 14px 0 0; padding: 6px 14px; }
             os.remove(os.path.join(launchers, old))
     else:
         os.makedirs(launchers, exist_ok=True)
-    for app in ["arquivos", "navegador", "fotos", "musica", "lembretes",
+    for app in ["arquivos", "navegador", "canva", "fotos", "musica", "lembretes",
                 "calendario", "calculadora", "jogos", "ajustes"]:
         write(f".config/plank/dock1/launchers/liquid-{app}.dockitem",
               "[PlankDockItemPreferences]\n"

@@ -1,5 +1,27 @@
 # Novidades do Computador Retrô
 
+## v8.2 — 2026-12-15
+
+- **Canva como app**: ícone próprio do Canva na dock (gradiente
+  verde-água/roxo, estilo Liquid Glass) e o abridor `abrir-canva`,
+  que abre o Canva em janela própria: primeiro o app oficial do
+  Canva para Windows pelo Wine, se ele estiver instalado; senão o
+  Canva como app web em janela própria do Chrome/Chromium; senão
+  no navegador do sistema. Sem login automático: quem entra é o
+  Gustavo, com a conta dele (ou como visitante, se o Canva deixar).
+- **Ajustes > Programas de Windows (.exe) > Abrir o Canva (app)**
+  agora usa o mesmo abridor.
+- **Limite honesto**: baixamos o instalador oficial do Canva para
+  Windows (canva.com) e instalamos o app pelo Wine no teste, mas
+  ele fechou sozinho antes de mostrar a janela neste ambiente;
+  o que rodou foi o Canva como app web em janela própria. No
+  teste o Canva bloqueou o endereço de servidor do Muse
+  ("We'll have you designing again soon"), então a tela de login
+  não apareceu aqui; na internet de casa o esperado é abrir a
+  tela de entrada normal. No UTM SE do iPad (ARM64) o caminho é
+  o app web/navegador; o .exe do Canva precisaria de tradução de
+  processador (box64/Hangover) e seria lento.
+
 ## v8.1 — 2026-12-15
 
 - **Programas de Windows (.exe) de verdade**: nova seção
