@@ -1,1 +1,14 @@
-{"branch":"main","canal":"estavel","data":"2026-12-15","nome":"v8.2","novidades":["Canva como app: icone proprio na dock, abre em janela propria (app do Windows pelo Wine se estiver instalado, senao app web)","Ajustes > Programas de Windows (.exe) > Abrir o Canva (app); sem login automatico, voce entra com sua conta","Programas de Windows (.exe) pelo Wine, visual de MacBook com aurora e Ajustes do iPadOS 26 continuam","No UTM SE do iPad (ARM64) o Canva abre pelo navegador/app web; o .exe do Canva precisaria de traducao de processador"],"repositorio":"programacaogu/computador-retro","versao":"8.2.0"}
+{
+ "branch": "main",
+ "canal": "estavel",
+ "data": "2026-12-15",
+ "nome": "v9",
+ "novidades": [
+  "Apps padrao estilo MacBook: Notas, Lembretes, Atalhos, Spotify, Configuracoes, Arquivos, Calculadora, Calendario, Camera, ChatGPT, Galeria, Gmail, Games, Maps, Relogio, Firefox, Clima, Telefone, Traduzir, YouTube, Terminal, Unity, Canva e Muse",
+  "Dock escondida: so aparece com o mouse bem embaixo da tela, sobe suave com zoom; ponteiro estilo MacBook",
+  "Muse no Spotlight: agente gratis configuravel ao ligar (offline ja funciona, nuvem com chave gratis, ou modelo local leve)",
+  "Web apps em janela propria sem barra de navegador; Firefox oficial instalado; sem login automatico"
+ ],
+ "repositorio": "programacaogu/computador-retro",
+ "versao": "9.0.0"
+}

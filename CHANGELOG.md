@@ -1,5 +1,34 @@
 # Novidades do Computador Retrô
 
+## v9 — 2026-12-15
+
+- **Apps padrão estilo MacBook**, na dock, no Launchpad (Apps) e no
+  Spotlight: Notas, Lembretes, Atalhos, Spotify, Configurações,
+  Arquivos, Calculadora, Calendário, Câmera, ChatGPT, Galeria,
+  Gmail, Games (emuladores RetroArch), Maps, Relógio, Firefox,
+  Clima, Telefone, Traduzir, YouTube, Terminal, Unity, Canva e Muse.
+- **Nativos do sistema**: Notas, Lembretes, Atalhos, Configurações,
+  Arquivos, Calculadora, Calendário, Câmera, Galeria, Games,
+  Relógio, Clima (Open-Meteo, grátis), Traduzir, Terminal e Firefox
+  oficial da Mozilla (instalado pelo `instalar-firefox.sh`, sem snap).
+- **Versão Mac/Windows quando possível, senão app web oficial em
+  janela própria** (sem barra de navegador): Spotify, ChatGPT, Gmail,
+  Maps (Apple Maps web), YouTube e Canva. Sem login automático.
+- **Dock escondida**: só aparece com o mouse bem embaixo da tela,
+  sobe suave e com zoom estilo Mac; some quando o mouse sai.
+  **Ponteiro estilo MacBook**: seta preta com contorno branco, mão e
+  cursor de texto (tema MacCursor).
+- **Muse no Spotlight** (o lugar da Siri): agente leve e grátis,
+  configurável ao ligar em **Configurar Muse**: **offline** (já
+  funciona: abre apps, calcula, pesquisa, lembretes, hora/data,
+  memória), **nuvem grátis** (Groq/Gemini/OpenRouter com a sua chave,
+  salva só neste computador) ou **local** (Ollama + modelo leve
+  llama3.2:1b, baixa sob pedido com `instalar-muse-local.sh`).
+- **Limites honestos**: Telefone não tem chip (no UTM SE do iPad não
+  faz ligação comum; usa WhatsApp/Telegram pela internet). Câmera não
+  é passada pro UTM SE. Unity Hub instala sob pedido (é grande; no
+  iPad fica lento, e o Hub oficial Linux é x86_64). Logins são seus.
+
 ## v8.2 — 2026-12-15
 
 - **Canva como app**: ícone próprio do Canva na dock (gradiente

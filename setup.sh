@@ -52,6 +52,12 @@ dconf-cli
 papirus-icon-theme
 materia-gtk-theme
 python3-pil
+python3-tk
+curl
+xdotool
+wmctrl
+cheese
+eog
 "
 for p in $PACOTES; do
   echo "== Instalando $p =="
@@ -59,7 +65,7 @@ for p in $PACOTES; do
     || echo "AVISO: nao consegui instalar $p nesta versao do Linux, seguindo sem ele."
 done
 
-chmod +x abrir-jogo atualizar-sistema.sh ajustar-graficos.sh memoria-otimizada.sh rom-1gb.sh otimizar-desempenho.sh aquecer-cache.sh instalar-pesados.sh aplicar-visual-ipad-mac.sh aplicar-visual-macbook-v8.py apps/tela-bloqueio.py associacoes/instalar-associacoes.sh || true
+chmod +x abrir-jogo abrir-webapp abrir-firefox instalar-firefox.sh instalar-unity.sh instalar-muse-local.sh aplicar-visual-macbook-v9.py gerar-icones-v9.py gerar-cursor-mac.py apps/apps_v9.py atualizar-sistema.sh ajustar-graficos.sh memoria-otimizada.sh rom-1gb.sh otimizar-desempenho.sh aquecer-cache.sh instalar-pesados.sh aplicar-visual-ipad-mac.sh aplicar-visual-macbook-v8.py apps/tela-bloqueio.py associacoes/instalar-associacoes.sh || true
 # Atualizacao automatica ao ligar: autostart na entrada + servico systemd
 # do usuario. Toda vez que ligar e entrar, pesquisa o repositorio no
 # GitHub (programacaogu/computador-retro) e instala a versao mais recente.
@@ -73,6 +79,9 @@ systemctl --user daemon-reload 2>/dev/null || true
 systemctl --user enable --now computador-retro-atualizacao.timer 2>/dev/null || true
 bash associacoes/instalar-associacoes.sh || true
 bash aplicar-visual-ipad-mac.sh || true
+python3 aplicar-visual-macbook-v9.py || true
+# Firefox oficial (tarball da Mozilla, sem snap) como app padrao
+bash instalar-firefox.sh || echo 'AVISO: Firefox nao baixou agora; o icone instala na primeira abertura.'
 bash rom-1gb.sh || true
 bash memoria-otimizada.sh || true
 bash otimizar-desempenho.sh || true

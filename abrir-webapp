@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Abre um site oficial como app em janela propria (sem barra de navegador).
+# Uso: abrir-webapp <nome> <url>   Ex.: abrir-webapp spotify https://open.spotify.com/
+# Sem login automatico: quem entra e o Gustavo, com a conta dele.
+set -u
+NOME="${1:-web}"; URL="${2:-about:blank}"
+for navegador in google-chrome chromium chromium-browser; do
+  if command -v "$navegador" >/dev/null 2>&1; then
+    EXTRA=""
+    [ "$(id -u)" = "0" ] && EXTRA="--no-sandbox --disable-dev-shm-usage --test-type"
+    EXTRA="$EXTRA --disable-gpu"
+    PROXY=""
+    [ -n "${WEBAPP_PROXY:-}" ] && PROXY="--proxy-server=$WEBAPP_PROXY --ignore-certificate-errors"
+    exec "$navegador" --no-first-run --password-store=basic $EXTRA $PROXY \
+      --user-data-dir="$HOME/.config/webapps/$NOME" \
+      --app="$URL" --window-size=1180,740
+  fi
+done
+# Firefox em janela propria com perfil separado
+DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -x "$HOME/.local/firefox/firefox" ] || command -v firefox >/dev/null 2>&1; then
+  exec "$DIR/abrir-firefox" --new-window "$URL"
+fi
+for navegador in falkon xdg-open; do
+  command -v "$navegador" >/dev/null 2>&1 && exec "$navegador" "$URL"
+done
+echo "Nenhum navegador encontrado."
+exit 1

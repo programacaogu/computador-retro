@@ -247,3 +247,21 @@ escolha de memoria virtual e modo desempenho/visual/game.
 - UTM SE: use `computador-retro-utm-se-v7.zip` (máquina
   `ComputadorRetroV7.utm`, tela `ramfb`) e apague a VM antiga
   Computador Retro/ComputadorRetro2 e os zips corrigido/corrigido2.
+
+## v9 — apps padrão estilo MacBook, dock escondida e Muse
+
+Apps padrão na dock, no Launchpad e no Spotlight: Notas, Lembretes,
+Atalhos, Spotify, Configurações, Arquivos, Calculadora, Calendário,
+Câmera, ChatGPT, Galeria, Gmail, Games (RetroArch), Maps, Relógio,
+Firefox (oficial, sem snap), Clima, Telefone, Traduzir, YouTube,
+Terminal, Unity, Canva e Muse. Nativos do sistema onde faz sentido;
+Spotify/ChatGPT/Gmail/Maps/YouTube/Canva como app web oficial em
+janela própria, sem login automático. A dock só aparece com o mouse
+bem embaixo da tela e o ponteiro é estilo MacBook (MacCursor).
+
+**Muse** é o agente do Spotlight, leve e grátis, configurável ao
+ligar: offline (abre apps, calcula, pesquisa, lembretes), nuvem
+grátis com a sua chave (Groq/Gemini/OpenRouter) ou modelo local
+leve via Ollama. Telefone não tem chip no UTM SE (chamadas pela
+internet), a câmera não é passada pra VM e o Unity Hub instala sob
+pedido por ser grande.

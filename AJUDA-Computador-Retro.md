@@ -85,3 +85,18 @@ vez que ligar.
 
 Em **Ajustes > Atualizações** você pode desligar a atualização
 automática, ver a versão atual e tocar em **Verificar agora**.
+
+## Apps padrão e Muse (v9)
+
+A dock fica escondida: encoste o mouse bem embaixo da tela pra ela
+aparecer. O ícone **Apps** abre o Launchpad com todos os apps.
+Spotify, ChatGPT, Gmail, Maps, YouTube e Canva abrem em janela
+própria, sem barra de navegador; você entra com a sua conta.
+Notas, Calendário, Relógio, Clima, Traduzir, Galeria, Atalhos e
+Telefone são apps do próprio sistema. O Firefox é o oficial.
+
+**Muse** é o agente do Spotlight: peça "abre o Spotify",
+"quanto é 15 x 4", "pesquisa receita de bolo" ou
+"me lembra de imprimir o chaveiro". Em **Configurar Muse** você
+escolhe offline (já funciona), nuvem grátis com a sua chave
+(Groq/Gemini/OpenRouter) ou modelo local leve.

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Firefox oficial: usa o do sistema ou o instalado em ~/.local/firefox
+# pelo instalar-firefox.sh (tarball oficial da Mozilla, funciona em
+# x86_64 e ARM64, sem snap).
+set -u
+if [ -x "$HOME/.local/firefox/firefox" ]; then
+  exec "$HOME/.local/firefox/firefox" "$@"
+fi
+if command -v firefox >/dev/null 2>&1; then
+  exec firefox "$@"
+fi
+DIR="$(cd "$(dirname "$0")" && pwd)"
+echo "Firefox ainda nao instalado. Instalando o oficial da Mozilla..."
+bash "$DIR/instalar-firefox.sh" && exec "$HOME/.local/firefox/firefox" "$@"

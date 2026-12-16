@@ -1,0 +1,713 @@
+#!/usr/bin/env python3
+"""Apps padrao v9 do Computador Retro, estilo MacBook, em portugues.
+
+Nativos (este arquivo): Notas, Atalhos, Calendario, Camera, Galeria,
+Relogio, Clima, Traduzir, Telefone, Unity, Muse (Spotlight + agente),
+Launchpad. Web apps (Spotify, ChatGPT, Gmail, Maps, YouTube, Canva)
+abrem pelo abrir-webapp em janela propria. Sem login automatico.
+Uso: apps_v9.py <app> [argumentos]
+"""
+import calendar as calmod, datetime, json, math, os, re, subprocess, sys
+import threading, urllib.parse, urllib.request
+
+HOME = os.path.expanduser("~")
+PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(HOME, ".local/share/computador-retro")
+CONF = os.path.join(HOME, ".config/computador-retro")
+os.makedirs(DATA, exist_ok=True); os.makedirs(CONF, exist_ok=True)
+
+def sh(cmd): subprocess.Popen(cmd, shell=True, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, start_new_session=True)
+def py(app, *a): return f'python3 "{PROJ}/apps/apps_v9.py" {app} ' + " ".join(a)
+def web(nome, url): return f'"{PROJ}/abrir-webapp" {nome} "{url}"'
+
+# nome, icone, comando, tipo
+APPS = [
+ ("Notas","notas",py("notas"),"nativo"),
+ ("Lembretes","lembretes",f'python3 "{PROJ}/apps/lembretes.py"',"nativo"),
+ ("Atalhos","atalhos",py("atalhos"),"nativo"),
+ ("Spotify","spotify",web("spotify","https://open.spotify.com/"),"web"),
+ ("Configurações","ajustes",f'python3 "{PROJ}/apps/ajustes.py"',"nativo"),
+ ("Arquivos","arquivos","thunar","nativo"),
+ ("Calculadora","calculadora",f'python3 "{PROJ}/apps/calculadora.py"',"nativo"),
+ ("Calendário","calendario",py("calendario"),"nativo"),
+ ("Câmera","camera",py("camera"),"nativo"),
+ ("ChatGPT","chatgpt",web("chatgpt","https://chatgpt.com/"),"web"),
+ ("Galeria","galeria",py("galeria"),"nativo"),
+ ("Gmail","gmail",web("gmail","https://mail.google.com/"),"web"),
+ ("Games","jogos","retroarch","nativo"),
+ ("Maps","maps",web("maps","https://www.google.com/maps"),"web"),
+ ("Relógio","relogio",py("relogio"),"nativo"),
+ ("Firefox","firefox",f'"{PROJ}/abrir-firefox"',"nativo"),
+ ("Clima","clima",py("clima"),"nativo"),
+ ("Telefone","telefone",py("telefone"),"nativo"),
+ ("Traduzir","traduzir",py("traduzir"),"nativo"),
+ ("YouTube","youtube",web("youtube","https://www.youtube.com/"),"web"),
+ ("Terminal","terminal","xfce4-terminal","nativo"),
+ ("Unity","unity",py("unity"),"instalador"),
+ ("Canva","canva",f'"{PROJ}/abrir-canva"',"web"),
+ ("Muse","muse",py("muse"),"agente"),
+]
+APP_BY_KEY = {a[1]: a for a in APPS}
+
+def abrir_app(chave):
+    a = APP_BY_KEY.get(chave)
+    if a: sh(a[2]); return a[0]
+    return None
+
+# ---------------- janela base estilo Mac ----------------
+def janela(titulo, w=880, h=600):
+    import tkinter as tk
+    r = tk.Tk(); r.title(titulo); r.geometry(f"{w}x{h}")
+    r.configure(bg="#f5f5f7"); r.minsize(520, 380)
+    return r
+
+def cabecalho(r, titulo, subtitulo=""):
+    import tkinter as tk
+    f = tk.Frame(r, bg="#f5f5f7"); f.pack(fill="x", padx=26, pady=(20, 6))
+    tk.Label(f, text=titulo, font=("Noto Sans", 26, "bold"),
+             bg="#f5f5f7", fg="#1d1d1f").pack(anchor="w")
+    if subtitulo:
+        tk.Label(f, text=subtitulo, font=("Noto Sans", 12),
+                 bg="#f5f5f7", fg="#6e6e73").pack(anchor="w")
+    return f
+
+def botao(pai, texto, cmd, cor="#0071e3", fg="white"):
+    import tkinter as tk
+    b = tk.Button(pai, text=texto, command=cmd, bg=cor, fg=fg, relief="flat",
+                  font=("Noto Sans", 12, "bold"), padx=18, pady=9,
+                  activebackground=cor, activeforeground=fg, cursor="hand2",
+                  bd=0, highlightthickness=0)
+    return b
+
+def cartao(pai):
+    import tkinter as tk
+    f = tk.Frame(pai, bg="white", highlightbackground="#e3e3e8",
+                 highlightthickness=1)
+    f.pack(fill="both", expand=True, padx=26, pady=14)
+    return f
+
+def load_json(nome, padrao):
+    try:
+        with open(os.path.join(DATA, nome), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception: return padrao
+
+def save_json(nome, dados):
+    with open(os.path.join(DATA, nome), "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=1)
+
+# ---------------- Notas ----------------
+def app_notas():
+    import tkinter as tk
+    r = janela("Notas"); cabecalho(r, "Notas")
+    notas = load_json("notas.json", [{"t":"Bem-vindo às Notas",
+        "x":"Suas notas ficam salvas neste computador.\nEscreva aqui o que quiser."}])
+    corpo = tk.Frame(r, bg="#f5f5f7"); corpo.pack(fill="both", expand=True, padx=26, pady=10)
+    lista = tk.Listbox(corpo, width=28, font=("Noto Sans",12), relief="flat",
+                       bg="white", highlightthickness=1, highlightbackground="#e3e3e8")
+    lista.pack(side="left", fill="y")
+    txt = tk.Text(corpo, font=("Noto Sans",14), relief="flat", bg="white",
+                  highlightthickness=1, highlightbackground="#e3e3e8", wrap="word",
+                  padx=16, pady=14)
+    txt.pack(side="left", fill="both", expand=True, padx=(12,0))
+    atual = [0]
+    def refresh():
+        lista.delete(0,"end")
+        for n in notas: lista.insert("end", "  " + (n["t"] or "Sem título"))
+        lista.selection_set(atual[0])
+    def mostrar(i):
+        atual[0]=i; txt.delete("1.0","end"); txt.insert("1.0", notas[i]["x"]); refresh()
+    def salvar(*_):
+        notas[atual[0]]["x"]=txt.get("1.0","end").rstrip("\n")
+        notas[atual[0]]["t"]=(notas[atual[0]]["x"].split("\n")[0][:34] or "Sem título")
+        save_json("notas.json", notas); refresh()
+    lista.bind("<<ListboxSelect>>", lambda e: lista.curselection() and (salvar(), mostrar(lista.curselection()[0])))
+    txt.bind("<KeyRelease>", salvar)
+    bar = tk.Frame(r, bg="#f5f5f7"); bar.pack(fill="x", padx=26, pady=(0,18))
+    botao(bar,"＋ Nova nota",lambda:(notas.insert(0,{"t":"Nova nota","x":"Nova nota\n"}),mostrar(0))).pack(side="left")
+    botao(bar,"Apagar",lambda:(len(notas)>1 and notas.pop(atual[0]),mostrar(0)),"#e8e8ed","#1d1d1f").pack(side="left",padx=10)
+    mostrar(0); r.mainloop()
+
+# ---------------- Atalhos ----------------
+def app_atalhos():
+    import tkinter as tk
+    r = janela("Atalhos"); cabecalho(r,"Atalhos","Automações rápidas, um clique e pronto")
+    grade = tk.Frame(r, bg="#f5f5f7"); grade.pack(fill="both",expand=True,padx=26,pady=12)
+    acoes = [
+      ("🎮 Modo Game","Emulador em primeiro plano",f'python3 "{PROJ}/apps/ajustes.py" --fifa'),
+      ("🔍 Spotlight / Muse","Buscar e pedir pro agente",py("muse")),
+      ("📸 Captura de tela","Salva em Imagens","scrot ~/Pictures/captura-$(date +%H%M%S).png || import -window root ~/Pictures/captura.png"),
+      ("🔄 Atualizar sistema","Pesquisa o GitHub agora",f'"{PROJ}/atualizar-sistema.sh"'),
+      ("🔒 Bloquear tela","Tela de bloqueio aurora",f'python3 "{PROJ}/apps/tela-bloqueio.py"'),
+      ("🧹 Limpar cache","Libera memória","sync; rm -rf ~/.cache/thumbnails/* 2>/dev/null; true"),
+      ("🌐 Abrir o Canva","Design em janela própria",f'"{PROJ}/abrir-canva"'),
+      ("🖥️ Segunda tela","Configurar monitores",f'bash "{PROJ}/apps/multi-tela.sh"'),
+      ("🎵 Spotify","Música em janela própria",web("spotify","https://open.spotify.com/")),
+      ("✉️ Gmail","E-mail em janela própria",web("gmail","https://mail.google.com/")),
+      ("▶️ YouTube","Vídeos em janela própria",web("youtube","https://www.youtube.com/")),
+      ("🗺️ Maps","Mapas em janela própria",web("maps","https://www.google.com/maps")),
+    ]
+    for i,(t,s,cmd) in enumerate(acoes):
+        f = tk.Frame(grade,bg="white",highlightbackground="#e3e3e8",highlightthickness=1)
+        f.grid(row=i//3,column=i%3,sticky="nsew",padx=7,pady=7)
+        grade.columnconfigure(i%3,weight=1); grade.rowconfigure(i//3,weight=1)
+        tk.Label(f,text=t,font=("Noto Sans",14,"bold"),bg="white",fg="#1d1d1f").pack(anchor="w",padx=16,pady=(14,2))
+        tk.Label(f,text=s,font=("Noto Sans",11),bg="white",fg="#6e6e73").pack(anchor="w",padx=16)
+        botao(f,"Executar",lambda c=cmd: sh(c)).pack(anchor="w",padx=16,pady=14)
+    r.mainloop()
+
+# ---------------- Calendário ----------------
+def app_calendario():
+    import tkinter as tk
+    r = janela("Calendário"); hoje = datetime.date.today()
+    estado = {"ano":hoje.year,"mes":hoje.month}
+    eventos = load_json("eventos.json",{})
+    cab = cabecalho(r,"Calendário")
+    titulo = tk.Label(r,font=("Noto Sans",18,"bold"),bg="#f5f5f7",fg="#1d1d1f")
+    titulo.pack(pady=(4,8))
+    grade = tk.Frame(r,bg="white",highlightbackground="#e3e3e8",highlightthickness=1)
+    grade.pack(fill="both",expand=True,padx=26,pady=6)
+    rodape = tk.Frame(r,bg="#f5f5f7"); rodape.pack(fill="x",padx=26,pady=14)
+    entrada = tk.Entry(rodape,font=("Noto Sans",12),relief="flat",bg="white",
+                       highlightthickness=1,highlightbackground="#d2d2d7")
+    entrada.pack(side="left",fill="x",expand=True,ipady=8)
+    entrada.insert(0,"Novo evento hoje…")
+    def desenhar():
+        for w in grade.winfo_children(): w.destroy()
+        a,m = estado["ano"],estado["mes"]
+        titulo.config(text=f"{calmod.month_name[m]} de {a}".replace(
+            calmod.month_name[m], ["","Janeiro","Fevereiro","Março","Abril","Maio","Junho",
+            "Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"][m]))
+        for i,d in enumerate(["dom","seg","ter","qua","qui","sex","sáb"]):
+            tk.Label(grade,text=d,font=("Noto Sans",11,"bold"),bg="white",fg="#6e6e73").grid(row=0,column=i,pady=8)
+            grade.columnconfigure(i,weight=1)
+        for sem,semana in enumerate(calmod.monthcalendar(a,m)):
+            grade.rowconfigure(sem+1,weight=1)
+            for i,dia in enumerate(semana):
+                if not dia: continue
+                chave=f"{a}-{m:02d}-{dia:02d}"
+                ev = eventos.get(chave,[])
+                bg = "#0071e3" if (a,m,dia)==(hoje.year,hoje.month,hoje.day) else "white"
+                fg = "white" if bg=="#0071e3" else "#1d1d1f"
+                f=tk.Frame(grade,bg=bg); f.grid(row=sem+1,column=i,sticky="nsew",padx=3,pady=3)
+                tk.Label(f,text=str(dia),font=("Noto Sans",14,"bold"),bg=bg,fg=fg).pack()
+                if ev: tk.Label(f,text="• "+ev[0][:16],font=("Noto Sans",9),bg=bg,
+                                fg=fg if bg!="#0071e3" else "white").pack()
+    def mudar(delta):
+        m=estado["mes"]+delta
+        estado["ano"]+= (m-1)//12; estado["mes"]=(m-1)%12+1; desenhar()
+    botao(rodape,"‹",lambda:mudar(-1),"#e8e8ed","#1d1d1f").pack(side="left",padx=(10,4))
+    botao(rodape,"›",lambda:mudar(1),"#e8e8ed","#1d1d1f").pack(side="left")
+    def add():
+        t=entrada.get().strip()
+        if t and t!="Novo evento hoje…":
+            eventos.setdefault(hoje.isoformat(),[]).append(t)
+            save_json("eventos.json",eventos); entrada.delete(0,"end"); desenhar()
+    botao(rodape,"Adicionar hoje",add).pack(side="left",padx=10)
+    desenhar(); r.mainloop()
+
+# ---------------- Câmera ----------------
+def app_camera():
+    import tkinter as tk
+    r = janela("Câmera"); cabecalho(r,"Câmera")
+    c = cartao(r)
+    tem = os.path.exists("/dev/video0")
+    msg = ("Câmera encontrada. Toque em Abrir câmera." if tem else
+           "Nenhuma câmera foi encontrada neste computador.\n\n"
+           "No UTM SE do iPad a câmera não é passada pra máquina virtual, "
+           "então aqui ela não aparece. Num PC com webcam, este app abre a câmera de verdade.")
+    tk.Label(c,text="📷",font=("Noto Sans",64),bg="white").pack(pady=(50,10))
+    tk.Label(c,text=msg,font=("Noto Sans",13),bg="white",fg="#1d1d1f",
+             wraplength=620,justify="center").pack(padx=30)
+    def abrir():
+        for cmd in ["cheese","guvcview","ffplay -f v4l2 /dev/video0"]:
+            if subprocess.call(f"command -v {cmd.split()[0]}",shell=True,
+                               stdout=subprocess.DEVNULL)==0:
+                sh(cmd); return
+        sh("xdg-open https://webcamtests.com/")
+    botao(c,"Abrir câmera",abrir).pack(pady=26)
+    r.mainloop()
+
+# ---------------- Galeria ----------------
+def app_galeria():
+    import tkinter as tk
+    from PIL import Image, ImageTk
+    r = janela("Galeria",980,640); cabecalho(r,"Galeria","Suas fotos e papéis de parede")
+    pastas=[os.path.join(HOME,"Pictures"),os.path.join(HOME,"Pictures/papeis-de-parede"),
+            os.path.join(PROJ,"assets")]
+    arquivos=[]
+    for p in pastas:
+        if os.path.isdir(p):
+            for n in sorted(os.listdir(p)):
+                if n.lower().endswith((".jpg",".jpeg",".png",".webp")):
+                    arquivos.append(os.path.join(p,n))
+    canvas=tk.Canvas(r,bg="#f5f5f7",highlightthickness=0)
+    canvas.pack(fill="both",expand=True,padx=20,pady=10)
+    frame=tk.Frame(canvas,bg="#f5f5f7"); canvas.create_window((0,0),window=frame,anchor="nw")
+    refs=[]
+    def ampliar(caminho):
+        top=tk.Toplevel(r); top.title(os.path.basename(caminho)); top.configure(bg="black")
+        im=Image.open(caminho); im.thumbnail((1100,700))
+        ph=ImageTk.PhotoImage(im); refs.append(ph)
+        tk.Label(top,image=ph,bg="black").pack()
+    for i,caminho in enumerate(arquivos[:60]):
+        try:
+            im=Image.open(caminho); im.thumbnail((200,150))
+            ph=ImageTk.PhotoImage(im); refs.append(ph)
+        except Exception: continue
+        b=tk.Button(frame,image=ph,relief="flat",bg="white",bd=0,cursor="hand2",
+                    command=lambda c=caminho: ampliar(c))
+        b.grid(row=i//4,column=i%4,padx=8,pady=8)
+    if not arquivos:
+        tk.Label(frame,text="Nenhuma foto ainda. Coloque imagens em Imagens.",
+                 font=("Noto Sans",13),bg="#f5f5f7").pack(pady=40)
+    frame.update_idletasks(); canvas.config(scrollregion=canvas.bbox("all"))
+    r.mainloop()
+
+# ---------------- Relógio ----------------
+def app_relogio():
+    import tkinter as tk, time
+    r=janela("Relógio"); cabecalho(r,"Relógio")
+    c=cartao(r)
+    grande=tk.Label(c,font=("Noto Sans",64,"bold"),bg="white",fg="#1d1d1f"); grande.pack(pady=(36,0))
+    data=tk.Label(c,font=("Noto Sans",15),bg="white",fg="#6e6e73"); data.pack()
+    cidades=[("São Paulo",-3),("Nova York",-4),("Londres",0),("Paris",1),("Tóquio",9)]
+    linha=tk.Frame(c,bg="white"); linha.pack(pady=30)
+    labels=[]
+    for nome,_ in cidades:
+        f=tk.Frame(linha,bg="#f5f5f7"); f.pack(side="left",padx=8,ipadx=14,ipady=10)
+        tk.Label(f,text=nome,font=("Noto Sans",11,"bold"),bg="#f5f5f7",fg="#6e6e73").pack()
+        l=tk.Label(f,font=("Noto Sans",18,"bold"),bg="#f5f5f7",fg="#1d1d1f"); l.pack()
+        labels.append(l)
+    crono={"inicio":None,"acum":0}
+    mostrador=tk.Label(c,text="00:00,0",font=("Noto Sans",30,"bold"),bg="white",fg="#1d1d1f")
+    mostrador.pack(pady=(6,10))
+    bar=tk.Frame(c,bg="white"); bar.pack(pady=(0,30))
+    def alternar():
+        if crono["inicio"] is None: crono["inicio"]=time.time()
+        else: crono["acum"]+=time.time()-crono["inicio"]; crono["inicio"]=None
+    botao(bar,"Iniciar / Pausar",alternar).pack(side="left")
+    botao(bar,"Zerar",lambda: crono.update(inicio=None,acum=0),"#e8e8ed","#1d1d1f").pack(side="left",padx=10)
+    def tick():
+        agora=datetime.datetime.now()
+        grande.config(text=agora.strftime("%H:%M:%S"))
+        data.config(text=agora.strftime("%A, %d de %B de %Y"))
+        utc=datetime.datetime.now(datetime.timezone.utc)
+        for l,(_,off) in zip(labels,cidades):
+            l.config(text=(utc+datetime.timedelta(hours=off)).strftime("%H:%M"))
+        t=crono["acum"]+((time.time()-crono["inicio"]) if crono["inicio"] else 0)
+        mostrador.config(text=f"{int(t//60):02d}:{int(t%60):02d},{int(t*10)%10}")
+        r.after(100,tick)
+    tick(); r.mainloop()
+
+# ---------------- Clima (Open-Meteo, gratis, sem chave) ----------------
+def app_clima():
+    import tkinter as tk
+    r=janela("Clima"); cabecalho(r,"Clima")
+    topo=tk.Frame(r,bg="#f5f5f7"); topo.pack(fill="x",padx=26)
+    entrada=tk.Entry(topo,font=("Noto Sans",13),relief="flat",bg="white",
+                     highlightthickness=1,highlightbackground="#d2d2d7")
+    entrada.pack(side="left",fill="x",expand=True,ipady=9); entrada.insert(0,"São Paulo")
+    c=cartao(r)
+    cidade=tk.Label(c,font=("Noto Sans",22,"bold"),bg="white",fg="#1d1d1f"); cidade.pack(pady=(34,0))
+    temp=tk.Label(c,text="…",font=("Noto Sans",76,"bold"),bg="white",fg="#1d1d1f"); temp.pack()
+    desc=tk.Label(c,font=("Noto Sans",14),bg="white",fg="#6e6e73"); desc.pack()
+    dias=tk.Frame(c,bg="white"); dias.pack(pady=26)
+    codigos={0:"Céu limpo ☀️",1:"Quase limpo 🌤️",2:"Parcialmente nublado ⛅",3:"Nublado ☁️",
+             45:"Neblina 🌫️",48:"Neblina 🌫️",51:"Garoa 🌦️",53:"Garoa 🌦️",55:"Garoa 🌦️",
+             61:"Chuva 🌧️",63:"Chuva 🌧️",65:"Chuva forte 🌧️",80:"Pancadas 🌦️",
+             81:"Pancadas 🌧️",82:"Pancadas fortes ⛈️",95:"Tempestade ⛈️"}
+    def buscar():
+        nome=entrada.get().strip() or "São Paulo"
+        desc.config(text="Buscando…")
+        def trabalho():
+            try:
+                q=urllib.parse.quote(nome)
+                with urllib.request.urlopen(
+                    f"https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&language=pt",timeout=12) as resp:
+                    geo=json.load(resp)["results"][0]
+                url=("https://api.open-meteo.com/v1/forecast?"
+                     f"latitude={geo['latitude']}&longitude={geo['longitude']}"
+                     "&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m"
+                     "&daily=temperature_2m_max,temperature_2m_min,weather_code"
+                     "&timezone=auto&forecast_days=5")
+                with urllib.request.urlopen(url,timeout=12) as resp: dados=json.load(resp)
+                atual=dados["current"]; diario=dados["daily"]
+                def mostrar():
+                    cidade.config(text=f"{geo['name']}, {geo.get('country','')}")
+                    temp.config(text=f"{round(atual['temperature_2m'])}°")
+                    desc.config(text=f"{codigos.get(atual['weather_code'],'—')}  ·  "
+                        f"Umidade {atual['relative_humidity_2m']}%  ·  Vento {round(atual['wind_speed_10m'])} km/h")
+                    for w in dias.winfo_children(): w.destroy()
+                    for i in range(5):
+                        f=tk.Frame(dias,bg="#f5f5f7"); f.pack(side="left",padx=6,ipadx=12,ipady=10)
+                        d=datetime.date.fromisoformat(diario["time"][i])
+                        tk.Label(f,text=["seg","ter","qua","qui","sex","sáb","dom"][d.weekday()],
+                                 font=("Noto Sans",11,"bold"),bg="#f5f5f7",fg="#6e6e73").pack()
+                        tk.Label(f,text=codigos.get(diario["weather_code"][i],"—").split()[-1],
+                                 font=("Noto Sans",18),bg="#f5f5f7").pack()
+                        tk.Label(f,text=f"{round(diario['temperature_2m_min'][i])}° / {round(diario['temperature_2m_max'][i])}°",
+                                 font=("Noto Sans",12,"bold"),bg="#f5f5f7").pack()
+                r.after(0,mostrar)
+            except Exception:
+                r.after(0,lambda: desc.config(text="Sem internet ou cidade não encontrada. Tente de novo."))
+        threading.Thread(target=trabalho,daemon=True).start()
+    botao(topo,"Buscar",buscar).pack(side="left",padx=(10,0))
+    entrada.bind("<Return>",lambda e: buscar())
+    buscar(); r.mainloop()
+
+# ---------------- Traduzir (MyMemory, gratis) ----------------
+def app_traduzir():
+    import tkinter as tk
+    r=janela("Traduzir"); cabecalho(r,"Traduzir","Português ⇄ Inglês, grátis")
+    c=cartao(r)
+    idiomas={"Português":"pt","Inglês":"en","Espanhol":"es","Francês":"fr","Alemão":"de","Japonês":"ja"}
+    estado={"de":"pt","para":"en"}
+    bar=tk.Frame(c,bg="white"); bar.pack(fill="x",padx=20,pady=16)
+    rotulo=tk.Label(bar,text="Português  →  Inglês",font=("Noto Sans",14,"bold"),bg="white")
+    rotulo.pack(side="left")
+    def trocar():
+        estado["de"],estado["para"]=estado["para"],estado["de"]
+        nomes={v:k for k,v in idiomas.items()}
+        rotulo.config(text=f"{nomes[estado['de']]}  →  {nomes[estado['para']]}")
+    botao(bar,"⇄ Trocar",trocar,"#e8e8ed","#1d1d1f").pack(side="right")
+    origem=tk.Text(c,font=("Noto Sans",16),height=5,relief="flat",bg="#f5f5f7",wrap="word",padx=14,pady=12)
+    origem.pack(fill="x",padx=20); origem.insert("1.0","Olá, tudo bem?")
+    destino=tk.Text(c,font=("Noto Sans",16),height=5,relief="flat",bg="#eef6ff",wrap="word",padx=14,pady=12)
+    destino.pack(fill="x",padx=20,pady=14)
+    def traduzir():
+        texto=origem.get("1.0","end").strip()
+        if not texto: return
+        destino.delete("1.0","end"); destino.insert("1.0","Traduzindo…")
+        def trabalho():
+            resultado=None
+            q=urllib.parse.quote(texto)
+            # servico gratuito 1: Google Translate (endpoint publico)
+            try:
+                url=("https://translate.googleapis.com/translate_a/single"
+                     f"?client=gtx&sl={estado['de']}&tl={estado['para']}&dt=t&q={q}")
+                req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0"})
+                with urllib.request.urlopen(req,timeout=15) as resp: dados=json.load(resp)
+                resultado="".join(p[0] for p in dados[0] if p[0]) or None
+            except Exception: pass
+            # servico gratuito 2: MyMemory
+            if not resultado:
+                try:
+                    url=(f"https://api.mymemory.translated.net/get?q={q}"
+                         f"&langpair={estado['de']}|{estado['para']}")
+                    with urllib.request.urlopen(url,timeout=15) as resp: dados=json.load(resp)
+                    t=dados["responseData"]["translatedText"]
+                    resultado=None if "MYMEMORY WARNING" in t else t
+                except Exception: pass
+            if not resultado:
+                resultado=("Os servicos gratuitos de traducao nao responderam agora "
+                           "(limite do dia ou sem internet). Tente de novo mais tarde.")
+            r.after(0,lambda:(destino.delete("1.0","end"),destino.insert("1.0",resultado)))
+        threading.Thread(target=trabalho,daemon=True).start()
+    botao(c,"Traduzir",traduzir).pack(pady=(0,20))
+    traduzir(); r.mainloop()
+
+# ---------------- Telefone ----------------
+def app_telefone():
+    import tkinter as tk
+    r=janela("Telefone",560,680); cabecalho(r,"Telefone")
+    numero=tk.Label(r,text="",font=("Noto Sans",30,"bold"),bg="#f5f5f7",fg="#1d1d1f")
+    numero.pack(pady=10)
+    grade=tk.Frame(r,bg="#f5f5f7"); grade.pack()
+    for i,tecla in enumerate("123456789*0#"):
+        b=tk.Button(grade,text=tecla,font=("Noto Sans",20,"bold"),bg="white",fg="#1d1d1f",
+                    relief="flat",width=5,height=2,cursor="hand2",bd=0,
+                    command=lambda t=tecla: numero.config(text=numero.cget("text")+t))
+        b.grid(row=i//3,column=i%3,padx=8,pady=8)
+    aviso=tk.Label(r,text="Este computador não tem chip de celular: no UTM SE do iPad "
+                   "não dá pra fazer ligação de telefone comum.\nUse as chamadas pela internet abaixo:",
+                   font=("Noto Sans",12),bg="#f5f5f7",fg="#6e6e73",wraplength=480,justify="center")
+    aviso.pack(pady=16)
+    bar=tk.Frame(r,bg="#f5f5f7"); bar.pack(pady=(0,20))
+    botao(bar,"WhatsApp",lambda: sh(web("whatsapp","https://web.whatsapp.com/")),"#25d366").pack(side="left",padx=5)
+    botao(bar,"Telegram",lambda: sh(web("telegram","https://web.telegram.org/")),"#229ed9").pack(side="left",padx=5)
+    botao(bar,"Apagar",lambda: numero.config(text=numero.cget("text")[:-1]),"#e8e8ed","#1d1d1f").pack(side="left",padx=5)
+    r.mainloop()
+
+# ---------------- Unity ----------------
+def app_unity():
+    import tkinter as tk
+    r=janela("Unity"); cabecalho(r,"Unity","Criar jogos em 3D")
+    c=cartao(r)
+    tk.Label(c,text="⬛",font=("Noto Sans",54),bg="white").pack(pady=(40,6))
+    tk.Label(c,text="O Unity Hub tem versão oficial pra Linux e instala por aqui.\n"
+             "Ele é grande (o Hub tem centenas de MB e o editor, vários GB),\n"
+             "então não vem dentro do sistema: instala quando você quiser, no Wi-Fi.\n"
+             "No UTM SE do iPad ele fica bem lento; num PC roda melhor.",
+             font=("Noto Sans",13),bg="white",fg="#1d1d1f",justify="center").pack(padx=30)
+    bar=tk.Frame(c,bg="white"); bar.pack(pady=28)
+    botao(bar,"Instalar o Unity Hub",lambda: sh(
+        f'xfce4-terminal --hold -e bash "{PROJ}/instalar-unity.sh"')).pack(side="left",padx=6)
+    botao(bar,"Aprender Unity (web)",lambda: sh(
+        web("unity-learn","https://learn.unity.com/")),"#e8e8ed","#1d1d1f").pack(side="left",padx=6)
+    r.mainloop()
+
+# ---------------- Launchpad ----------------
+def app_launchpad():
+    import tkinter as tk
+    from PIL import Image, ImageTk
+    r=janela("Apps",1060,680); r.configure(bg="#1b2a4a")
+    tk.Label(r,text="Apps",font=("Noto Sans",28,"bold"),bg="#1b2a4a",fg="white").pack(pady=(24,10))
+    grade=tk.Frame(r,bg="#1b2a4a"); grade.pack(padx=30,pady=10)
+    refs=[]
+    for i,(nome,chave,cmd,tipo) in enumerate(APPS):
+        icone=os.path.join(HOME,f".local/share/icons/liquidglass/apps/128/{chave}.png")
+        f=tk.Frame(grade,bg="#1b2a4a"); f.grid(row=i//6,column=i%6,padx=16,pady=12)
+        if os.path.exists(icone):
+            ph=ImageTk.PhotoImage(Image.open(icone).resize((72,72))); refs.append(ph)
+            tk.Button(f,image=ph,relief="flat",bg="#1b2a4a",bd=0,cursor="hand2",highlightthickness=0,
+                      activebackground="#1b2a4a",
+                      command=lambda c=cmd:(sh(c),r.destroy())).pack()
+        else:
+            tk.Button(f,text="●",font=("Noto Sans",34),relief="flat",bg="#1b2a4a",fg="white",
+                      bd=0,cursor="hand2",command=lambda c=cmd:(sh(c),r.destroy())).pack()
+        tk.Label(f,text=nome,font=("Noto Sans",11,"bold"),bg="#1b2a4a",fg="white").pack()
+    r.mainloop()
+
+# ---------------- Muse: Spotlight + agente ----------------
+MUSE_CONF = os.path.join(CONF, "muse.json")
+def muse_config():
+    try:
+        with open(MUSE_CONF, encoding="utf-8") as f: return json.load(f)
+    except Exception:
+        return {"modo":"offline","provedor":"groq","chave":"","modelo_local":"llama3.2:1b"}
+
+def muse_salvar(cfg):
+    with open(MUSE_CONF,"w",encoding="utf-8") as f: json.dump(cfg,f,ensure_ascii=False,indent=1)
+    os.chmod(MUSE_CONF,0o600)
+
+SINONIMOS = {"ajustes":"ajustes","configuracoes":"ajustes","configurações":"ajustes",
+ "arquivo":"arquivos","arquivos":"arquivos","foto":"galeria","fotos":"galeria",
+ "musica":"spotify","música":"spotify","jogo":"jogos","jogos":"jogos","games":"jogos",
+ "mapa":"maps","mapas":"maps","email":"gmail","e-mail":"gmail","correio":"gmail",
+ "navegador":"firefox","internet":"firefox","video":"youtube","vídeo":"youtube",
+ "videos":"youtube","desenho":"canva","design":"canva","nota":"notas",
+ "lembrete":"lembretes","calendario":"calendario","calendário":"calendario",
+ "calculadora":"calculadora","relogio":"relogio","relógio":"relogio",
+ "tempo":"clima","clima":"clima","tradutor":"traduzir","traduzir":"traduzir",
+ "camera":"camera","câmera":"camera","telefone":"telefone","terminal":"terminal",
+ "unity":"unity","chatgpt":"chatgpt","chat":"chatgpt","spotify":"spotify",
+ "youtube":"youtube","gmail":"gmail","canva":"canva","firefox":"firefox",
+ "atalhos":"atalhos","notas":"notas","galeria":"galeria","muse":"muse"}
+
+def agente_offline(texto):
+    """Agente basico que funciona sem chave e sem download. Retorna resposta."""
+    t = texto.strip().lower()
+    # abrir app
+    m = re.match(r"(?:abre|abrir|abra|inicia|iniciar|roda|rodar|liga|ligar)\s+(?:o\s+|a\s+)?(.+)", t)
+    alvo = m.group(1).strip() if m else None
+    if alvo:
+        chave = SINONIMOS.get(alvo) or SINONIMOS.get(alvo.split()[0])
+        if chave and chave != "muse":
+            nome = abrir_app(chave)
+            return f"Abrindo {nome} pra você. ✅"
+    if t in SINONIMOS and SINONIMOS[t] != "muse":
+        return f"Abrindo {abrir_app(SINONIMOS[t])} pra você. ✅"
+    # calculo
+    expr = re.sub(r"^(quanto é|quanto e|calcula|calcular|calcule)\s+","",t)
+    expr = expr.replace("x","*").replace("×","*").replace("÷","/").replace(",",".").strip(" ?")
+    if re.fullmatch(r"[0-9\.\+\-\*/\(\) ]+", expr) and re.search(r"[\+\-\*/]", expr):
+        try:
+            valor = eval(expr, {"__builtins__":{}}, {})
+            return f"{expr.replace('*','×').replace('/','÷')} = {valor:g}" if isinstance(valor,(int,float)) else str(valor)
+        except Exception: pass
+    if "hora" in t and ("que" in t or "quantas" in t):
+        return "Agora são " + datetime.datetime.now().strftime("%H:%M") + ". 🕐"
+    if "dia" in t and ("hoje" in t or "que" in t):
+        dias=["segunda-feira","terça-feira","quarta-feira","quinta-feira","sexta-feira","sábado","domingo"]
+        h=datetime.date.today()
+        return f"Hoje é {dias[h.weekday()]}, {h.strftime('%d/%m/%Y')}. 📅"
+    m = re.match(r"(?:lembra|lembrete|me lembra)(?:\s+de)?\s+(.+)", t)
+    if m:
+        lembretes = load_json("lembretes-muse.json",[])
+        lembretes.append({"texto":m.group(1),"quando":datetime.datetime.now().isoformat()})
+        save_json("lembretes-muse.json",lembretes)
+        return f"Anotado! Vou te lembrar de: {m.group(1)} 📌 (fica salvo no app Lembretes)"
+    m = re.match(r"(?:pesquisa|pesquisar|procura|procurar|busca|buscar)\s+(.+)", t)
+    if m:
+        q=urllib.parse.quote(m.group(1))
+        sh(web("busca", f"https://www.google.com/search?q={q}"))
+        return f"Pesquisando “{m.group(1)}” na web pra você. 🔍"
+    if "clima" in t or "tempo" in t and "vai" in t:
+        abrir_app("clima"); return "Abrindo o Clima pra você ver a previsão. 🌤️"
+    if any(p in t for p in ["memória","memoria","ram","espaço","espaco","armazenamento"]):
+        try:
+            mem=open("/proc/meminfo").read()
+            total=int(re.search(r"MemTotal:\s+(\d+)",mem).group(1))//1024
+            livre=int(re.search(r"MemAvailable:\s+(\d+)",mem).group(1))//1024
+            st=os.statvfs(HOME); disco=st.f_bavail*st.f_frsize//(1024**3)
+            return f"RAM: {livre} MB livres de {total} MB. Disco livre: {disco} GB. 💾"
+        except Exception: pass
+    if "atualiz" in t:
+        sh(f'"{PROJ}/atualizar-sistema.sh"')
+        return "Pesquisando atualização no GitHub agora. 🔄"
+    if any(p in t for p in ["oi","olá","ola","e aí","e ai"]) and len(t)<12:
+        return "Oi, Gustavo! Sou o Muse, seu agente. Peça pra abrir um app, calcular, pesquisar ou anotar um lembrete. 😊"
+    if "quem é você" in t or "quem e voce" in t or "seu nome" in t:
+        return "Sou o Muse, o agente do Computador Retrô. Funciono offline, na nuvem com sua chave grátis, ou local com modelo baixado. 🤖"
+    if "obrigado" in t or "valeu" in t:
+        return "De nada, mano! Precisando, é só chamar. 💪"
+    return None
+
+def agente_nuvem(texto, cfg):
+    chave=cfg.get("chave","").strip()
+    if not chave: return None
+    prov=cfg.get("provedor","groq")
+    sistema=("Você é o Muse, agente amigável do Computador Retrô do Gustavo. "
+             "Responda em português, curto e direto.")
+    try:
+        if prov=="gemini":
+            url=("https://generativelanguage.googleapis.com/v1beta/models/"
+                 f"gemini-2.0-flash:generateContent?key={chave}")
+            corpo=json.dumps({"contents":[{"parts":[{"text":sistema+"\n"+texto}]}]}).encode()
+            req=urllib.request.Request(url,data=corpo,headers={"Content-Type":"application/json"})
+            with urllib.request.urlopen(req,timeout=30) as r: d=json.load(r)
+            return d["candidates"][0]["content"]["parts"][0]["text"].strip()
+        base,modelo = (("https://api.groq.com/openai/v1/chat/completions","llama-3.3-70b-versatile")
+                       if prov=="groq" else
+                       ("https://openrouter.ai/api/v1/chat/completions","meta-llama/llama-3.3-70b-instruct:free"))
+        corpo=json.dumps({"model":modelo,"messages":[
+            {"role":"system","content":sistema},{"role":"user","content":texto}]}).encode()
+        req=urllib.request.Request(base,data=corpo,headers={
+            "Content-Type":"application/json","Authorization":f"Bearer {chave}"})
+        with urllib.request.urlopen(req,timeout=30) as r: d=json.load(r)
+        return d["choices"][0]["message"]["content"].strip()
+    except Exception as e:
+        return f"Não consegui falar com a nuvem ({type(e).__name__}). Confira a chave e a internet, ou use o modo offline."
+
+def agente_local(texto, cfg):
+    try:
+        corpo=json.dumps({"model":cfg.get("modelo_local","llama3.2:1b"),
+                          "prompt":texto,"stream":False}).encode()
+        req=urllib.request.Request("http://localhost:11434/api/generate",data=corpo,
+                                   headers={"Content-Type":"application/json"})
+        with urllib.request.urlopen(req,timeout=120) as r: d=json.load(r)
+        return d.get("response","").strip() or None
+    except Exception:
+        return ("O modelo local ainda não está rodando. Abra Configurar Muse e "
+                "toque em Instalar modelo local, ou use o modo offline/nuvem.")
+
+def muse_responder(texto):
+    # acoes do sistema primeiro, em qualquer modo
+    r = agente_offline(texto)
+    if r: return r
+    cfg = muse_config()
+    if cfg.get("modo")=="nuvem":
+        return agente_nuvem(texto,cfg) or "Cole sua chave grátis em Configurar Muse pra eu responder na nuvem."
+    if cfg.get("modo")=="local":
+        return agente_local(texto,cfg)
+    return ("No modo offline eu abro apps, calculo, pesquiso, anoto lembretes e mostro "
+            "hora/data/memória. Pra conversar de verdade, configure a nuvem grátis ou o "
+            "modelo local em Configurar Muse. 🤖")
+
+def app_muse(modo_inicial="spotlight"):
+    import tkinter as tk
+    r=janela("Muse — Spotlight",760,560)
+    r.attributes("-topmost",True)
+    tk.Label(r,text="✦ Muse",font=("Noto Sans",22,"bold"),bg="#f5f5f7",fg="#1d1d1f").pack(pady=(20,2))
+    tk.Label(r,text="Busque um app ou peça alguma coisa",font=("Noto Sans",12),
+             bg="#f5f5f7",fg="#6e6e73").pack()
+    entrada=tk.Entry(r,font=("Noto Sans",17),relief="flat",bg="white",
+                     highlightthickness=2,highlightbackground="#d2d2d7",
+                     highlightcolor="#0071e3")
+    entrada.pack(fill="x",padx=30,pady=16,ipady=12); entrada.focus_set()
+    resultados=tk.Frame(r,bg="#f5f5f7"); resultados.pack(fill="x",padx=30)
+    conversa=tk.Text(r,font=("Noto Sans",13),relief="flat",bg="white",wrap="word",
+                     highlightthickness=1,highlightbackground="#e3e3e8",padx=16,pady=12)
+    conversa.pack(fill="both",expand=True,padx=30,pady=14)
+    conversa.insert("1.0","Oi! Peça: “abre o Spotify”, “quanto é 15 x 4”, "
+                    "“pesquisa receita de bolo”, “me lembra de imprimir o chaveiro”.")
+    conversa.config(state="disabled")
+    def dizer(texto):
+        conversa.config(state="normal"); conversa.delete("1.0","end")
+        conversa.insert("1.0",texto); conversa.config(state="disabled")
+    def filtrar(*_):
+        for w in resultados.winfo_children(): w.destroy()
+        q=entrada.get().strip().lower()
+        if not q: return
+        achados=[a for a in APPS if q in a[0].lower() or q in a[1]][:6]
+        for nome,chave,cmd,tipo in achados:
+            tk.Button(resultados,text=f"  {nome}",font=("Noto Sans",13),relief="flat",
+                      bg="white",fg="#1d1d1f",anchor="w",cursor="hand2",bd=0,
+                      command=lambda c=cmd:(sh(c),r.destroy())).pack(fill="x",pady=2,ipady=6)
+    entrada.bind("<KeyRelease>",filtrar)
+    def perguntar(*_):
+        texto=entrada.get().strip()
+        if not texto: return
+        dizer("Pensando…")
+        def trabalho():
+            resposta=muse_responder(texto)
+            r.after(0,lambda: dizer(resposta))
+        threading.Thread(target=trabalho,daemon=True).start()
+    entrada.bind("<Return>",perguntar)
+    bar=tk.Frame(r,bg="#f5f5f7"); bar.pack(pady=(0,20))
+    botao(bar,"Perguntar ao Muse",perguntar).pack(side="left",padx=5)
+    botao(bar,"Configurar Muse",lambda: muse_setup(r),"#e8e8ed","#1d1d1f").pack(side="left",padx=5)
+    if modo_inicial=="configurar":
+        r.after(300,lambda: muse_setup(r))
+    r.mainloop()
+
+def muse_setup(pai=None):
+    import tkinter as tk
+    r=tk.Toplevel(pai) if pai else janela("Configurar Muse",720,640)
+    r.title("Configurar Muse"); r.geometry("720x640"); r.configure(bg="#f5f5f7")
+    cfg=muse_config()
+    tk.Label(r,text="Configurar o Muse",font=("Noto Sans",24,"bold"),
+             bg="#f5f5f7",fg="#1d1d1f").pack(pady=(22,4))
+    tk.Label(r,text="Escolha como o agente pensa. Dá pra trocar quando quiser.",
+             font=("Noto Sans",12),bg="#f5f5f7",fg="#6e6e73").pack()
+    modo=tk.StringVar(value=cfg.get("modo","offline"))
+    opcoes=[("offline","Offline (já funciona)","Abre apps, calcula, pesquisa, lembretes. Sem chave, sem download."),
+            ("nuvem","Nuvem grátis (recomendado)","Groq, Gemini ou OpenRouter com sua chave grátis. Conversa de verdade."),
+            ("local","Local no computador","Baixa um modelo leve (Ollama, ~1 GB). Funciona sem internet, mais lento.")]
+    for valor,titulo,desc in opcoes:
+        f=tk.Frame(r,bg="white",highlightbackground="#e3e3e8",highlightthickness=1)
+        f.pack(fill="x",padx=30,pady=6)
+        tk.Radiobutton(f,text=titulo,variable=modo,value=valor,font=("Noto Sans",14,"bold"),
+                       bg="white",fg="#1d1d1f",activebackground="white").pack(anchor="w",padx=14,pady=(10,0))
+        tk.Label(f,text=desc,font=("Noto Sans",11),bg="white",fg="#6e6e73").pack(anchor="w",padx=36,pady=(0,10))
+    prov=tk.StringVar(value=cfg.get("provedor","groq"))
+    bar=tk.Frame(r,bg="#f5f5f7"); bar.pack(fill="x",padx=30,pady=8)
+    tk.Label(bar,text="Nuvem:",font=("Noto Sans",12,"bold"),bg="#f5f5f7").pack(side="left")
+    for p in ["groq","gemini","openrouter"]:
+        tk.Radiobutton(bar,text=p.capitalize(),variable=prov,value=p,bg="#f5f5f7",
+                       font=("Noto Sans",12),activebackground="#f5f5f7").pack(side="left",padx=6)
+    chave=tk.Entry(r,font=("Noto Sans",12),relief="flat",bg="white",show="•",
+                   highlightthickness=1,highlightbackground="#d2d2d7")
+    chave.pack(fill="x",padx=30,ipady=9)
+    if cfg.get("chave"): chave.insert(0,cfg["chave"])
+    tk.Label(r,text="Cole sua chave grátis aqui. Ela fica salva só neste computador.",
+             font=("Noto Sans",11),bg="#f5f5f7",fg="#6e6e73").pack(pady=6)
+    status=tk.Label(r,text="",font=("Noto Sans",12,"bold"),bg="#f5f5f7",fg="#248a3d")
+    status.pack()
+    def salvar():
+        novo={"modo":modo.get(),"provedor":prov.get(),"chave":chave.get().strip(),
+              "modelo_local":cfg.get("modelo_local","llama3.2:1b")}
+        muse_salvar(novo); status.config(text="Salvo! O Muse já usa essa configuração. ✅")
+    bar2=tk.Frame(r,bg="#f5f5f7"); bar2.pack(pady=14)
+    botao(bar2,"Salvar",salvar).pack(side="left",padx=5)
+    botao(bar2,"Instalar modelo local",lambda: sh(
+        f'xfce4-terminal --hold -e bash "{PROJ}/instalar-muse-local.sh"'),
+        "#e8e8ed","#1d1d1f").pack(side="left",padx=5)
+    if not pai: r.mainloop()
+
+def main():
+    app=sys.argv[1] if len(sys.argv)>1 else "muse"
+    funcoes={"notas":app_notas,"atalhos":app_atalhos,"calendario":app_calendario,
+             "camera":app_camera,"galeria":app_galeria,"relogio":app_relogio,
+             "clima":app_clima,"traduzir":app_traduzir,"telefone":app_telefone,
+             "unity":app_unity,"launchpad":app_launchpad,
+             "muse":lambda: app_muse(sys.argv[2] if len(sys.argv)>2 else "spotlight"),
+             "configurar-muse":lambda: app_muse("configurar")}
+    if app in funcoes: funcoes[app]()
+    elif app in APP_BY_KEY: abrir_app(app)
+    else: print("App desconhecido:",app); sys.exit(1)
+
+if __name__=="__main__":
+    main()
