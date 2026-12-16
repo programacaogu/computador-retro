@@ -1,5 +1,33 @@
 # Novidades do Computador Retrô
 
+## v9.2 — 2026-12-15
+
+- **Biblioteca de Aplicativos** no lugar da aba de apps/Launchpad,
+  estilo App Library do iOS: busca no topo, **Sugestões** com os
+  apps recentes e grupos **Produtividade, Criatividade,
+  Entretenimento, Social e Utilitários**, com os ícones originais.
+  Abre pelo primeiro ícone da dock.
+- **Spotlight igualzinho ao da Apple**: barra flutuante arredondada
+  e translúcida no topo-centro, lupa, "Buscar", resultados com
+  ícones por categoria (**Aplicativos, Arquivos, Ações do Muse**),
+  setas do teclado pra navegar, **Enter abre, Esc fecha**,
+  **Ctrl+Espaço** (ou Cmd+Espaço) e a lupa. O Muse responde dentro
+  do próprio Spotlight.
+- **Ajustes > Exportar Configurações**: exporta **tudo num arquivo
+  só** (`computador-retro-configuracoes.zip`): papel de parede com
+  a imagem dentro, dock, ícones, tela de bloqueio, aparência,
+  memória virtual, modos e o Muse — **senhas e chaves de API nunca
+  entram**. Configure do seu jeito, exporte e mande o arquivo aqui
+  no chat pra virar o padrão. Tem botão de **Importar** também
+  (testado ida e volta).
+- **Ajustes > Tela de Bloqueio**: personalizar com prévia ao vivo —
+  papel de parede, estilo/cor/tamanho do relógio, formato da data,
+  widgets de **clima, bateria e calendário**, seu nome, sua foto,
+  desfoque e escurecimento do fundo — aplicado na tela de bloqueio
+  de verdade.
+- Dock escondida (mouse bem embaixo), ponteiro MacBook, wallpaper
+  aurora e ícones originais continuam.
+
 ## v9.1 — 2026-12-15
 
 - **Ícones originais dos aplicativos**: Spotify (círculo verde),

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""v9: apps padrao estilo MacBook, dock que so aparece com o mouse bem
-embaixo, ponteiro estilo MacBook, Muse no Spotlight.
+"""v9.2: apps padrao estilo MacBook, Biblioteca de Aplicativos no
+lugar da aba de apps, dock que so aparece com o mouse bem embaixo,
+ponteiro estilo MacBook, Spotlight igual ao da Apple com o Muse.
 Uso: aplicar-visual-macbook-v9.py [HOME]"""
 import os, subprocess, sys
 
@@ -9,9 +10,10 @@ PROJ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(PROJ, "apps"))
 from apps_v9 import APPS  # registro oficial dos apps
 
-DOCK = ["launchpad","arquivos","firefox","notas","spotify","youtube","gmail",
+DOCK = ["biblioteca","arquivos","firefox","notas","spotify","youtube","gmail",
         "maps","chatgpt","canva","galeria","jogos","calculadora","ajustes","muse"]
-NOMES_EXTRA = {"launchpad": ("Apps", f'python3 "{PROJ}/apps/apps_v9.py" launchpad')}
+NOMES_EXTRA = {"biblioteca": ("Biblioteca", f'python3 "{PROJ}/apps/apps_v9.py" biblioteca'),
+               "spotlight": ("Spotlight", f'python3 "{PROJ}/apps/apps_v9.py" spotlight')}
 
 def write(rel, text):
     p = os.path.join(HOME, rel)
@@ -36,7 +38,7 @@ def main():
               f"Name={nome}\nExec=sh -c '{cmd}'\nIcon={icone}\n"
               "Categories=Utility;\nTerminal=false\n")
 
-    # Dock: so os principais; o resto fica no Launchpad/Spotlight
+    # Dock: so os principais; o resto fica na Biblioteca/Spotlight
     launchers = os.path.join(HOME, ".config/plank/dock1/launchers")
     os.makedirs(launchers, exist_ok=True)
     for old in os.listdir(launchers):
@@ -66,13 +68,21 @@ def main():
         "gsettings set $S zoom-percent 160; "
         "gsettings set $S theme LiquidGlass; "
         "gsettings set $S position 'bottom'; "
+        f"gsettings set $S dock-items \"[{','.join(chr(39)+f'{i:02d}-{c}.dockitem'+chr(39) for i,c in enumerate(DOCK))}]\"; "
         "gsettings set org.gnome.desktop.interface cursor-theme MacCursor; "
         "gsettings set org.gnome.desktop.interface cursor-size 32; "
         "xsetroot -cursor_name left_ptr 2>/dev/null; "
         "plank\"\nX-GNOME-Autostart-enabled=true\n")
     write(".config/autostart/dock-macbook-v9.desktop", autostart)
 
-    # Muse no Spotlight: atalho Ctrl+Espaco e configuracao na 1a entrada
+    # Spotlight igual ao da Apple: Ctrl+Espaco (e Cmd/Super+Espaco)
+    write(".config/autostart/spotlight-atalho.desktop",
+          "[Desktop Entry]\nType=Application\nName=Spotlight (atalho)\n"
+          "Exec=sh -c \""
+          f"xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Primary>space' -n -t string -s 'python3 {PROJ}/apps/apps_v9.py spotlight'; "
+          f"xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>space' -n -t string -s 'python3 {PROJ}/apps/apps_v9.py spotlight'\"\n"
+          "X-GNOME-Autostart-enabled=true\n")
+    # Muse no Spotlight: configuracao na 1a entrada
     write(".config/autostart/muse-spotlight.desktop",
           "[Desktop Entry]\nType=Application\nName=Muse Spotlight\n"
           f"Exec=sh -c 'python3 \"{PROJ}/apps/apps_v9.py\" muse'\n"
@@ -83,8 +93,8 @@ def main():
               f"Exec=sh -c 'test -f ~/.config/computador-retro/muse.json || "
               f"python3 \"{PROJ}/apps/apps_v9.py\" configurar-muse'\n"
               "X-GNOME-Autostart-enabled=true\n")
-    print("v9 aplicado: apps padrao, dock escondida (mouse embaixo), "
-          "ponteiro MacBook, Muse no Spotlight")
+    print("v9.2 aplicado: Biblioteca de Aplicativos, dock escondida "
+          "(mouse embaixo), ponteiro MacBook, Spotlight com o Muse")
 
 if __name__ == "__main__":
     main()

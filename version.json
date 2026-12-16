@@ -2,13 +2,13 @@
  "branch": "main",
  "canal": "estavel",
  "data": "2026-12-15",
- "nome": "v9.1",
+ "nome": "v9.2",
  "novidades": [
-  "Icones ORIGINAIS dos aplicativos: Spotify, Canva, Google Maps, ChatGPT, YouTube, Gmail, Firefox e Unity com o icone normal do app",
-  "Tirado o efeito de macOS antigo dos icones: sem brilho, sem reflexo, sem squircle de vidro",
-  "Apps do sistema com icone flat limpo e moderno (Clima, Notas, Calculadora e os demais)",
-  "Dock escondida (mouse bem embaixo), ponteiro MacBook, wallpaper aurora e Muse no Spotlight continuam"
+  "Biblioteca de Aplicativos no lugar da aba de apps: grupos por categoria (Produtividade, Criatividade, Entretenimento, Social, Utilitarios), Sugestoes com recentes, busca no topo, icones originais",
+  "Spotlight igualzinho ao da Apple: barra flutuante translucida no topo-centro, lupa, Buscar, resultados com icones por categoria (Aplicativos, Arquivos, Acoes do Muse), setas do teclado, Enter abre, Esc fecha, Ctrl+Espaco",
+  "Ajustes > Exportar Configuracoes: exporta tudo num arquivo .zip (papel de parede dentro, dock, tela de bloqueio, aparencia, memoria virtual, modos, Muse sem a chave) e importa de volta",
+  "Ajustes > Tela de Bloqueio: personalizar com previa, papel de parede, estilo/cor/tamanho do relogio, data, widgets de clima/bateria/calendario, nome, foto, desfoque e escurecimento, aplicado na tela de bloqueio de verdade"
  ],
  "repositorio": "programacaogu/computador-retro",
- "versao": "9.1.0"
+ "versao": "9.2.0"
 }

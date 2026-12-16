@@ -250,7 +250,7 @@ escolha de memoria virtual e modo desempenho/visual/game.
 
 ## v9 — apps padrão estilo MacBook, dock escondida e Muse
 
-Apps padrão na dock, no Launchpad e no Spotlight: Notas, Lembretes,
+Apps padrão na dock, na Biblioteca de Aplicativos e no Spotlight: Notas, Lembretes,
 Atalhos, Spotify, Configurações, Arquivos, Calculadora, Calendário,
 Câmera, ChatGPT, Galeria, Gmail, Games (RetroArch), Maps, Relógio,
 Firefox (oficial, sem snap), Clima, Telefone, Traduzir, YouTube,

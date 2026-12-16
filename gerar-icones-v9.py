@@ -23,7 +23,7 @@ MARCA = ["spotify", "canva", "maps", "chatgpt", "youtube", "gmail",
 SISTEMA = ["notas", "lembretes", "atalhos", "ajustes", "arquivos",
            "calculadora", "calendario", "camera", "galeria", "jogos",
            "relogio", "clima", "telefone", "traduzir", "terminal",
-           "muse", "launchpad", "navegador", "fotos", "musica"]
+           "muse", "launchpad", "biblioteca", "navegador", "fotos", "musica"]
 
 def fonte(s, bold=True):
     for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
@@ -148,7 +148,7 @@ def sistema(chave, s=512):
     elif chave == "muse":  # estrela roxa flat
         d.ellipse([s*.08, s*.08, s*.92, s*.92], fill=(110, 70, 230, 255))
         d.text((c, c), "✦", font=fonte(int(s*.56)), fill=W, anchor="mm")
-    elif chave == "launchpad":  # grade de apps flat
+    elif chave in ("launchpad", "biblioteca"):  # grade de apps flat (App Library)
         for r in range(3):
             for col in range(3):
                 x, y = s*(.16+col*.26), s*(.16+r*.26)
@@ -189,7 +189,7 @@ def main():
             os.makedirs(pasta, exist_ok=True)
             grande.resize((tam, tam), Image.LANCZOS).save(
                 os.path.join(pasta, f"{chave}.png"))
-    print(f"icones v9.1 originais gerados: {len(MARCA)+len(SISTEMA)} apps "
+    print(f"icones originais gerados: {len(MARCA)+len(SISTEMA)} apps "
           f"({len(MARCA)} de marca, sem gloss/reflexo)")
 
 if __name__ == "__main__":

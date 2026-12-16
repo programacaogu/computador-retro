@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Apps padrao v9 do Computador Retro, estilo MacBook, em portugues.
+"""Apps padrao do Computador Retro, estilo MacBook, em portugues.
 
 Nativos (este arquivo): Notas, Atalhos, Calendario, Camera, Galeria,
-Relogio, Clima, Traduzir, Telefone, Unity, Muse (Spotlight + agente),
-Launchpad. Web apps (Spotify, ChatGPT, Gmail, Maps, YouTube, Canva)
-abrem pelo abrir-webapp em janela propria. Sem login automatico.
+Relogio, Clima, Traduzir, Telefone, Unity, Biblioteca de Aplicativos
+(no lugar da antiga aba de apps/Launchpad) e Spotlight igual ao da
+Apple com o Muse dentro. Web apps (Spotify, ChatGPT, Gmail, Maps,
+YouTube, Canva) abrem pelo abrir-webapp em janela propria.
+Sem login automatico.
 Uso: apps_v9.py <app> [argumentos]
 """
 import calendar as calmod, datetime, json, math, os, re, subprocess, sys
@@ -50,9 +52,52 @@ APPS = [
 ]
 APP_BY_KEY = {a[1]: a for a in APPS}
 
+# Biblioteca de Aplicativos (estilo App Library do iOS): grupos por uso
+CATEGORIAS = [
+ ("Sugestões", None),  # recentes + principais, montado na hora
+ ("Produtividade", ["notas", "lembretes", "calendario", "arquivos",
+                    "gmail", "atalhos", "ajustes"]),
+ ("Criatividade", ["canva", "galeria", "camera", "unity"]),
+ ("Entretenimento", ["spotify", "youtube", "jogos"]),
+ ("Social", ["telefone", "gmail", "chatgpt"]),
+ ("Utilitários", ["calculadora", "relogio", "clima", "traduzir",
+                  "maps", "terminal", "firefox", "muse"]),
+]
+CATEGORIA_DE = {}
+for _grupo, _chaves in CATEGORIAS:
+    for _c in (_chaves or []):
+        CATEGORIA_DE.setdefault(_c, _grupo)
+
+def recentes():
+    try:
+        with open(os.path.join(DATA, "recentes.json"), encoding="utf-8") as f:
+            return [c for c in json.load(f) if c in APP_BY_KEY]
+    except Exception:
+        return []
+
 def abrir_app(chave):
     a = APP_BY_KEY.get(chave)
-    if a: sh(a[2]); return a[0]
+    if a:
+        sh(a[2])
+        try:
+            lista = [chave] + [c for c in recentes() if c != chave]
+            with open(os.path.join(DATA, "recentes.json"), "w",
+                      encoding="utf-8") as f:
+                json.dump(lista[:8], f)
+        except Exception:
+            pass
+        return a[0]
+    return None
+
+def icone_app(chave, tamanho=72):
+    """PhotoImage do icone original do app (ou None)."""
+    from PIL import Image, ImageTk
+    for base in (os.path.join(HOME, ".local/share/icons/liquidglass/apps/128"),
+                 os.path.join(PROJ, "assets/icones-originais")):
+        caminho = os.path.join(base, chave + ".png")
+        if os.path.exists(caminho):
+            return ImageTk.PhotoImage(
+                Image.open(caminho).convert("RGBA").resize((tamanho, tamanho)))
     return None
 
 # ---------------- janela base estilo Mac ----------------
@@ -448,27 +493,95 @@ def app_unity():
         web("unity-learn","https://learn.unity.com/")),"#e8e8ed","#1d1d1f").pack(side="left",padx=6)
     r.mainloop()
 
-# ---------------- Launchpad ----------------
-def app_launchpad():
+# ---------------- Biblioteca de Aplicativos ----------------
+def app_biblioteca():
+    """Biblioteca de Aplicativos estilo App Library do iOS: busca no
+    topo, grupos por categoria com os icones originais, Sugestoes com
+    os recentes. Substitui a antiga aba de apps (Launchpad)."""
     import tkinter as tk
-    from PIL import Image, ImageTk
-    r=janela("Apps",1060,680); r.configure(bg="#1b2a4a")
-    tk.Label(r,text="Apps",font=("Noto Sans",28,"bold"),bg="#1b2a4a",fg="white").pack(pady=(24,10))
-    grade=tk.Frame(r,bg="#1b2a4a"); grade.pack(padx=30,pady=10)
-    refs=[]
-    for i,(nome,chave,cmd,tipo) in enumerate(APPS):
-        icone=os.path.join(HOME,f".local/share/icons/liquidglass/apps/128/{chave}.png")
-        f=tk.Frame(grade,bg="#1b2a4a"); f.grid(row=i//6,column=i%6,padx=16,pady=12)
-        if os.path.exists(icone):
-            ph=ImageTk.PhotoImage(Image.open(icone).resize((72,72))); refs.append(ph)
-            tk.Button(f,image=ph,relief="flat",bg="#1b2a4a",bd=0,cursor="hand2",highlightthickness=0,
-                      activebackground="#1b2a4a",
-                      command=lambda c=cmd:(sh(c),r.destroy())).pack()
+    r = janela("Biblioteca de Aplicativos", 1060, 700)
+    r.configure(bg="#101828")
+    tk.Label(r, text="Biblioteca de Aplicativos", font=("Noto Sans", 26, "bold"),
+             bg="#101828", fg="white").pack(pady=(22, 10))
+    busca = tk.Entry(r, font=("Noto Sans", 14), relief="flat", bg="#1f2b42",
+                     fg="white", insertbackground="white",
+                     highlightthickness=1, highlightbackground="#33415e")
+    busca.pack(fill="x", padx=120, ipady=9)
+    busca.insert(0, "🔍  Buscar na biblioteca")
+    busca.bind("<FocusIn>", lambda e: busca.delete(0, "end")
+               if busca.get().startswith("🔍") else None)
+    busca.focus_set()
+    tela = tk.Canvas(r, bg="#101828", highlightthickness=0)
+    barra = tk.Scrollbar(r, orient="vertical", command=tela.yview)
+    corpo = tk.Frame(tela, bg="#101828")
+    corpo.bind("<Configure>",
+               lambda e: tela.configure(scrollregion=tela.bbox("all")))
+    tela.create_window((0, 0), window=corpo, anchor="nw", width=1000)
+    tela.configure(yscrollcommand=barra.set)
+    tela.pack(side="left", fill="both", expand=True, padx=(30, 0), pady=14)
+    barra.pack(side="right", fill="y", pady=14)
+    refs = []
+
+    def celula(pai, chave, linha, coluna):
+        nome, _c, cmd, _t = APP_BY_KEY[chave]
+        f = tk.Frame(pai, bg="#1a2740", highlightbackground="#2b3a5c",
+                     highlightthickness=1)
+        f.grid(row=linha, column=coluna, sticky="nsew", padx=6, pady=6)
+        ph = icone_app(chave, 56)
+        if ph:
+            refs.append(ph)
+            tk.Button(f, image=ph, relief="flat", bg="#1a2740", bd=0,
+                      cursor="hand2", highlightthickness=0,
+                      activebackground="#1a2740",
+                      command=lambda c=chave: (abrir_app(c), r.destroy())).pack(pady=(12, 2))
         else:
-            tk.Button(f,text="●",font=("Noto Sans",34),relief="flat",bg="#1b2a4a",fg="white",
-                      bd=0,cursor="hand2",command=lambda c=cmd:(sh(c),r.destroy())).pack()
-        tk.Label(f,text=nome,font=("Noto Sans",11,"bold"),bg="#1b2a4a",fg="white").pack()
+            tk.Button(f, text=nome[0], font=("Noto Sans", 26, "bold"),
+                      relief="flat", bg="#1a2740", fg="white", bd=0,
+                      cursor="hand2",
+                      command=lambda c=chave: (abrir_app(c), r.destroy())).pack(pady=(12, 2))
+        tk.Label(f, text=nome, font=("Noto Sans", 10, "bold"), bg="#1a2740",
+                 fg="white").pack(pady=(0, 10))
+
+    def desenhar(*_):
+        for w in corpo.winfo_children():
+            w.destroy()
+        q = busca.get().strip().lower()
+        if q.startswith("🔍"):
+            q = ""
+        if q:  # busca: um grupo so com o que casou
+            achados = [a[1] for a in APPS
+                       if q in a[0].lower() or q in a[1]
+                       or q in CATEGORIA_DE.get(a[1], "").lower()]
+            grupos = [("Resultados", achados)] if achados else []
+            if not achados:
+                tk.Label(corpo, text="Nenhum aplicativo encontrado.",
+                         font=("Noto Sans", 13), bg="#101828",
+                         fg="#aebad0").pack(pady=40)
+        else:
+            sugestoes = recentes() or ["spotify", "canva", "notas",
+                                       "youtube", "jogos", "muse"]
+            grupos = [("Sugestões", sugestoes[:6])] + \
+                     [(g, c) for g, c in CATEGORIAS if c]
+        for grupo, chaves in grupos:
+            tk.Label(corpo, text=grupo, font=("Noto Sans", 16, "bold"),
+                     bg="#101828", fg="white").pack(anchor="w", padx=8,
+                                                     pady=(14, 2))
+            grade = tk.Frame(corpo, bg="#101828")
+            grade.pack(fill="x", padx=2)
+            for col in range(6):
+                grade.columnconfigure(col, weight=1, minsize=150)
+            for i, chave in enumerate(chaves):
+                celula(grade, chave, i // 6, i % 6)
+        corpo.update_idletasks()
+        tela.configure(scrollregion=tela.bbox("all"))
+
+    busca.bind("<KeyRelease>", desenhar)
+    r.bind("<Escape>", lambda e: r.destroy())
+    desenhar()
     r.mainloop()
+
+# nome antigo continua funcionando, mas abre a Biblioteca
+app_launchpad = app_biblioteca
 
 # ---------------- Muse: Spotlight + agente ----------------
 MUSE_CONF = os.path.join(CONF, "muse.json")
@@ -510,7 +623,7 @@ def agente_offline(texto):
     if t in SINONIMOS and SINONIMOS[t] != "muse":
         return f"Abrindo {abrir_app(SINONIMOS[t])} pra você. ✅"
     # calculo
-    expr = re.sub(r"^(quanto é|quanto e|calcula|calcular|calcule)\s+","",t)
+    expr = re.sub(r"^(quanto\s+(é|e)\s+|quanto\s+|calcula\s+|calcular\s+|calcule\s+)","",t)
     expr = expr.replace("x","*").replace("×","*").replace("÷","/").replace(",",".").strip(" ?")
     if re.fullmatch(r"[0-9\.\+\-\*/\(\) ]+", expr) and re.search(r"[\+\-\*/]", expr):
         try:
@@ -606,52 +719,203 @@ def muse_responder(texto):
             "hora/data/memória. Pra conversar de verdade, configure a nuvem grátis ou o "
             "modelo local em Configurar Muse. 🤖")
 
-def app_muse(modo_inicial="spotlight"):
+def _arquivos_busca(q, limite=5):
+    """Arquivos do usuario que casam com a busca (pastas comuns)."""
+    achados = []
+    for pasta in ("Documents", "Pictures", "Downloads", "Desktop"):
+        base = os.path.join(HOME, pasta)
+        for raiz, dirs, arquivos in os.walk(base):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            if raiz.count(os.sep) - base.count(os.sep) > 2:
+                dirs[:] = []
+            for nome in arquivos:
+                if q in nome.lower():
+                    achados.append(os.path.join(raiz, nome))
+                    if len(achados) >= limite:
+                        return achados
+    return achados
+
+def app_spotlight():
+    """Spotlight igual ao da Apple: barra flutuante arredondada e
+    translucida no topo-centro, lupa, 'Buscar', resultados com icones
+    por categoria (Aplicativos, Arquivos, Acoes do Muse), setas do
+    teclado, Enter abre, Esc fecha. Ctrl+Espaco e a lupa da barra."""
     import tkinter as tk
-    r=janela("Muse — Spotlight",760,560)
-    r.attributes("-topmost",True)
-    tk.Label(r,text="✦ Muse",font=("Noto Sans",22,"bold"),bg="#f5f5f7",fg="#1d1d1f").pack(pady=(20,2))
-    tk.Label(r,text="Busque um app ou peça alguma coisa",font=("Noto Sans",12),
-             bg="#f5f5f7",fg="#6e6e73").pack()
-    entrada=tk.Entry(r,font=("Noto Sans",17),relief="flat",bg="white",
-                     highlightthickness=2,highlightbackground="#d2d2d7",
-                     highlightcolor="#0071e3")
-    entrada.pack(fill="x",padx=30,pady=16,ipady=12); entrada.focus_set()
-    resultados=tk.Frame(r,bg="#f5f5f7"); resultados.pack(fill="x",padx=30)
-    conversa=tk.Text(r,font=("Noto Sans",13),relief="flat",bg="white",wrap="word",
-                     highlightthickness=1,highlightbackground="#e3e3e8",padx=16,pady=12)
-    conversa.pack(fill="both",expand=True,padx=30,pady=14)
-    conversa.insert("1.0","Oi! Peça: “abre o Spotify”, “quanto é 15 x 4”, "
-                    "“pesquisa receita de bolo”, “me lembra de imprimir o chaveiro”.")
-    conversa.config(state="disabled")
-    def dizer(texto):
-        conversa.config(state="normal"); conversa.delete("1.0","end")
-        conversa.insert("1.0",texto); conversa.config(state="disabled")
-    def filtrar(*_):
-        for w in resultados.winfo_children(): w.destroy()
-        q=entrada.get().strip().lower()
-        if not q: return
-        achados=[a for a in APPS if q in a[0].lower() or q in a[1]][:6]
-        for nome,chave,cmd,tipo in achados:
-            tk.Button(resultados,text=f"  {nome}",font=("Noto Sans",13),relief="flat",
-                      bg="white",fg="#1d1d1f",anchor="w",cursor="hand2",bd=0,
-                      command=lambda c=cmd:(sh(c),r.destroy())).pack(fill="x",pady=2,ipady=6)
-    entrada.bind("<KeyRelease>",filtrar)
-    def perguntar(*_):
-        texto=entrada.get().strip()
-        if not texto: return
-        dizer("Pensando…")
+    r = tk.Tk(); r.title("Spotlight")
+    try:
+        r.attributes("-type", "splash")  # sem moldura, mas com foco do WM
+    except Exception:
+        r.overrideredirect(True)
+    r.attributes("-topmost", True)
+    try: r.attributes("-alpha", 0.97)
+    except Exception: pass
+    largura = 680
+    x = (r.winfo_screenwidth() - largura) // 2
+    r.geometry(f"{largura}x120+{x}+90")
+    FUNDO, LINHA, TEXTO, SUB, SEL = "#2b2b30", "#45454d", "#f5f5f7", "#aeaeb2", "#0a5cff"
+    r.configure(bg=FUNDO)
+    topo = tk.Frame(r, bg=FUNDO); topo.pack(fill="x", padx=22, pady=(18, 8))
+    tk.Label(topo, text="🔍", font=("Noto Sans", 20), bg=FUNDO,
+             fg=SUB).pack(side="left")
+    entrada = tk.Entry(topo, font=("Noto Sans", 22), relief="flat", bg=FUNDO,
+                       fg=TEXTO, insertbackground=TEXTO, bd=0,
+                       highlightthickness=0)
+    entrada.pack(side="left", fill="x", expand=True, padx=10)
+    entrada.insert(0, "Buscar")
+    entrada.config(fg=SUB)
+    def focar(_e=None):
+        if entrada.get() == "Buscar":
+            entrada.delete(0, "end"); entrada.config(fg=TEXTO)
+    entrada.bind("<FocusIn>", focar)
+    entrada.focus_set()
+    tk.Frame(r, bg=LINHA, height=1).pack(fill="x", padx=18)
+    lista = tk.Frame(r, bg=FUNDO); lista.pack(fill="both", expand=True,
+                                              padx=10, pady=8)
+    refs, itens, sel = [], [], [0]
+
+    def fechar(*_):
+        r.destroy()
+
+    def executar(item):
+        tipo, alvo = item
+        fechar()
+        if tipo == "app":
+            abrir_app(alvo)
+        elif tipo == "arquivo":
+            sh(f'xdg-open "{alvo}"')
+        elif tipo == "acao":
+            alvo()
+
+    def perguntar_muse(texto):
+        # resposta do agente dentro do proprio Spotlight, como a Siri
+        for w in lista.winfo_children(): w.destroy()
+        itens.clear()
+        tk.Label(lista, text="✦ Muse", font=("Noto Sans", 12, "bold"),
+                 bg=FUNDO, fg=SUB).pack(anchor="w", padx=12, pady=(4, 2))
+        resp = tk.Label(lista, text="Pensando…", font=("Noto Sans", 14),
+                        bg=FUNDO, fg=TEXTO, wraplength=600, justify="left")
+        resp.pack(anchor="w", padx=12, pady=(0, 10))
+        r.geometry(f"{largura}x260+{x}+90")
         def trabalho():
-            resposta=muse_responder(texto)
-            r.after(0,lambda: dizer(resposta))
-        threading.Thread(target=trabalho,daemon=True).start()
-    entrada.bind("<Return>",perguntar)
-    bar=tk.Frame(r,bg="#f5f5f7"); bar.pack(pady=(0,20))
-    botao(bar,"Perguntar ao Muse",perguntar).pack(side="left",padx=5)
-    botao(bar,"Configurar Muse",lambda: muse_setup(r),"#e8e8ed","#1d1d1f").pack(side="left",padx=5)
-    if modo_inicial=="configurar":
-        r.after(300,lambda: muse_setup(r))
+            resposta = muse_responder(texto)
+            r.after(0, lambda: resp.config(text=resposta))
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def desenhar(*_):
+        for w in lista.winfo_children(): w.destroy()
+        itens.clear(); sel[0] = 0
+        q = entrada.get().strip().lower()
+        if q == "buscar": q = ""
+        linhas = []  # (categoria, rotulo, sub, icone_chave, item)
+        if q:
+            for nome, chave, _cmd, _t in APPS:
+                if q in nome.lower() or q in chave:
+                    linhas.append(("Aplicativos", nome,
+                                   CATEGORIA_DE.get(chave, "Aplicativo"),
+                                   chave, ("app", chave)))
+            for caminho in _arquivos_busca(q):
+                linhas.append(("Arquivos", os.path.basename(caminho),
+                               os.path.dirname(caminho).replace(HOME, "~"),
+                               "arquivos", ("arquivo", caminho)))
+            linhas.append(("Ações do Muse", f"Perguntar ao Muse: “{entrada.get().strip()}”",
+                           "O agente responde aqui mesmo", "muse",
+                           ("acao", lambda t=entrada.get().strip(): None)))
+        else:
+            for chave in (recentes() or ["spotify", "canva", "notas"])[:4]:
+                linhas.append(("Sugestões", APP_BY_KEY[chave][0],
+                               CATEGORIA_DE.get(chave, ""), chave,
+                               ("app", chave)))
+        categoria_atual = None
+        for categoria, rotulo, sub, chave_icone, item in linhas[:11]:
+            if categoria != categoria_atual:
+                categoria_atual = categoria
+                tk.Label(lista, text=categoria.upper(),
+                         font=("Noto Sans", 10, "bold"), bg=FUNDO,
+                         fg=SUB).pack(anchor="w", padx=12, pady=(8, 2))
+            indice = len(itens); itens.append(item)
+            linha = tk.Frame(lista, bg=FUNDO, cursor="hand2")
+            linha.pack(fill="x", padx=4)
+            ph = icone_app(chave_icone, 34)
+            if ph:
+                refs.append(ph)
+                ic = tk.Label(linha, image=ph, bg=FUNDO)
+            else:
+                ic = tk.Label(linha, text="●", font=("Noto Sans", 16),
+                              bg=FUNDO, fg=SUB)
+            ic.pack(side="left", padx=(8, 10), pady=4)
+            caixa = tk.Frame(linha, bg=FUNDO); caixa.pack(side="left",
+                                                          fill="x", expand=True)
+            t1 = tk.Label(caixa, text=rotulo, font=("Noto Sans", 14),
+                          bg=FUNDO, fg=TEXTO, anchor="w")
+            t1.pack(anchor="w")
+            t2 = tk.Label(caixa, text=sub, font=("Noto Sans", 10),
+                          bg=FUNDO, fg=SUB, anchor="w")
+            t2.pack(anchor="w")
+            linha._pecas = (linha, ic, caixa, t1, t2)
+            def clicar(_e, i=indice):
+                if itens[i][0] == "acao":
+                    perguntar_muse(entrada.get().strip())
+                else:
+                    executar(itens[i])
+            for w in linha._pecas:
+                w.bind("<Button-1>", clicar)
+                w.bind("<Enter>", lambda _e, i=indice: selecionar(i))
+        destacar()
+        altura = 120 + max(0, len(itens)) * 52 + (30 if itens else 0)
+        r.geometry(f"{largura}x{min(altura, 620)}+{x}+90")
+
+    def destacar():
+        for i, item in enumerate(itens):
+            pass
+        # repinta a selecao: acha as linhas na lista
+        linhas = [w for w in lista.winfo_children()
+                  if hasattr(w, "_pecas")]
+        for i, linha in enumerate(linhas):
+            cor = SEL if i == sel[0] else FUNDO
+            for w in linha._pecas:
+                w.configure(bg=cor)
+
+    def selecionar(i):
+        if itens:
+            sel[0] = max(0, min(i, len(itens) - 1)); destacar()
+
+    def mover(delta):
+        selecionar(sel[0] + delta)
+        return "break"
+
+    def confirmar(_e=None):
+        texto = entrada.get().strip()
+        if itens and sel[0] < len(itens):
+            if itens[sel[0]][0] == "acao":
+                perguntar_muse(texto)
+            else:
+                executar(itens[sel[0]])
+        elif texto and texto != "Buscar":
+            perguntar_muse(texto)
+        return "break"
+
+    entrada.bind("<KeyRelease>", lambda e: desenhar()
+                  if e.keysym not in ("Up", "Down", "Return", "Escape")
+                  else None)
+    r.bind("<Up>", lambda e: mover(-1))
+    r.bind("<Down>", lambda e: mover(1))
+    r.bind("<Return>", confirmar)
+    r.bind("<Escape>", fechar)
+    r.bind("<FocusOut>", lambda e: r.after(150, lambda:
+           fechar() if r.focus_displayof() is None else None))
+    desenhar()
+    r.after(150, lambda: (r.lift(), r.focus_force(), entrada.focus_force()))
     r.mainloop()
+
+def app_muse(modo_inicial="spotlight"):
+    if modo_inicial == "configurar":
+        import tkinter as tk
+        r = janela("Configurar Muse", 720, 640)
+        r.withdraw()
+        muse_setup(r)
+        r.mainloop()
+    else:
+        app_spotlight()
 
 def muse_setup(pai=None):
     import tkinter as tk
@@ -702,7 +966,8 @@ def main():
     funcoes={"notas":app_notas,"atalhos":app_atalhos,"calendario":app_calendario,
              "camera":app_camera,"galeria":app_galeria,"relogio":app_relogio,
              "clima":app_clima,"traduzir":app_traduzir,"telefone":app_telefone,
-             "unity":app_unity,"launchpad":app_launchpad,
+             "unity":app_unity,"launchpad":app_biblioteca,
+             "biblioteca":app_biblioteca,"spotlight":app_spotlight,
              "muse":lambda: app_muse(sys.argv[2] if len(sys.argv)>2 else "spotlight"),
              "configurar-muse":lambda: app_muse("configurar")}
     if app in funcoes: funcoes[app]()

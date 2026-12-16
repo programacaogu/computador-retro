@@ -7,7 +7,9 @@ aproveitar ao máximo cerca de 2 GB e parecer um sistema de 3 a 4 GB.
 
 - **Dock de vidro** embaixo, com ícones grandes: navegador, arquivos,
   calculadora, editor, jogos, lembretes, calendário e ajustes.
-- **Spotlight**: aperte Ctrl+Espaço e busque qualquer aplicativo ou arquivo.
+- **Spotlight**: aperte Ctrl+Espaço — barra igual à da Apple, busca apps e arquivos, e o Muse responde dentro dela. Esc fecha.
+- **Exportar configurações**: Ajustes > Exportar Configurações salva tudo num arquivo só (sem senhas nem chaves). Configure do seu jeito, exporte e mande aqui pra virar o padrão.
+- **Tela de bloqueio**: Ajustes > Tela de Bloqueio personaliza relógio, widgets, nome, foto e fundo, com prévia.
 - **Barra de cima fina**, com relógio e indicador de bateria.
 - **Emuladores**: NES, SNES, Game Boy, Game Boy Color, GBA, Mega Drive,
   PS1, Nintendo DS, PC Engine, Virtual Boy e WonderSwan, pelo RetroArch.
@@ -89,7 +91,7 @@ automática, ver a versão atual e tocar em **Verificar agora**.
 ## Apps padrão e Muse (v9)
 
 A dock fica escondida: encoste o mouse bem embaixo da tela pra ela
-aparecer. O ícone **Apps** abre o Launchpad com todos os apps.
+aparecer. O primeiro ícone da dock abre a **Biblioteca de Aplicativos**, com os apps organizados por categoria e busca no topo.
 Spotify, ChatGPT, Gmail, Maps, YouTube e Canva abrem em janela
 própria, sem barra de navegador; você entra com a sua conta.
 Notas, Calendário, Relógio, Clima, Traduzir, Galeria, Atalhos e

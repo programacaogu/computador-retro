@@ -116,6 +116,7 @@ SECOES = [
     ("busca", "Busca", "#8e8e93", "Spotlight"),
     ("siri", "Siri e Inteligência", "#bf5af2", "Assistente"),
     ("papel", "Papel de Parede", "#64d2ff", "Fundo da área de trabalho"),
+    ("bloqueio", "Tela de Bloqueio", "#bf5af2", "Personalizar relógio, widgets e foto"),
     ("notificacoes", "Notificações", "#ff453a", "Avisos dos apps"),
     ("sons", "Sons", "#ff453a", "Volume e sons do sistema"),
     ("foco", "Foco", "#bf5af2", "Não perturbe"),
@@ -132,6 +133,7 @@ SECOES = [
     ("desempenho", "Desempenho e Modos", "#ff9f0a", "Desempenho, visual ou game"),
     ("exe", "Programas de Windows (.exe)", "#0a84ff", "Wine: instalar e abrir .exe"),
     ("atualizacoes", "Atualizações", "#0a84ff", "GitHub ao ligar"),
+    ("exportar", "Exportar Configurações", "#30d158", "Salvar tudo num arquivo só"),
 ]
 
 INDISPONIVEL = {
@@ -161,8 +163,8 @@ class Ajustes(tk.Tk):
         self.fonte = int(self.cfg.get("tamanho_texto", 12))
         self.title("Configuração Inicial" if inicial else "Ajustes")
         self.configure(bg=self.BG)
-        self.geometry("980x700+150+20")
-        self.minsize(920, 640)
+        self.geometry("1180x720+50+20")
+        self.minsize(1020, 640)
         self._montar_lateral()
         self.container = tk.Frame(self, bg=self.BG)
         self.container.pack(side="left", fill="both", expand=True)
@@ -498,7 +500,7 @@ class Ajustes(tk.Tk):
                                            "64" if v else "48"))
         self._toggle(c, "dock_visivel", "Mostrar Dock", "Dock Liquid Glass embaixo.", True)
         self._toggle(c, "biblioteca_apps", "Biblioteca de Apps",
-                     "Apps organizados na Busca/Spotlight.", True)
+                     "Apps organizados por categoria, estilo App Library.", True)
         tk.Frame(c, bg=self.CARD, height=6).pack()
 
     def _sec_multitarefa(self, corpo):
@@ -518,8 +520,7 @@ class Ajustes(tk.Tk):
         self._toggle(c, "spotlight", "Spotlight", "Ctrl+Espaço abre a busca.", True)
         self._toggle(c, "busca_apps", "Mostrar Apps na Busca", padrao=True)
         self._toggle(c, "busca_arquivos", "Mostrar Arquivos na Busca", padrao=True)
-        self._botao(c, "Abrir Spotlight agora",
-                    lambda: subprocess.Popen(["rofi", "-show", "drun"]))
+        self._botao(c, "Abrir Spotlight agora", self._abrir_spotlight)
         tk.Frame(c, bg=self.CARD, height=6).pack()
 
     def _sec_papel(self, corpo):
@@ -772,6 +773,259 @@ class Ajustes(tk.Tk):
                          "para ver seus designs.")
                 return
         self.estado_exe.config(text="Nenhum navegador encontrado.")
+
+
+    def _proj(self):
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def _abrir_spotlight(self):
+        subprocess.Popen(["python3", os.path.join(
+            self._proj(), "apps", "apps_v9.py"), "spotlight"])
+
+    # ---------- Exportar / Importar configuracoes ----------
+    def _sec_exportar(self, corpo):
+        c = self._cartao(corpo, "Exportar todas as configurações")
+        self._texto(c, "Configure o sistema do seu jeito e exporte tudo "
+                       "num arquivo só: papel de parede (a imagem vai "
+                       "dentro), dock, ícones, tela de bloqueio, "
+                       "aparência, memória virtual, modos e o Muse. "
+                       "Senhas e chaves de API NUNCA entram no arquivo. "
+                       "Depois é só mandar esse arquivo aqui no chat "
+                       "pra ele virar o padrão do sistema.", tamanho=11)
+        self.estado_export = tk.Label(c, text="", bg=self.CARD, fg=self.SUB,
+                                      font=("Noto Sans", 11), wraplength=590,
+                                      justify="left")
+        self.estado_export.pack(anchor="w", padx=20, pady=6)
+        self._botao(c, "Exportar configurações…", self._exportar)
+        self._botao(c, "Importar configurações…", self._importar)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+        c2 = self._cartao(corpo, "O que vai dentro do arquivo")
+        for item in ["manifest.json — o que é o arquivo",
+                     "config.json — aparência, memória virtual, modos, dock e apps",
+                     "muse.json — modo do agente (sem a chave)",
+                     "tela-bloqueio.json — relógio, widgets, nome e foto",
+                     "papel-de-parede.jpg — a imagem do fundo",
+                     "foto-usuario — sua foto, se tiver"]:
+            self._info(c2, item.split(" — ")[0], item.split(" — ")[1])
+        tk.Frame(c2, bg=self.CARD, height=6).pack()
+
+    def _modulo_config(self):
+        import importlib.util
+        caminho = os.path.join(self._proj(), "apps", "configuracoes.py")
+        spec = importlib.util.spec_from_file_location("configuracoes", caminho)
+        modulo = importlib.util.module_from_spec(spec); spec.loader.exec_module(modulo)
+        return modulo
+
+    def _exportar(self):
+        from tkinter import filedialog
+        destino = filedialog.asksaveasfilename(
+            title="Exportar configurações", defaultextension=".zip",
+            initialfile="computador-retro-configuracoes.zip",
+            initialdir=os.path.expanduser("~/Downloads"),
+            filetypes=[("Configurações do Computador Retrô", "*.zip")])
+        if not destino:
+            return
+        try:
+            r = self._modulo_config().exportar(destino)
+            self.estado_export.config(
+                text=f"Exportado! {os.path.basename(destino)} "
+                     f"({r['tamanho']} bytes) com: {', '.join(r['conteudo'])}. "
+                     "Manda esse arquivo aqui no chat pra virar o padrão. ✅")
+        except Exception as erro:
+            self.estado_export.config(text=f"Não consegui exportar: {erro}")
+
+    def _importar(self):
+        from tkinter import filedialog
+        origem = filedialog.askopenfilename(
+            title="Importar configurações",
+            initialdir=os.path.expanduser("~/Downloads"),
+            filetypes=[("Configurações do Computador Retrô", "*.zip")])
+        if not origem:
+            return
+        try:
+            self._modulo_config().importar(origem)
+            self.cfg = ler_config()
+            self.estado_export.config(
+                text="Configurações importadas e aplicadas! Papel de "
+                     "parede, dock, tela de bloqueio e o resto já estão "
+                     "do jeito do arquivo. ✅")
+        except Exception as erro:
+            self.estado_export.config(text=f"Não consegui importar: {erro}")
+
+    # ---------- Personalizar tela de bloqueio ----------
+    def _sec_bloqueio(self, corpo):
+        modulo = self._modulo_config()
+        self.bloq = modulo.ler_bloqueio()
+        # previa estilo Mac/iPhone
+        previa = tk.Canvas(corpo, width=300, height=430, bg="#06121f",
+                           highlightthickness=1, highlightbackground=self.BORDA)
+        previa.pack(side="left", padx=(32, 10), pady=8, anchor="n")
+        self.previa_bloq = previa
+        painel = tk.Frame(corpo, bg=self.BG)
+        painel.pack(side="left", fill="both", expand=True)
+        c = self._cartao(painel, "Relógio")
+        self._radio_bloq(c, "relogio_estilo",
+                         [("classico", "Clássico"), ("fino", "Fino"),
+                          ("negrito", "Negrito"), ("arredondado", "Arredondado")])
+        self._radio_bloq(c, "relogio_cor",
+                         [("#ffffff", "Branco"), ("#ffe9a8", "Dourado"),
+                          ("#a8e6ff", "Azul gelo"), ("#ffb3d9", "Rosa")])
+        self._escala_bloq(c, "relogio_tamanho", "Tamanho do relógio", 56, 130)
+        self._radio_bloq(c, "data_formato",
+                         [("completa", "Data completa"), ("curta", "Data curta"),
+                          ("sem_data", "Sem data")])
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+        c2 = self._cartao(painel, "Widgets e usuário")
+        for chave, nome in [("widget_clima", "Clima"),
+                            ("widget_bateria", "Bateria"),
+                            ("widget_calendario", "Calendário")]:
+            self._toggle_bloq(c2, chave, nome)
+        linha = tk.Frame(c2, bg=self.CARD); linha.pack(fill="x", padx=20, pady=6)
+        tk.Label(linha, text="Seu nome", bg=self.CARD, fg=self.TXT,
+                 font=("Noto Sans", self.fonte)).pack(side="left")
+        nome = tk.Entry(linha, font=("Noto Sans", self.fonte), relief="flat",
+                        bg=self.BG, fg=self.TXT, width=18)
+        nome.pack(side="right", ipady=5); nome.insert(0, self.bloq.get("nome", "Gustavo"))
+        nome.bind("<KeyRelease>", lambda e: self._bloq_mudou("nome", nome.get()))
+        self._botao(c2, "Escolher minha foto…", self._foto_bloqueio)
+        self._botao(c2, "Escolher papel de parede…", self._papel_bloqueio)
+        tk.Frame(c2, bg=self.CARD, height=6).pack()
+        c3 = self._cartao(painel, "Fundo")
+        self._escala_bloq(c3, "desfoque", "Desfoque do fundo", 0, 30)
+        self._escala_bloq(c3, "escurecer", "Escurecer o fundo (%)", 0, 80)
+        self._botao(c3, "Aplicar e ver a tela de bloqueio", self._aplicar_bloqueio)
+        tk.Frame(c3, bg=self.CARD, height=6).pack()
+        self._desenhar_previa()
+
+    def _bloq_mudou(self, chave, valor):
+        self.bloq[chave] = valor
+        self._modulo_config().salvar_bloqueio(self.bloq)
+        self._desenhar_previa()
+
+    def _radio_bloq(self, pai, chave, opcoes):
+        var = tk.StringVar(value=str(self.bloq.get(chave, opcoes[0][0])))
+        linha = tk.Frame(pai, bg=self.CARD); linha.pack(fill="x", padx=20, pady=5)
+        for valor, nome in opcoes:
+            tk.Radiobutton(linha, text=nome, variable=var, value=valor,
+                           command=lambda v=valor: self._bloq_mudou(chave, v),
+                           bg=self.CARD, fg=self.TXT,
+                           font=("Noto Sans", self.fonte),
+                           selectcolor=self.BORDA,
+                           activebackground=self.CARD).pack(side="left", padx=4)
+
+    def _toggle_bloq(self, pai, chave, nome):
+        var = tk.BooleanVar(value=bool(self.bloq.get(chave, True)))
+        linha = tk.Frame(pai, bg=self.CARD); linha.pack(fill="x", padx=20, pady=4)
+        tk.Label(linha, text=nome, bg=self.CARD, fg=self.TXT,
+                 font=("Noto Sans", self.fonte)).pack(side="left")
+        tk.Checkbutton(linha, variable=var, bg=self.CARD, relief="flat",
+                       activebackground=self.CARD, selectcolor=self.AZUL,
+                       command=lambda: self._bloq_mudou(chave, bool(var.get()))
+                       ).pack(side="right")
+
+    def _escala_bloq(self, pai, chave, nome, minimo, maximo):
+        linha = tk.Frame(pai, bg=self.CARD); linha.pack(fill="x", padx=20, pady=4)
+        tk.Label(linha, text=nome, bg=self.CARD, fg=self.TXT,
+                 font=("Noto Sans", self.fonte)).pack(anchor="w")
+        var = tk.IntVar(value=int(self.bloq.get(chave, minimo)))
+        tk.Scale(linha, from_=minimo, to=maximo, orient="horizontal",
+                 variable=var, bg=self.CARD, fg=self.TXT, highlightthickness=0,
+                 length=380,
+                 command=lambda _v: self._bloq_mudou(chave, var.get())).pack(fill="x")
+
+    def _foto_bloqueio(self):
+        from tkinter import filedialog
+        caminho = filedialog.askopenfilename(
+            title="Sua foto", initialdir=os.path.expanduser("~/Pictures"),
+            filetypes=[("Imagens", "*.jpg *.jpeg *.png *.webp")])
+        if caminho:
+            self._bloq_mudou("foto", caminho)
+
+    def _papel_bloqueio(self):
+        from tkinter import filedialog
+        caminho = filedialog.askopenfilename(
+            title="Papel de parede", initialdir=os.path.expanduser("~/Pictures"),
+            filetypes=[("Imagens", "*.jpg *.jpeg *.png *.webp")])
+        if caminho:
+            self.cfg["papel_parede"] = caminho; salvar_config(self.cfg)
+            self._bloq_mudou("papel_parede", caminho)
+
+    def _aplicar_bloqueio(self):
+        self._modulo_config().salvar_bloqueio(self.bloq)
+        subprocess.Popen(["python3", os.path.join(
+            self._proj(), "apps", "tela-bloqueio.py"), "--demo", "6"])
+
+    def _desenhar_previa(self):
+        try:
+            from PIL import Image, ImageDraw, ImageFilter, ImageTk
+        except Exception:
+            return
+        modulo = self._modulo_config()
+        w, h = 300, 430
+        papel = modulo.papel_parede_atual(self.cfg, self.bloq)
+        if papel:
+            img = Image.open(papel).convert("RGB")
+            escala = max(w / img.width, h / img.height)
+            img = img.resize((int(img.width * escala), int(img.height * escala)))
+            x = (img.width - w) // 2; y = (img.height - h) // 2
+            img = img.crop((x, y, x + w, y + h))
+        else:
+            img = Image.new("RGB", (w, h), (6, 18, 31))
+        if self.bloq.get("desfoque"):
+            img = img.filter(ImageFilter.GaussianBlur(
+                int(self.bloq["desfoque"]) / 3))
+        if self.bloq.get("escurecer"):
+            preto = Image.new("RGB", (w, h), (0, 0, 0))
+            img = Image.blend(img, preto, int(self.bloq["escurecer"]) / 100)
+        nome = self.bloq.get("nome") or "Gustavo"
+        cor = self.bloq.get("relogio_cor", "#ffffff")
+        tamanho = max(28, int(self.bloq.get("relogio_tamanho", 96)) // 2)
+        fonte_relogio = ("Noto Sans", tamanho,
+                         "bold" if self.bloq.get("relogio_estilo") != "fino"
+                         else "normal")
+        self._previa_img = ImageTk.PhotoImage(img)
+        self.previa_bloq.delete("all")
+        self.previa_bloq.create_image(0, 0, anchor="nw", image=self._previa_img)
+        dias = ["segunda-feira", "terça-feira", "quarta-feira",
+                "quinta-feira", "sexta-feira", "sábado", "domingo"]
+        meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho",
+                 "julho", "agosto", "setembro", "outubro", "novembro",
+                 "dezembro"]
+        agora = time.localtime()
+        if self.bloq.get("data_formato") == "completa":
+            data = (f"{dias[agora.tm_wday]}, {agora.tm_mday} de "
+                    f"{meses[agora.tm_mon-1]}")
+        elif self.bloq.get("data_formato") == "curta":
+            data = time.strftime("%d/%m/%Y")
+        else:
+            data = ""
+        if data:
+            self.previa_bloq.create_text(w/2, 52, text=data, fill=cor,
+                                         font=("Noto Sans", 11, "bold"))
+        self.previa_bloq.create_text(w/2, 105, text=time.strftime("%H:%M"),
+                                     fill=cor, font=fonte_relogio)
+        widgets = []
+        if self.bloq.get("widget_clima"): widgets.append("Clima")
+        if self.bloq.get("widget_bateria"): widgets.append("Bateria")
+        if self.bloq.get("widget_calendario"): widgets.append("Calendário")
+        if widgets:
+            self.previa_bloq.create_rectangle(
+                30, 150, w-30, 150+26*len(widgets)+14,
+                fill="#142030", outline="#3a4a63")
+            for i, texto in enumerate(widgets):
+                self.previa_bloq.create_text(48, 168+i*26, text=texto,
+                                             fill="white", anchor="w",
+                                             font=("Noto Sans", 11))
+        self.previa_bloq.create_oval(w/2-26, h-118, w/2+26, h-66,
+                                     fill="#2f7df6", outline="white", width=2)
+        self.previa_bloq.create_text(w/2, h-92, text=nome[0].upper(),
+                                     fill="white",
+                                     font=("Noto Sans", 20, "bold"))
+        self.previa_bloq.create_text(w/2, h-48, text=nome, fill="white",
+                                     font=("Noto Sans", 12, "bold"))
+        self.previa_bloq.create_text(w/2, h-24,
+                                     text="Clique ou pressione Enter",
+                                     fill="#dbeafe", font=("Noto Sans", 9))
 
     def _sec_atualizacoes(self, corpo):
         c = self._cartao(corpo, "Atualização de Software")
