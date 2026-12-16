@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""v10: apps padrao estilo MacBook, Biblioteca de Aplicativos no
-lugar da aba de apps, dock que so aparece com o mouse bem embaixo,
-ponteiro estilo MacBook, Spotlight igual ao da Apple com o Muse.
+"""v10.2: apps padrao estilo MacBook, Biblioteca de Aplicativos no
+lugar da aba de apps, Dock ABERTA na tela inicial (esconde com app
+aberto, volta ao desktop: apps/dock_vigia.py), semaforo classico
+vermelho/amarelo/verde em todas as janelas, ponteiro estilo MacBook,
+Spotlight igual ao da Apple com o Muse.
 Uso: aplicar-visual-macbook-v9.py [HOME]"""
 import os, subprocess, sys
 
@@ -22,7 +24,13 @@ def write(rel, text):
     return p
 
 def main():
-    # base v8 (aurora, desktop limpa, janelas arredondadas, semaforo)
+    # Semaforo classico (vermelho/amarelo/verde a esquerda, simbolos no
+    # hover, cinza na janela inativa): gera o tema XFWM LiquidGlass SEMPRE
+    # aqui tambem — antes so o aplicar-visual-ipad-mac.sh gerava, entao uma
+    # atualizacao/home nova ficava com o nome do tema mas sem os botoes.
+    subprocess.run([sys.executable, os.path.join(PROJ,"gerar-semaforo-v5.py"), HOME],
+                   check=False)
+    # base v8 (aurora, desktop limpa, janelas arredondadas, semaforo CHM|)
     subprocess.run([sys.executable, os.path.join(PROJ,"aplicar-visual-macbook-v8.py"), HOME],
                    check=False)
     subprocess.run([sys.executable, os.path.join(PROJ,"gerar-icones-v9.py"), HOME], check=False)
@@ -48,24 +56,45 @@ def main():
               "[PlankDockItemPreferences]\n"
               f"Launcher=file://{HOME}/.local/share/applications/liquid-{chave}.desktop\n")
 
-    # Dock escondida: so aparece com o mouse bem embaixo da tela (auto),
-    # sobe suave, zoom estilo Mac. Ponteiro MacCursor no GTK e no X.
+    # Dock moderna Liquid Glass (v10.2): tema de vidro translucido
+    # escrito aqui tambem, pra atualizacao ja trazer o visual novo
+    # sem depender do gerador antigo. Pilula arredondada, borda com
+    # brilho de refracao, gradiente azulado leve, indicador maior.
+    write(".local/share/plank/themes/LiquidGlass/dock.theme",
+          "[PlankTheme]\nTopRoundness=34\nBottomRoundness=34\n"
+          "LineWidth=1\nOuterStrokeColor=255;;255;;255;;205\n"
+          "FillStartColor=255;;255;;255;;72\n"
+          "FillEndColor=170;;215;;255;;38\n"
+          "InnerStrokeColor=255;;255;;255;;165\n\n"
+          "[PlankDockTheme]\nHorizPadding=2.6\nTopPadding=1.8\n"
+          "BottomPadding=2.0\nItemPadding=3.0\nIndicatorSize=5\n"
+          "IconShadowSize=1.6\nUrgentBounceHeight=1.6666666666666667\n"
+          "LaunchBounceHeight=0.625\nFadeOpacity=1\nClickTime=300\n"
+          "UrgentBounceTime=600\nLaunchBounceTime=600\nActiveTime=300\n"
+          "SlideTime=300\nFadeTime=250\nHideTime=250\nGlowSize=34\n"
+          "GlowTime=10000\nGlowPulseTime=2000\nUrgentHueShift=150\n"
+          "ItemMoveTime=450\nCascadeHide=true\nBadgeColor=0;;0;;0;;0\n")
+    # Dock aberta na tela inicial (v10.1): comeca visivel ('none') e o
+    # vigia (apps/dock_vigia.py) esconde ('auto') quando um app abre e
+    # reabre ao voltar pro desktop. Zoom estilo Mac, ponteiro MacCursor.
     write(".config/gtk-3.0/settings.ini",
           "[Settings]\ngtk-cursor-theme-name=MacCursor\ngtk-cursor-theme-size=32\n"
           "gtk-theme-name=Materia-light\ngtk-icon-theme-name=Papirus\n"
           "gtk-font-name=Noto Sans 11\n")
     write(".config/computador-retro/dock-v9.txt",
-          "hide-mode=auto (so aparece com o mouse bem embaixo)\n")
+          "v10.1: Dock aberta na tela inicial (hide-mode none), esconde "
+          "com app aberto (auto) via apps/dock_vigia.py; Ajustes > Tela "
+          "de Inicio > Manter a Dock visivel na tela inicial\n")
     autostart = (
         "[Desktop Entry]\nType=Application\nName=Dock e ponteiro MacBook\n"
         "Exec=sh -c \""
         "S=net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/; "
-        "gsettings set $S hide-mode 'auto'; "
+        "gsettings set $S hide-mode 'none'; "
         "gsettings set $S unhide-delay 0; "
         "gsettings set $S hide-delay 350; "
-        "gsettings set $S icon-size 56; "
+        "gsettings set $S icon-size 54; "
         "gsettings set $S zoom-enabled true; "
-        "gsettings set $S zoom-percent 160; "
+        "gsettings set $S zoom-percent 170; "
         "gsettings set $S theme LiquidGlass; "
         "gsettings set $S position 'bottom'; "
         f"gsettings set $S dock-items \"[{','.join(chr(39)+f'{i:02d}-{c}.dockitem'+chr(39) for i,c in enumerate(DOCK))}]\"; "
@@ -98,8 +127,29 @@ def main():
           "[Desktop Entry]\nType=Application\nName=Ilha Dinâmica\n"
           f"Exec=python3 \"{PROJ}/apps/ilha.py\"\n"
           "X-GNOME-Autostart-enabled=true\n")
-    print("v10 aplicado: Biblioteca de Aplicativos, dock escondida "
-          "(mouse embaixo), ponteiro MacBook, Spotlight com o Muse")
+    # Vigia da Dock (v10.1): aberta na tela inicial, escondida com app
+    # aberto/maximizado/tela cheia, reabre ao voltar pro desktop.
+    write(".config/autostart/dock-vigia.desktop",
+          "[Desktop Entry]\nType=Application\nName=Dock na tela inicial\n"
+          f"Exec=python3 \"{PROJ}/apps/dock_vigia.py\"\n"
+          "X-GNOME-Autostart-enabled=true\n")
+    # Semaforo em todas as janelas: reaplica tema+layout no login via
+    # xfconf (vale na hora, mesmo se o xfwm4.xml tiver sido sobrescrito
+    # pelo xfconfd) e regenera os botoes se faltarem.
+    write(".config/autostart/semaforo-mac.desktop",
+          "[Desktop Entry]\nType=Application\nName=Semaforo MacBook\n"
+          "Exec=sh -c \""
+          f"python3 \\\"{PROJ}/gerar-semaforo-v5.py\\\" >/dev/null 2>&1; "
+          "xfconf-query -c xfwm4 -p /general/theme -s LiquidGlass 2>/dev/null || "
+          "xfconf-query -c xfwm4 -p /general/theme -n -t string -s LiquidGlass; "
+          "xfconf-query -c xfwm4 -p /general/button_layout -s 'CHM|' 2>/dev/null || "
+          "xfconf-query -c xfwm4 -p /general/button_layout -n -t string -s 'CHM|'; "
+          "xfconf-query -c xfwm4 -p /general/title_alignment -s center 2>/dev/null || "
+          "xfconf-query -c xfwm4 -p /general/title_alignment -n -t string -s center\"\n"
+          "X-GNOME-Autostart-enabled=true\n")
+    print("v10.2 aplicado: Biblioteca de Aplicativos, Dock aberta na "
+          "tela inicial (vigia), semaforo em todas as janelas, ponteiro "
+          "MacBook, Spotlight com o Muse")
 
 if __name__ == "__main__":
     main()

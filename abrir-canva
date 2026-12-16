@@ -26,12 +26,33 @@ if [ "${CANVA_WINE:-0}" = "1" ] && [ -n "$CANVA_EXE" ] && [ "$(uname -m)" = "x86
   fi
 fi
 
+# Semaforo do MacBook tambem nas janelas do Chromium: barra de titulo
+# do sistema (XFWM, botoes vermelho/amarelo/verde a esquerda) em vez
+# da moldura propria do navegador.
+titulo_sistema_chromium() {
+  python3 - "$1" <<'PYEOF' 2>/dev/null || true
+import json, os, sys
+perfil = os.path.join(sys.argv[1], "Default")
+os.makedirs(perfil, exist_ok=True)
+caminho = os.path.join(perfil, "Preferences")
+try:
+    with open(caminho, encoding="utf-8") as f:
+        prefs = json.load(f)
+except Exception:
+    prefs = {}
+prefs.setdefault("browser", {})["custom_chrome_frame"] = False
+with open(caminho, "w", encoding="utf-8") as f:
+    json.dump(prefs, f)
+PYEOF
+}
+
 # 2) Canva como app web em janela própria (Chrome/Chromium modo app)
 for navegador in google-chrome chromium chromium-browser; do
   if command -v "$navegador" >/dev/null 2>&1; then
     echo "Abrindo o Canva como app em janela própria..."
     EXTRA=""
     [ "$(id -u)" = "0" ] && EXTRA="--no-sandbox --disable-dev-shm-usage"
+    titulo_sistema_chromium "$HOME/.config/canva-app"
     exec "$navegador" --no-first-run --password-store=basic $EXTRA ${CANVA_EXTRA_FLAGS:-} ${CANVA_PROXY:+--proxy-server="$CANVA_PROXY"} \
       --user-data-dir="$HOME/.config/canva-app" \
       --app="$URL" --window-size=1180,720

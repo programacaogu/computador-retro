@@ -56,6 +56,7 @@ python3-tk
 curl
 xdotool
 wmctrl
+x11-utils
 cheese
 eog
 "
@@ -65,7 +66,7 @@ for p in $PACOTES; do
     || echo "AVISO: nao consegui instalar $p nesta versao do Linux, seguindo sem ele."
 done
 
-chmod +x abrir-jogo abrir-webapp abrir-firefox instalar-firefox.sh instalar-unity.sh instalar-muse-local.sh aplicar-visual-macbook-v9.py gerar-icones-v9.py gerar-cursor-mac.py apps/apps_v9.py apps/configuracoes.py atualizar-sistema.sh ajustar-graficos.sh memoria-otimizada.sh rom-1gb.sh otimizar-desempenho.sh aquecer-cache.sh instalar-pesados.sh aplicar-visual-ipad-mac.sh aplicar-visual-macbook-v8.py apps/tela-bloqueio.py apps/ilha.py apps/airdrop.py associacoes/instalar-associacoes.sh || true
+chmod +x abrir-jogo abrir-webapp abrir-firefox instalar-firefox.sh instalar-unity.sh instalar-muse-local.sh aplicar-visual-macbook-v9.py gerar-icones-v9.py gerar-cursor-mac.py apps/apps_v9.py apps/configuracoes.py atualizar-sistema.sh ajustar-graficos.sh memoria-otimizada.sh rom-1gb.sh otimizar-desempenho.sh aquecer-cache.sh instalar-pesados.sh aplicar-visual-ipad-mac.sh aplicar-visual-macbook-v8.py apps/tela-bloqueio.py apps/ilha.py apps/airdrop.py apps/dock_vigia.py apps/lembretes.py apps/calculadora.py associacoes/instalar-associacoes.sh || true
 # Atualizacao automatica ao ligar: autostart na entrada + servico systemd
 # do usuario. Toda vez que ligar e entrar, pesquisa o repositorio no
 # GitHub (programacaogu/computador-retro) e instala a versao mais recente.

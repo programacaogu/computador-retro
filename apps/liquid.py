@@ -277,3 +277,117 @@ class BotaoPilula(tk.Canvas):
             outline="")
         self.create_text(w / 2 - 1, h / 2 - 2, text=self.texto, fill=self.fg,
                          font=self.fonte)
+
+
+class BotaoIconeVidro(tk.Canvas):
+    """Botao redondo de vidro da toolbar (estilo macOS 26): circulo
+    translucido com brilho, glifo no centro, escurece ao passar o mouse."""
+
+    def __init__(self, pai, fundo_pagina, glifo, comando, tamanho=36,
+                 cor="#ffffff", fg="#1d1d1f", fonte=("Noto Sans", 15)):
+        super().__init__(pai, width=tamanho, height=tamanho, bg=fundo_pagina,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self.glifo, self.comando, self.tamanho = glifo, comando, tamanho
+        self.cor, self.fg, self.fonte = cor, fg, fonte
+        self._desenhar()
+        self.bind("<Button-1>", lambda e: self.comando())
+        self.bind("<Enter>", lambda e: self._desenhar(
+            _mistura(self.cor, "#1d1d1f", 0.08)))
+        self.bind("<Leave>", lambda e: self._desenhar())
+
+    def _desenhar(self, cor=None):
+        self.delete("all")
+        t = self.tamanho
+        cor = cor or self.cor
+        self.create_oval(2, 4, t - 2, t - 1, fill="#cfcfda", outline="")
+        self.create_oval(1, 1, t - 3, t - 4, fill=cor, outline="#e0e0ea")
+        self.create_oval(6, 3, t - 10, t // 2, fill=_mistura(cor, "#ffffff", 0.5),
+                         outline="")
+        self.create_text(t / 2 - 1, t / 2 - 2, text=self.glifo, fill=self.fg,
+                         font=self.fonte)
+
+
+class LinhaLateral(tk.Canvas):
+    """Linha da barra lateral estilo Finder/Notas: pilula arredondada
+    quando selecionada, icone + nome + contador a direita."""
+
+    def __init__(self, pai, fundo, icone, nome, contador=None,
+                 selecionada=False, comando=None, cor_icone="#0a84ff",
+                 altura=34):
+        super().__init__(pai, height=altura, bg=fundo, highlightthickness=0,
+                         bd=0, cursor="hand2")
+        self.icone, self.nome, self.contador = icone, nome, contador
+        self.selecionada, self.comando = selecionada, comando
+        self.cor_icone, self.fundo = cor_icone, fundo
+        self.bind("<Configure>", lambda e: self._desenhar())
+        self.bind("<Button-1>", lambda e: self.comando and self.comando())
+        self.bind("<Enter>", lambda e: self._desenhar(hover=True))
+        self.bind("<Leave>", lambda e: self._desenhar())
+
+    def _desenhar(self, hover=False):
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 60:
+            return
+        if self.selecionada:
+            _rr(self, 6, 3, w - 6, h - 3, 9, fill="#dcdce6", outline="")
+            _rr(self, 6, 3, w - 6, h // 2 + 2, 9, fill="#e8e8f0", outline="")
+        elif hover:
+            _rr(self, 6, 3, w - 6, h - 3, 9,
+                fill=_mistura(self.fundo, "#1d1d1f", 0.05), outline="")
+        self.create_text(24, h / 2, text=self.icone, fill=self.cor_icone,
+                         font=("Noto Sans", 14))
+        self.create_text(42, h / 2, text=self.nome, anchor="w",
+                         fill="#1d1d1f",
+                         font=("Noto Sans", 12,
+                               "bold" if self.selecionada else "normal"))
+        if self.contador is not None:
+            self.create_text(w - 18, h / 2, text=str(self.contador),
+                             anchor="e", fill="#8e8e93",
+                             font=("Noto Sans", 11))
+
+    def selecionar(self, valor):
+        self.selecionada = bool(valor)
+        self._desenhar()
+
+
+def campo_busca(pai, fundo, placeholder="Buscar", ao_mudar=None):
+    """Busca em pilula de vidro estilo macOS. Devolve (frame, entry)."""
+    caixa = tk.Frame(pai, bg=fundo)
+    pilula = tk.Frame(caixa, bg="#e4e4ec", highlightthickness=1,
+                      highlightbackground="#dcdce6")
+    pilula.pack(fill="x", ipady=2)
+    tk.Label(pilula, text="⌕", bg="#e4e4ec", fg="#8e8e93",
+             font=("Noto Sans", 14)).pack(side="left", padx=(10, 2))
+    entrada = tk.Entry(pilula, font=("Noto Sans", 12), relief="flat",
+                       bg="#e4e4ec", fg="#1d1d1f", insertbackground="#1d1d1f",
+                       highlightthickness=0)
+    entrada.pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 10))
+    entrada.insert(0, placeholder)
+    entrada.config(fg="#8e8e93")
+
+    def focar(_e):
+        if entrada.get() == placeholder:
+            entrada.delete(0, "end")
+            entrada.config(fg="#1d1d1f")
+
+    def desfocar(_e):
+        if not entrada.get():
+            entrada.insert(0, placeholder)
+            entrada.config(fg="#8e8e93")
+
+    def mudou(_e):
+        if ao_mudar:
+            texto = entrada.get()
+            ao_mudar("" if texto == placeholder else texto)
+
+    entrada.bind("<FocusIn>", focar)
+    entrada.bind("<FocusOut>", desfocar)
+    entrada.bind("<KeyRelease>", mudou)
+    entrada.placeholder = placeholder
+    return caixa, entrada
+
+
+def texto_busca(entrada):
+    texto = entrada.get()
+    return "" if texto == getattr(entrada, "placeholder", None) else texto

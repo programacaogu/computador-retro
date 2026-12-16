@@ -7,7 +7,7 @@ aproveitar ao máximo cerca de 2 GB e parecer um sistema de 3 a 4 GB.
 
 - **Dock de vidro** embaixo, com ícones grandes: navegador, arquivos,
   calculadora, editor, jogos, lembretes, calendário e ajustes.
-- **Spotlight**: aperte Ctrl+Espaço — barra igual à da Apple, busca apps e arquivos, e o Muse responde dentro dela. Esc fecha.
+- **Spotlight**: aperte Ctrl+Espaço — painel escorado na lateral da tela, busca apps e arquivos, e o Muse agente faz tarefas sozinho com plano em etapas. Esc fecha.
 - **Exportar configurações**: Ajustes > Exportar Configurações salva tudo num arquivo só (sem senhas nem chaves). Configure do seu jeito, exporte e mande aqui pra virar o padrão.
 - **Tela de bloqueio**: Ajustes > Tela de Bloqueio personaliza relógio, widgets, nome, foto e fundo, com prévia.
 - **Barra de cima fina**, com relógio e indicador de bateria.

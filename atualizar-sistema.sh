@@ -223,6 +223,13 @@ mkdir -p "$BACKUP"
   | ( cd "$SCRIPT_DIR" && tar -xf - )
 chmod +x "$SCRIPT_DIR/atualizar-sistema.sh" "$SCRIPT_DIR/abrir-jogo" \
          "$SCRIPT_DIR"/*.sh 2>/dev/null || true
+# reaplica o visual da versao nova (Dock na tela inicial, semaforo,
+# autostarts) sem esperar reinstalar; nao mexe em jogos/arquivos
+python3 "$SCRIPT_DIR/aplicar-visual-macbook-v9.py" >/dev/null 2>&1 || true
+if [ -n "${DISPLAY:-}" ]; then
+  pgrep -f "apps/dock_vigia.py$" >/dev/null 2>&1 || \
+    (python3 "$SCRIPT_DIR/apps/dock_vigia.py" >/dev/null 2>&1 &)
+fi
 
 VERSAO_LOCAL="$VERSAO_REMOTA"
 avisar "Computador Retrô atualizado para a versão $VERSAO_REMOTA. Seus jogos e arquivos foram mantidos."

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Abre um .apk de verdade: instala no Waydroid (Android em container)
+# e abre o app. Sem Waydroid, mostra a tela de instalacao.
+set -u
+DIR="$(cd "$(dirname "$0")" && pwd)"
+APK="${1:-}"
+if [ -z "$APK" ] || [ ! -f "$APK" ]; then
+  echo "Uso: ./abrir-apk caminho/do/app.apk"
+  exit 1
+fi
+if ! command -v waydroid >/dev/null 2>&1; then
+  echo "O suporte a Android (.apk) ainda nao esta instalado."
+  echo "Abrindo a tela para instalar o Waydroid..."
+  exec python3 "$DIR/apps/android.py" apk "$APK"
+fi
+waydroid session start >/dev/null 2>&1 &
+sleep 4
+antes="$(waydroid app list 2>/dev/null | grep -o 'packageName: [^ ]*' | sort)"
+echo "Instalando $(basename "$APK") no Android..."
+if ! waydroid app install "$APK"; then
+  echo "Nao consegui instalar esse .apk. Ele pode ser de outra"
+  echo "arquitetura ou precisar de servicos do Google."
+  exit 1
+fi
+depois="$(waydroid app list 2>/dev/null | grep -o 'packageName: [^ ]*' | sort)"
+novo="$(comm -13 <(echo "$antes") <(echo "$depois") | head -1 | cut -d' ' -f2)"
+if [ -n "$novo" ]; then
+  echo "Abrindo o app ($novo)..."
+  exec waydroid app launch "$novo"
+fi
+echo "APK instalado. Abrindo a tela do Android..."
+exec waydroid show-full-ui

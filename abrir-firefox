@@ -3,6 +3,9 @@
 # pelo instalar-firefox.sh (tarball oficial da Mozilla, funciona em
 # x86_64 e ARM64, sem snap).
 set -u
+# Semaforo do MacBook: barra de titulo do sistema (XFWM) em vez da
+# decoracao propria do Firefox.
+export MOZ_GTK_TITLEBAR_DECORATION="${MOZ_GTK_TITLEBAR_DECORATION:-system}"
 if [ -x "$HOME/.local/firefox/firefox" ]; then
   exec "$HOME/.local/firefox/firefox" "$@"
 fi

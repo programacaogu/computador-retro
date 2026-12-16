@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# .ipa e app de iPhone/iPad: nao roda em Linux nem no UTM (sistema
+# fechado da Apple, sem emulador). Mostra as informacoes reais do
+# arquivo e como instalar no iPhone/iPad de verdade.
+set -u
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec python3 "$DIR/apps/android.py" ipa "${1:-}"

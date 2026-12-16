@@ -243,6 +243,7 @@ def janela():
     from liquid import BotaoPilula, CartaoVidro, SwitchVidro
     r = tk.Tk(); r.title("AirDrop"); r.geometry("860x620")
     r.configure(bg="#f2f2f7"); r.minsize(640, 480)
+    r.resizable(True, True)  # semaforo: verde de maximizar ativo
     tk.Label(r, text="AirDrop", font=("Noto Sans", 28, "bold"),
              bg="#f2f2f7", fg="#1d1d1f").pack(anchor="w", padx=28, pady=(22, 2))
     tk.Label(r, text="Envie e receba arquivos pelo Wi-Fi, sem cabo — "

@@ -6,4 +6,4 @@ Exec=/workspaces/computador-retro/abrir-jogo %f
 Icon=applications-games
 Terminal=false
 Categories=Game;Emulator;
-MimeType=application/x-retro-jogo;application/x-ms-dos-executable;application/vnd.android.package-archive;
+MimeType=application/x-retro-jogo;application/x-ms-dos-executable;application/vnd.android.package-archive;application/octet-stream;

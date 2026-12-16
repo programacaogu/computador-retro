@@ -90,21 +90,24 @@ def main():
     print("wallpaper:", wall, os.path.getsize(wall))
 
     # ---- Dock Liquid Glass (Plank) ----
+    # v10.2: Dock moderna Liquid Glass - pilula de vidro translucida,
+    # borda com brilho de refracao (stroke externo claro + interno
+    # quase branco), preenchimento em gradiente azulado bem leve.
     write(".local/share/plank/themes/LiquidGlass/dock.theme", """[PlankTheme]
-TopRoundness=26
-BottomRoundness=26
+TopRoundness=34
+BottomRoundness=34
 LineWidth=1
-OuterStrokeColor=255;;255;;255;;170
-FillStartColor=255;;255;;255;;88
-FillEndColor=190;;225;;255;;52
-InnerStrokeColor=255;;255;;255;;120
+OuterStrokeColor=255;;255;;255;;205
+FillStartColor=255;;255;;255;;72
+FillEndColor=170;;215;;255;;38
+InnerStrokeColor=255;;255;;255;;165
 
 [PlankDockTheme]
-HorizPadding=2.2
-TopPadding=1.6
-BottomPadding=1.8
-ItemPadding=2.6
-IndicatorSize=4
+HorizPadding=2.6
+TopPadding=1.8
+BottomPadding=2.0
+ItemPadding=3.0
+IndicatorSize=5
 IconShadowSize=1.4
 UrgentBounceHeight=1.6666666666666667
 LaunchBounceHeight=0.625

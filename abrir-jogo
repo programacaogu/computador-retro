@@ -43,15 +43,8 @@ case "$ext" in
   cso)                    retro ppsspp_libretro.so ;;
   exe|msi)                exec "$DIR/abrir-exe" "$JOGO" ;;
   bat)                    exec wine cmd /c "$JOGO" ;;
-  apk)
-    if command -v waydroid >/dev/null 2>&1; then
-      waydroid app install "$JOGO"
-      echo "APK instalado no Waydroid. Abra o Waydroid para jogar."
-    else
-      echo "Para abrir APK precisa do Waydroid ou do emulador Android,"
-      echo "num Linux de verdade. No Codespaces isso e limitado."
-      exit 1
-    fi ;;
+  apk)                    exec "$DIR/abrir-apk" "$JOGO" ;;
+  ipa)                    exec "$DIR/abrir-ipa" "$JOGO" ;;
   xiso)                   exec xemu -dvd_path "$JOGO" ;;
   *)
     echo "Nao sei qual emulador abre .$ext ainda."

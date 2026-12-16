@@ -32,7 +32,7 @@ APPS = [
  ("Atalhos","atalhos",py("atalhos"),"nativo"),
  ("Spotify","spotify",web("spotify","https://open.spotify.com/"),"web"),
  ("Configurações","ajustes",f'python3 "{PROJ}/apps/ajustes.py"',"nativo"),
- ("Arquivos","arquivos","thunar","nativo"),
+ ("Arquivos","arquivos",py("arquivos"),"nativo"),
  ("Calculadora","calculadora",f'python3 "{PROJ}/apps/calculadora.py"',"nativo"),
  ("Calendário","calendario",py("calendario"),"nativo"),
  ("Câmera","camera",py("camera"),"nativo"),
@@ -51,6 +51,8 @@ APPS = [
  ("Unity","unity",py("unity"),"instalador"),
  ("Canva","canva",f'"{PROJ}/abrir-canva"',"web"),
  ("AirDrop","airdrop",f'python3 "{PROJ}/apps/airdrop.py"',"nativo"),
+ ("Android (.apk)","android",f'python3 "{PROJ}/apps/android.py" apk',"instalador"),
+ ("iPhone (.ipa)","ipa",f'python3 "{PROJ}/apps/android.py" ipa',"info"),
  ("Muse","muse",py("muse"),"agente"),
 ]
 APP_BY_KEY = {a[1]: a for a in APPS}
@@ -64,7 +66,7 @@ CATEGORIAS = [
  ("Entretenimento", ["spotify", "youtube", "jogos"]),
  ("Social", ["telefone", "gmail", "chatgpt", "airdrop"]),
  ("Utilitários", ["calculadora", "relogio", "clima", "traduzir",
-                  "maps", "terminal", "firefox", "muse"]),
+                  "maps", "terminal", "firefox", "android", "ipa", "muse"]),
 ]
 CATEGORIA_DE = {}
 for _grupo, _chaves in CATEGORIAS:
@@ -108,6 +110,7 @@ def janela(titulo, w=880, h=600):
     import tkinter as tk
     r = tk.Tk(); r.title(titulo); r.geometry(f"{w}x{h}")
     r.configure(bg="#f2f2f7"); r.minsize(520, 380)
+    r.resizable(True, True)  # semaforo: verde de maximizar ativo
     return r
 
 def cabecalho(r, titulo, subtitulo=""):
@@ -141,37 +144,453 @@ def save_json(nome, dados):
     with open(os.path.join(DATA, nome), "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=1)
 
-# ---------------- Notas ----------------
+# ---------------- Notas (estilo macOS) ----------------
+PASTAS_NOTAS = ["Notas", "Ideias", "Trabalho"]
+
+def _data_nota(iso):
+    """'hoje 14:32', 'ontem', '12 de dez' — como na lista do macOS."""
+    try:
+        d = datetime.datetime.fromisoformat(iso)
+    except Exception:
+        return ""
+    hoje = datetime.date.today()
+    if d.date() == hoje:
+        return d.strftime("%H:%M")
+    if d.date() == hoje - datetime.timedelta(days=1):
+        return "ontem"
+    meses = ["jan", "fev", "mar", "abr", "mai", "jun",
+             "jul", "ago", "set", "out", "nov", "dez"]
+    return f"{d.day} de {meses[d.month - 1]}"
+
 def app_notas():
+    """Notas igual ao macOS: sidebar de pastas (Todas/Notas/Ideias/
+    Trabalho, pastas de verdade que filtram), busca, lista com titulo,
+    data e preview, editor limpo com a data no topo, toolbar de vidro
+    (nova, fixar, mover de pasta, exportar .txt, apagar) e autosave.
+    notas.json antigo continua valendo: ganha pasta/data/fixada."""
     import tkinter as tk
-    r = janela("Notas"); cabecalho(r, "Notas")
-    notas = load_json("notas.json", [{"t":"Bem-vindo às Notas",
-        "x":"Suas notas ficam salvas neste computador.\nEscreva aqui o que quiser."}])
-    corpo = tk.Frame(r, bg="#f2f2f7"); corpo.pack(fill="both", expand=True, padx=26, pady=10)
-    lista = tk.Listbox(corpo, width=28, font=("Noto Sans",12), relief="flat",
-                       bg="white", highlightthickness=1, highlightbackground="#e3e3e8")
-    lista.pack(side="left", fill="y")
-    txt = tk.Text(corpo, font=("Noto Sans",14), relief="flat", bg="white",
-                  highlightthickness=1, highlightbackground="#e3e3e8", wrap="word",
-                  padx=16, pady=14)
-    txt.pack(side="left", fill="both", expand=True, padx=(12,0))
-    atual = [0]
-    def refresh():
-        lista.delete(0,"end")
-        for n in notas: lista.insert("end", "  " + (n["t"] or "Sem título"))
-        lista.selection_set(atual[0])
-    def mostrar(i):
-        atual[0]=i; txt.delete("1.0","end"); txt.insert("1.0", notas[i]["x"]); refresh()
-    def salvar(*_):
-        notas[atual[0]]["x"]=txt.get("1.0","end").rstrip("\n")
-        notas[atual[0]]["t"]=(notas[atual[0]]["x"].split("\n")[0][:34] or "Sem título")
-        save_json("notas.json", notas); refresh()
-    lista.bind("<<ListboxSelect>>", lambda e: lista.curselection() and (salvar(), mostrar(lista.curselection()[0])))
-    txt.bind("<KeyRelease>", salvar)
-    bar = tk.Frame(r, bg="#f2f2f7"); bar.pack(fill="x", padx=26, pady=(0,18))
-    botao(bar,"＋ Nova nota",lambda:(notas.insert(0,{"t":"Nova nota","x":"Nova nota\n"}),mostrar(0))).pack(side="left")
-    botao(bar,"Apagar",lambda:(len(notas)>1 and notas.pop(atual[0]),mostrar(0)),"#e8e8ed","#1d1d1f").pack(side="left",padx=10)
-    mostrar(0); r.mainloop()
+    from tkinter import filedialog
+    from liquid import BotaoIconeVidro, LinhaLateral, campo_busca, texto_busca
+    r = janela("Notas", 980, 640)
+    notas = load_json("notas.json", [{"t": "Bem-vindo às Notas",
+        "x": "Bem-vindo às Notas\nSuas notas ficam salvas neste "
+             "computador.\nEscreva aqui o que quiser."}])
+    if not isinstance(notas, list):
+        notas = []
+    for n in notas:  # compatibilidade com o formato antigo {t, x}
+        n.setdefault("t", "Sem título"); n.setdefault("x", "")
+        if n.get("pasta") not in PASTAS_NOTAS:
+            n["pasta"] = "Notas"
+        n.setdefault("data", ""); n.setdefault("fixada", False)
+    estado = {"pasta": "Todas", "atual": None, "busca": "", "timer": None}
+
+    AMARELO, LADO, FUNDO = "#e8a100", "#ececf1", "#f2f2f7"
+    corpo = tk.Frame(r, bg=FUNDO); corpo.pack(fill="both", expand=True)
+
+    # ---- sidebar de pastas ----
+    lado = tk.Frame(corpo, bg=LADO, width=210)
+    lado.pack(side="left", fill="y"); lado.pack_propagate(False)
+    tk.Label(lado, text="Notas", font=("Noto Sans", 20, "bold"), bg=LADO,
+             fg="#1d1d1f").pack(anchor="w", padx=18, pady=(18, 2))
+    tk.Label(lado, text="Neste computador", font=("Noto Sans", 11),
+             bg=LADO, fg="#8e8e93").pack(anchor="w", padx=18, pady=(0, 12))
+    linhas_pasta = {}
+
+    def contar(pasta):
+        return len(notas) if pasta == "Todas" else \
+            sum(1 for n in notas if n["pasta"] == pasta)
+
+    def desenhar_pastas():
+        for pasta, linha in linhas_pasta.items():
+            linha.contador = contar(pasta)
+            linha.selecionar(estado["pasta"] == pasta)
+
+    for pasta, icone in [("Todas", "🗒"), ("Notas", "📁"),
+                         ("Ideias", "💡"), ("Trabalho", "💼")]:
+        nome = "Todas" if pasta == "Todas" else pasta
+        linha = LinhaLateral(lado, LADO, icone, nome, contar(pasta),
+                             selecionada=(pasta == "Todas"),
+                             comando=lambda p=pasta: trocar_pasta(p),
+                             cor_icone=AMARELO)
+        linha.pack(fill="x", padx=8, pady=1)
+        linhas_pasta[pasta] = linha
+
+    # ---- coluna da lista ----
+    coluna = tk.Frame(corpo, bg="white", width=280)
+    coluna.pack(side="left", fill="y"); coluna.pack_propagate(False)
+    busca_caixa, busca = campo_busca(coluna, "white", "Buscar",
+                                     lambda t: filtrar(t))
+    busca_caixa.pack(fill="x", padx=14, pady=(16, 10))
+    titulo_lista = tk.Label(coluna, text="Todas as Notas",
+                            font=("Noto Sans", 17, "bold"), bg="white",
+                            fg="#1d1d1f", anchor="w")
+    titulo_lista.pack(fill="x", padx=16)
+    contagem = tk.Label(coluna, text="", font=("Noto Sans", 11),
+                        bg="white", fg="#8e8e93", anchor="w")
+    contagem.pack(fill="x", padx=16, pady=(0, 8))
+    tela_lista = tk.Canvas(coluna, bg="white", highlightthickness=0)
+    tela_lista.pack(fill="both", expand=True)
+    lista = tk.Frame(tela_lista, bg="white")
+    janela_lista = tela_lista.create_window(0, 0, window=lista, anchor="nw")
+    lista.bind("<Configure>", lambda e: (
+        tela_lista.configure(scrollregion=tela_lista.bbox("all")),
+        tela_lista.itemconfigure(janela_lista, width=tela_lista.winfo_width())))
+    tela_lista.bind("<Configure>", lambda e:
+                    tela_lista.itemconfigure(janela_lista, width=e.width))
+    for alvo in (tela_lista, lista):
+        alvo.bind("<MouseWheel>", lambda e: tela_lista.yview_scroll(
+            -1 if e.delta > 0 else 1, "units"))
+        alvo.bind("<Button-4>", lambda e: tela_lista.yview_scroll(-1, "units"))
+        alvo.bind("<Button-5>", lambda e: tela_lista.yview_scroll(1, "units"))
+
+    # ---- editor + toolbar de vidro ----
+    direita = tk.Frame(corpo, bg="white")
+    direita.pack(side="left", fill="both", expand=True)
+    tk.Frame(corpo, bg="#e3e3e8", width=1).pack(side="left", fill="y",
+                                                 before=direita)
+    barra = tk.Frame(direita, bg=FUNDO)
+    barra.pack(fill="x", padx=14, pady=10)
+    estado_salvo = tk.Label(barra, text="", font=("Noto Sans", 11),
+                            bg=FUNDO, fg="#8e8e93")
+    estado_salvo.pack(side="left", padx=4)
+    data_editor = tk.Label(direita, text="", font=("Noto Sans", 11),
+                           bg="white", fg="#8e8e93")
+    data_editor.pack(pady=(6, 0))
+    txt = tk.Text(direita, font=("Noto Sans", 14), relief="flat", bg="white",
+                  fg="#1d1d1f", insertbackground="#1d1d1f", wrap="word",
+                  padx=28, pady=12, highlightthickness=0, undo=True)
+    txt.pack(fill="both", expand=True)
+    txt.tag_configure("titulo", font=("Noto Sans", 21, "bold"),
+                      spacing3=8)
+
+    def visiveis():
+        q = estado["busca"].lower()
+        itens = [n for n in notas
+                 if (estado["pasta"] == "Todas" or n["pasta"] == estado["pasta"])
+                 and (not q or q in (n["t"] + "\n" + n["x"]).lower())]
+        return sorted(itens, key=lambda n: (0 if n["fixada"] else 1,
+                                            _ordenar_data(n)))
+
+    def _ordenar_data(n):
+        # fixadas primeiro; depois mais recente primeiro (sem data = fim)
+        try:
+            return -datetime.datetime.fromisoformat(n["data"]).timestamp()
+        except Exception:
+            return 0
+
+    def preview(n):
+        linhas = [l.strip() for l in n["x"].split("\n")[1:] if l.strip()]
+        return (linhas[0][:44] if linhas else "Nenhum texto adicional")
+
+    def desenhar_lista():
+        for w in lista.winfo_children():
+            w.destroy()
+        itens = visiveis()
+        titulo_lista.config(text="Todas as Notas" if estado["pasta"] == "Todas"
+                            else estado["pasta"])
+        contagem.config(text=f"{len(itens)} nota" + ("s" if len(itens) != 1 else ""))
+        if not itens:
+            tk.Label(lista, text="Nenhuma nota aqui.\nToque em ✎ pra criar.",
+                     font=("Noto Sans", 12), bg="white", fg="#8e8e93",
+                     justify="center").pack(pady=36)
+        for n in itens:
+            sel = n is estado["atual"]
+            fundo = "#fdf3d7" if sel else "white"
+            linha = tk.Frame(lista, bg=fundo, cursor="hand2")
+            linha.pack(fill="x", padx=8, pady=1)
+            tk.Label(linha, text=("📌 " if n["fixada"] else "") +
+                     (n["t"] or "Sem título"),
+                     font=("Noto Sans", 13, "bold"), bg=fundo,
+                     fg="#1d1d1f", anchor="w").pack(fill="x", padx=12,
+                                                    pady=(8, 0))
+            tk.Label(linha, text=f"{_data_nota(n['data'])}  {preview(n)}"
+                     if n["data"] else preview(n),
+                     font=("Noto Sans", 11), bg=fundo, fg="#8e8e93",
+                     anchor="w").pack(fill="x", padx=12, pady=(0, 8))
+            tk.Frame(lista, bg="#ececf1", height=1).pack(fill="x", padx=20)
+            for w in (linha,) + tuple(linha.winfo_children()):
+                w.bind("<Button-1>", lambda e, nota=n: abrir(nota))
+
+    def aplicar_titulo():
+        txt.tag_remove("titulo", "1.0", "end")
+        txt.tag_add("titulo", "1.0", "1.end")
+
+    def abrir(n):
+        salvar_agora()
+        estado["atual"] = n
+        txt.delete("1.0", "end"); txt.insert("1.0", n["x"])
+        aplicar_titulo()
+        data_editor.config(text=_data_nota(n["data"]) and
+                           ("Editada " + _data_nota(n["data"])) or "")
+        desenhar_lista(); desenhar_pastas()
+
+    def salvar_agora():
+        n = estado["atual"]
+        if n is None:
+            return
+        texto = txt.get("1.0", "end").rstrip("\n")
+        if texto != n["x"]:
+            n["x"] = texto
+            n["t"] = texto.split("\n")[0][:40] or "Sem título"
+            n["data"] = datetime.datetime.now().isoformat(timespec="seconds")
+            save_json("notas.json", notas)
+            estado_salvo.config(text="Salvo ✓")
+            data_editor.config(text="Editada agora")
+
+    def agendar_salvar(_e=None):
+        aplicar_titulo()
+        estado_salvo.config(text="Editando…")
+        if estado["timer"]:
+            r.after_cancel(estado["timer"])
+        estado["timer"] = r.after(500, lambda: (salvar_agora(),
+                                                desenhar_lista(),
+                                                desenhar_pastas()))
+
+    def nova():
+        salvar_agora()
+        pasta = estado["pasta"] if estado["pasta"] in PASTAS_NOTAS else "Notas"
+        n = {"t": "Nova nota", "x": "", "pasta": pasta, "fixada": False,
+             "data": datetime.datetime.now().isoformat(timespec="seconds")}
+        notas.insert(0, n); save_json("notas.json", notas)
+        abrir(n); txt.focus_set()
+
+    def apagar():
+        n = estado["atual"]
+        if n is None:
+            return
+        notas.remove(n); estado["atual"] = None
+        save_json("notas.json", notas)
+        itens = visiveis()
+        if itens:
+            abrir(itens[0])
+        else:
+            txt.delete("1.0", "end"); data_editor.config(text="")
+            desenhar_lista(); desenhar_pastas()
+
+    def fixar():
+        n = estado["atual"]
+        if n is not None:
+            n["fixada"] = not n["fixada"]
+            save_json("notas.json", notas); desenhar_lista()
+
+    def mover(evento=None):
+        n = estado["atual"]
+        if n is None:
+            return
+        menu = tk.Menu(r, tearoff=0, font=("Noto Sans", 12))
+        for pasta in PASTAS_NOTAS:
+            menu.add_command(
+                label=("✓ " if n["pasta"] == pasta else "   ") + pasta,
+                command=lambda p=pasta: (n.update(pasta=p),
+                                         save_json("notas.json", notas),
+                                         desenhar_lista(), desenhar_pastas()))
+        menu.tk_popup(r.winfo_pointerx(), r.winfo_pointery())
+
+    def exportar():
+        n = estado["atual"]
+        if n is None:
+            return
+        salvar_agora()
+        destino = filedialog.asksaveasfilename(
+            parent=r, title="Exportar nota", defaultextension=".txt",
+            initialfile=(n["t"] or "nota")[:40] + ".txt",
+            initialdir=os.path.join(HOME, "Documents"),
+            filetypes=[("Texto", "*.txt")])
+        if destino:
+            with open(destino, "w", encoding="utf-8") as f:
+                f.write(n["x"] + "\n")
+            estado_salvo.config(text="Exportada ✓")
+
+    def trocar_pasta(pasta):
+        salvar_agora(); estado["pasta"] = pasta
+        itens = visiveis()
+        if itens and estado["atual"] not in itens:
+            abrir(itens[0])
+        else:
+            desenhar_lista(); desenhar_pastas()
+
+    def filtrar(texto):
+        estado["busca"] = texto
+        desenhar_lista()
+
+    for glifo, cmd, dica in [("🗑", apagar, "Apagar"),
+                             ("⬆", exportar, "Exportar .txt"),
+                             ("📁", mover, "Mover de pasta"),
+                             ("📌", fixar, "Fixar no topo"),
+                             ("✎", nova, "Nova nota")]:
+        BotaoIconeVidro(barra, FUNDO, glifo, cmd).pack(side="right", padx=4)
+    txt.bind("<KeyRelease>", agendar_salvar)
+    r.bind("<Control-n>", lambda e: nova())
+    r.protocol("WM_DELETE_WINDOW", lambda: (salvar_agora(), r.destroy()))
+    itens = visiveis()
+    if itens:
+        abrir(itens[0])
+    else:
+        desenhar_lista(); desenhar_pastas()
+    r.mainloop()
+
+# ---------------- Arquivos (estilo Finder) ----------------
+def _tamanho_legivel(n):
+    if n >= 1e9:
+        return f"{n / 1e9:.1f}".replace(".", ",") + " GB"
+    if n >= 1e6:
+        return f"{n / 1e6:.1f}".replace(".", ",") + " MB"
+    if n >= 1e3:
+        return f"{n / 1e3:.0f} KB"
+    return f"{n} B"
+
+def app_arquivos():
+    """Arquivos estilo Finder: sidebar de Favoritos, toolbar de vidro
+    (voltar, subir, busca, nova pasta), lista com icone/nome/tamanho/
+    data, clique duplo abre (pasta navega, arquivo abre no app dele).
+    O Thunar continua a um clique, pra quem quiser ele."""
+    import tkinter as tk
+    from liquid import BotaoIconeVidro, LinhaLateral, campo_busca
+    r = janela("Arquivos", 980, 640)
+    LADO, FUNDO = "#ececf1", "#f2f2f7"
+    favoritos = [("🏠", "Início", HOME),
+                 ("🖥", "Área de Trabalho", os.path.join(HOME, "Desktop")),
+                 ("📄", "Documentos", os.path.join(HOME, "Documents")),
+                 ("⬇", "Downloads", os.path.join(HOME, "Downloads")),
+                 ("🖼", "Imagens", os.path.join(HOME, "Pictures")),
+                 ("🎵", "Música", os.path.join(HOME, "Music")),
+                 ("🎬", "Vídeos", os.path.join(HOME, "Videos")),
+                 ("🎮", "Jogos", os.path.join(PROJ, "jogos"))]
+    estado = {"pasta": HOME, "historico": [], "busca": "", "sel": None}
+    corpo = tk.Frame(r, bg=FUNDO); corpo.pack(fill="both", expand=True)
+    lado = tk.Frame(corpo, bg=LADO, width=215)
+    lado.pack(side="left", fill="y"); lado.pack_propagate(False)
+    tk.Label(lado, text="Favoritos", font=("Noto Sans", 12, "bold"),
+             bg=LADO, fg="#8e8e93").pack(anchor="w", padx=18, pady=(18, 6))
+    linhas_fav = {}
+    for icone, nome, caminho in favoritos:
+        linha = LinhaLateral(lado, LADO, icone, nome, None,
+                             comando=lambda c=caminho: ir(c),
+                             cor_icone="#0a84ff")
+        linha.pack(fill="x", padx=8, pady=1)
+        linhas_fav[caminho] = linha
+    direita = tk.Frame(corpo, bg="white")
+    direita.pack(side="left", fill="both", expand=True)
+    barra = tk.Frame(direita, bg=FUNDO); barra.pack(fill="x", padx=14, pady=10)
+    titulo = tk.Label(barra, text="Início", font=("Noto Sans", 17, "bold"),
+                      bg=FUNDO, fg="#1d1d1f")
+    caminho_lbl = tk.Label(direita, text="", font=("Noto Sans", 11),
+                           bg="white", fg="#8e8e93", anchor="w")
+    caminho_lbl.pack(fill="x", padx=18)
+    tela = tk.Canvas(direita, bg="white", highlightthickness=0)
+    tela.pack(fill="both", expand=True, padx=6)
+    lista = tk.Frame(tela, bg="white")
+    jan = tela.create_window(0, 0, window=lista, anchor="nw")
+    lista.bind("<Configure>", lambda e: (
+        tela.configure(scrollregion=tela.bbox("all")),
+        tela.itemconfigure(jan, width=tela.winfo_width())))
+    tela.bind("<Configure>", lambda e: tela.itemconfigure(jan, width=e.width))
+    for alvo in (tela, lista):
+        alvo.bind("<Button-4>", lambda e: tela.yview_scroll(-1, "units"))
+        alvo.bind("<Button-5>", lambda e: tela.yview_scroll(1, "units"))
+    rodape = tk.Label(direita, text="", font=("Noto Sans", 11), bg=FUNDO,
+                      fg="#6e6e73", anchor="w")
+    rodape.pack(fill="x", padx=18, pady=6)
+
+    def icone_de(caminho):
+        if os.path.isdir(caminho):
+            return "📁"
+        ext = os.path.splitext(caminho)[1].lower()
+        return {".png": "🖼", ".jpg": "🖼", ".jpeg": "🖼", ".gif": "🖼",
+                ".mp3": "🎵", ".wav": "🎵", ".mp4": "🎬", ".mkv": "🎬",
+                ".pdf": "📕", ".txt": "📄", ".md": "📄", ".zip": "🗜",
+                ".stl": "🧊", ".3mf": "🧊", ".py": "🐍", ".exe": "🪟",
+                ".nes": "🎮", ".smc": "🎮", ".gba": "🎮", ".iso": "💿",
+                }.get(ext, "📄")
+
+    def desenhar():
+        for w in lista.winfo_children():
+            w.destroy()
+        pasta = estado["pasta"]
+        nome = next((n for _i, n, c in favoritos if c == pasta),
+                    os.path.basename(pasta) or pasta)
+        titulo.config(text=nome)
+        caminho_lbl.config(text=pasta.replace(HOME, "~"))
+        for caminho, linha in linhas_fav.items():
+            linha.selecionar(caminho == pasta)
+        try:
+            nomes = sorted(os.listdir(pasta),
+                           key=lambda n: (not os.path.isdir(
+                               os.path.join(pasta, n)), n.lower()))
+        except Exception:
+            nomes = []
+        q = estado["busca"].lower()
+        nomes = [n for n in nomes if not n.startswith(".")
+                 and (not q or q in n.lower())]
+        if not nomes:
+            tk.Label(lista, text="Pasta vazia", font=("Noto Sans", 13),
+                     bg="white", fg="#8e8e93").pack(pady=40)
+        for nome_item in nomes:
+            caminho = os.path.join(pasta, nome_item)
+            sel = estado["sel"] == caminho
+            fundo = "#e3efff" if sel else "white"
+            linha = tk.Frame(lista, bg=fundo, cursor="hand2")
+            linha.pack(fill="x", padx=8, pady=1)
+            tk.Label(linha, text=icone_de(caminho), font=("Noto Sans", 16),
+                     bg=fundo).pack(side="left", padx=(10, 8), pady=5)
+            tk.Label(linha, text=nome_item, font=("Noto Sans", 13),
+                     bg=fundo, fg="#1d1d1f").pack(side="left")
+            try:
+                st = os.stat(caminho)
+                info = ("—" if os.path.isdir(caminho)
+                        else _tamanho_legivel(st.st_size))
+                info += "   " + datetime.datetime.fromtimestamp(
+                    st.st_mtime).strftime("%d/%m/%Y")
+            except Exception:
+                info = ""
+            tk.Label(linha, text=info, font=("Noto Sans", 11), bg=fundo,
+                     fg="#8e8e93").pack(side="right", padx=14)
+            for w in (linha,) + tuple(linha.winfo_children()):
+                w.bind("<Button-1>", lambda e, c=caminho:
+                       (estado.update(sel=c), desenhar()))
+                w.bind("<Double-Button-1>", lambda e, c=caminho: abrir(c))
+        rodape.config(text=f"{len(nomes)} itens")
+
+    def ir(pasta):
+        if pasta != estado["pasta"]:
+            estado["historico"].append(estado["pasta"])
+        os.makedirs(pasta, exist_ok=True)
+        estado.update(pasta=pasta, sel=None, busca="")
+        desenhar()
+
+    def abrir(caminho):
+        if os.path.isdir(caminho):
+            ir(caminho)
+        else:
+            sh(f'xdg-open "{caminho}"')
+
+    def voltar():
+        if estado["historico"]:
+            estado.update(pasta=estado["historico"].pop(), sel=None)
+            desenhar()
+
+    def nova_pasta():
+        base = os.path.join(estado["pasta"], "Nova pasta")
+        destino, i = base, 2
+        while os.path.exists(destino):
+            destino = f"{base} {i}"; i += 1
+        os.makedirs(destino, exist_ok=True)
+        estado["sel"] = destino; desenhar()
+
+    BotaoIconeVidro(barra, FUNDO, "‹", voltar).pack(side="left", padx=3)
+    BotaoIconeVidro(barra, FUNDO, "↑",
+                    lambda: ir(os.path.dirname(estado["pasta"]) or "/")
+                    ).pack(side="left", padx=3)
+    titulo.pack(side="left", padx=12)
+    busca_caixa, _busca = campo_busca(
+        barra, FUNDO, "Buscar",
+        lambda t: (estado.update(busca=t), desenhar()))
+    busca_caixa.configure(width=200); busca_caixa.pack(side="right", padx=6)
+    BotaoIconeVidro(barra, FUNDO, "📁", nova_pasta).pack(side="right", padx=3)
+    botao(barra, "Abrir no Thunar",
+          lambda: sh(f'GTK_CSD=0 thunar "{estado["pasta"]}"'),
+          "#e8e8ed", "#1d1d1f").pack(side="right", padx=6)
+    desenhar(); r.mainloop()
 
 # ---------------- Atalhos ----------------
 def app_atalhos():
@@ -291,7 +710,7 @@ def app_galeria():
     frame=tk.Frame(canvas,bg="#f2f2f7"); canvas.create_window((0,0),window=frame,anchor="nw")
     refs=[]
     def ampliar(caminho):
-        top=tk.Toplevel(r); top.title(os.path.basename(caminho)); top.configure(bg="black")
+        top=tk.Toplevel(r); top.title(os.path.basename(caminho)); top.configure(bg="black"); top.resizable(True, True)
         im=Image.open(caminho); im.thumbnail((1100,700))
         ph=ImageTk.PhotoImage(im); refs.append(ph)
         tk.Label(top,image=ph,bg="black").pack()
@@ -309,41 +728,172 @@ def app_galeria():
     frame.update_idletasks(); canvas.config(scrollregion=canvas.bbox("all"))
     r.mainloop()
 
-# ---------------- Relógio ----------------
+# ---------------- Relógio (estilo macOS) ----------------
 def app_relogio():
+    """Relogio Mundial / Cronometro (com voltas) / Timer (anel de
+    progresso, presets, aviso na Ilha Dinamica), abas segmentadas de
+    vidro como no macOS."""
     import tkinter as tk, time
-    r=janela("Relógio"); cabecalho(r,"Relógio")
-    c=cartao(r)
-    grande=tk.Label(c,font=("Noto Sans",64,"bold"),bg="white",fg="#1d1d1f"); grande.pack(pady=(36,0))
-    data=tk.Label(c,font=("Noto Sans",15),bg="white",fg="#6e6e73"); data.pack()
-    cidades=[("São Paulo",-3),("Nova York",-4),("Londres",0),("Paris",1),("Tóquio",9)]
-    linha=tk.Frame(c,bg="white"); linha.pack(pady=30)
-    labels=[]
-    for nome,_ in cidades:
-        f=tk.Frame(linha,bg="#f2f2f7"); f.pack(side="left",padx=8,ipadx=14,ipady=10)
-        tk.Label(f,text=nome,font=("Noto Sans",11,"bold"),bg="#f2f2f7",fg="#6e6e73").pack()
-        l=tk.Label(f,font=("Noto Sans",18,"bold"),bg="#f2f2f7",fg="#1d1d1f"); l.pack()
-        labels.append(l)
-    crono={"inicio":None,"acum":0}
-    mostrador=tk.Label(c,text="00:00,0",font=("Noto Sans",30,"bold"),bg="white",fg="#1d1d1f")
-    mostrador.pack(pady=(6,10))
-    bar=tk.Frame(c,bg="white"); bar.pack(pady=(0,30))
-    def alternar():
-        if crono["inicio"] is None: crono["inicio"]=time.time()
-        else: crono["acum"]+=time.time()-crono["inicio"]; crono["inicio"]=None
-    botao(bar,"Iniciar / Pausar",alternar).pack(side="left")
-    botao(bar,"Zerar",lambda: crono.update(inicio=None,acum=0),"#e8e8ed","#1d1d1f").pack(side="left",padx=10)
+    from liquid import BotaoIconeVidro, SegmentadoVidro
+    r = janela("Relógio", 860, 620)
+    cab = tk.Frame(r, bg="#f2f2f7"); cab.pack(fill="x", padx=26, pady=(18, 4))
+    tk.Label(cab, text="Relógio", font=("Noto Sans", 26, "bold"),
+             bg="#f2f2f7", fg="#1d1d1f").pack(side="left")
+    abas = SegmentadoVidro(cab, "#f2f2f7",
+                           [("mundial", "Mundial"), ("crono", "Cronômetro"),
+                            ("timer", "Timer")],
+                           escolhido="mundial",
+                           ao_mudar=lambda v: mostrar(v))
+    abas.configure(width=380); abas.pack(side="right")
+    corpo = cartao(r)
+    paineis = {}
+    for nome in ("mundial", "crono", "timer"):
+        paineis[nome] = tk.Frame(corpo, bg="white")
+    atual = ["mundial"]
+
+    def mostrar(nome):
+        paineis[atual[0]].pack_forget()
+        paineis[nome].pack(fill="both", expand=True)
+        atual[0] = nome
+
+    # ---- Mundial ----
+    pm = paineis["mundial"]
+    grande = tk.Label(pm, font=("Noto Sans", 64, "bold"), bg="white",
+                      fg="#1d1d1f"); grande.pack(pady=(28, 0))
+    data = tk.Label(pm, font=("Noto Sans", 15), bg="white", fg="#6e6e73")
+    data.pack(pady=(0, 18))
+    cidades = [("São Paulo", -3), ("Nova York", -4), ("Londres", 0),
+               ("Paris", 1), ("Tóquio", 9)]
+    linhas_cidade = []
+    for nome, _off in cidades:
+        linha = tk.Frame(pm, bg="white"); linha.pack(fill="x", padx=70)
+        ponto = tk.Label(linha, text="●", font=("Noto Sans", 12),
+                         bg="white", fg="#ff9f0a"); ponto.pack(side="left")
+        tk.Label(linha, text=nome, font=("Noto Sans", 15), bg="white",
+                 fg="#1d1d1f").pack(side="left", padx=10)
+        hora = tk.Label(linha, font=("Noto Sans", 22, "bold"), bg="white",
+                        fg="#1d1d1f"); hora.pack(side="right")
+        tk.Frame(pm, bg="#ececf1", height=1).pack(fill="x", padx=70, pady=4)
+        linhas_cidade.append((ponto, hora))
+
+    # ---- Cronômetro ----
+    pc = paineis["crono"]
+    mostrador = tk.Label(pc, text="00:00,00", font=("Noto Sans", 64, "bold"),
+                         bg="white", fg="#1d1d1f")
+    mostrador.pack(pady=(36, 10))
+    crono = {"inicio": None, "acum": 0.0, "voltas": []}
+    bar_c = tk.Frame(pc, bg="white"); bar_c.pack()
+    voltas_txt = tk.Label(pc, text="", font=("Noto Sans", 13), bg="white",
+                          fg="#6e6e73", justify="left")
+    voltas_txt.pack(pady=16)
+
+    def fmt_crono(t):
+        return f"{int(t // 60):02d}:{int(t % 60):02d},{int(t * 100) % 100:02d}"
+
+    def tempo_crono():
+        return crono["acum"] + (time.time() - crono["inicio"]
+                                if crono["inicio"] else 0)
+
+    btn_crono = botao(bar_c, "Iniciar", lambda: alternar_crono())
+    btn_crono.pack(side="left", padx=6)
+
+    def alternar_crono():
+        if crono["inicio"] is None:
+            crono["inicio"] = time.time()
+        else:
+            crono["acum"] += time.time() - crono["inicio"]
+            crono["inicio"] = None
+
+    def volta():
+        if crono["inicio"] is not None:
+            crono["voltas"].append(tempo_crono())
+            voltas_txt.config(text="\n".join(
+                f"Volta {i + 1}   {fmt_crono(v)}"
+                for i, v in enumerate(crono["voltas"][-6:])))
+
+    botao(bar_c, "Volta", volta, "#e8e8ed", "#1d1d1f").pack(side="left", padx=6)
+    botao(bar_c, "Zerar", lambda: (crono.update(inicio=None, acum=0.0,
+                                                voltas=[]),
+                                   voltas_txt.config(text="")),
+          "#e8e8ed", "#1d1d1f").pack(side="left", padx=6)
+
+    # ---- Timer ----
+    pt = paineis["timer"]
+    anel = tk.Canvas(pt, width=240, height=240, bg="white",
+                     highlightthickness=0)
+    anel.pack(pady=(18, 4))
+    timer = {"total": 300, "restante": 300.0, "rodando": False,
+             "fim": None, "avisou": False}
+    presets = tk.Frame(pt, bg="white"); presets.pack(pady=6)
+    for minutos in (1, 5, 10, 15, 30):
+        botao(presets, f"{minutos} min",
+              lambda m=minutos: definir_timer(m * 60),
+              "#e8e8ed", "#1d1d1f").pack(side="left", padx=4)
+    bar_t = tk.Frame(pt, bg="white"); bar_t.pack(pady=8)
+    btn_timer = botao(bar_t, "Iniciar", lambda: alternar_timer())
+    btn_timer.pack(side="left", padx=6)
+    botao(bar_t, "Cancelar", lambda: definir_timer(timer["total"]),
+          "#e8e8ed", "#1d1d1f").pack(side="left", padx=6)
+
+    def definir_timer(segundos):
+        timer.update(total=segundos, restante=float(segundos),
+                     rodando=False, fim=None, avisou=False)
+
+    def alternar_timer():
+        if timer["rodando"]:
+            timer["restante"] = max(0.0, timer["fim"] - time.time())
+            timer["rodando"] = False
+        else:
+            if timer["restante"] <= 0:
+                timer["restante"] = float(timer["total"])
+            timer["fim"] = time.time() + timer["restante"]
+            timer["rodando"] = True; timer["avisou"] = False
+
+    def desenhar_anel():
+        anel.delete("all")
+        restante = (max(0.0, timer["fim"] - time.time())
+                    if timer["rodando"] else timer["restante"])
+        fracao = restante / timer["total"] if timer["total"] else 0
+        anel.create_oval(18, 18, 222, 222, outline="#ececf1", width=14)
+        if fracao > 0:
+            anel.create_arc(18, 18, 222, 222, start=90,
+                            extent=-360 * fracao, style="arc",
+                            outline="#ff9f0a", width=14)
+        anel.create_text(120, 112, text=fmt_crono(restante)[:5],
+                         font=("Noto Sans", 44, "bold"), fill="#1d1d1f")
+        anel.create_text(120, 152, text="restantes", font=("Noto Sans", 12),
+                         fill="#8e8e93")
+        if timer["rodando"] and restante <= 0 and not timer["avisou"]:
+            timer["avisou"] = True; timer["rodando"] = False
+            timer["restante"] = 0.0
+            r.bell()
+            try:  # aviso na Ilha Dinâmica, se ela estiver ligada
+                sys.path.insert(0, os.path.join(PROJ, "apps"))
+                import ilha
+                ilha.enviar("timer", "Timer terminou", "Hora de voltar!")
+            except Exception:
+                pass
+
     def tick():
-        agora=datetime.datetime.now()
+        agora = datetime.datetime.now()
         grande.config(text=agora.strftime("%H:%M:%S"))
-        data.config(text=agora.strftime("%A, %d de %B de %Y"))
-        utc=datetime.datetime.now(datetime.timezone.utc)
-        for l,(_,off) in zip(labels,cidades):
-            l.config(text=(utc+datetime.timedelta(hours=off)).strftime("%H:%M"))
-        t=crono["acum"]+((time.time()-crono["inicio"]) if crono["inicio"] else 0)
-        mostrador.config(text=f"{int(t//60):02d}:{int(t%60):02d},{int(t*10)%10}")
-        r.after(100,tick)
-    tick(); r.mainloop()
+        dias = ["segunda-feira", "terça-feira", "quarta-feira",
+                "quinta-feira", "sexta-feira", "sábado", "domingo"]
+        meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho",
+                 "julho", "agosto", "setembro", "outubro", "novembro",
+                 "dezembro"]
+        data.config(text=f"{dias[agora.weekday()]}, {agora.day} de "
+                         f"{meses[agora.month - 1]} de {agora.year}")
+        utc = datetime.datetime.now(datetime.timezone.utc)
+        for (ponto, hora), (_nome, off) in zip(linhas_cidade, cidades):
+            local = utc + datetime.timedelta(hours=off)
+            hora.config(text=local.strftime("%H:%M"))
+            ponto.config(fg="#ff9f0a" if 6 <= local.hour < 18 else "#5e5ce6")
+        mostrador.config(text=fmt_crono(tempo_crono()))
+        desenhar_anel()
+        r.after(100, tick)
+
+    mostrar("mundial"); tick(); r.mainloop()
 
 # ---------------- Clima (Open-Meteo, gratis, sem chave) ----------------
 def app_clima():
@@ -486,8 +1036,16 @@ def app_unity():
              "No UTM SE do iPad ele fica bem lento; num PC roda melhor.",
              font=("Noto Sans",13),bg="white",fg="#1d1d1f",justify="center").pack(padx=30)
     bar=tk.Frame(c,bg="white"); bar.pack(pady=28)
-    botao(bar,"Instalar o Unity Hub",lambda: sh(
-        f'xfce4-terminal --hold -e bash "{PROJ}/instalar-unity.sh"')).pack(side="left",padx=6)
+    import shutil
+    hub = shutil.which("unityhub") or (
+        os.path.join(HOME, ".local/unity/UnityHub.AppImage")
+        if os.path.exists(os.path.join(HOME, ".local/unity/UnityHub.AppImage"))
+        else None)
+    if hub:  # ja instalado: abre direto, sem passar pelo instalador
+        botao(bar,"Abrir o Unity Hub",lambda: sh(f'"{hub}"')).pack(side="left",padx=6)
+    else:
+        botao(bar,"Instalar o Unity Hub",lambda: sh(
+            f'xfce4-terminal --hold -e bash "{PROJ}/instalar-unity.sh"')).pack(side="left",padx=6)
     botao(bar,"Aprender Unity (web)",lambda: sh(
         web("unity-learn","https://learn.unity.com/")),"#e8e8ed","#1d1d1f").pack(side="left",padx=6)
     r.mainloop()
@@ -718,7 +1276,14 @@ def agente_local(texto, cfg):
                 "toque em Instalar modelo local, ou use o modo offline/nuvem.")
 
 def muse_responder(texto):
-    # acoes do sistema primeiro, em qualquer modo
+    # v10.2: agente autonomo (plano + execucao) primeiro, em qualquer modo
+    try:
+        import agente
+        _etapas, resumo = agente.executar(texto)
+        if resumo:
+            return resumo
+    except Exception:
+        pass
     r = agente_offline(texto)
     if r: return r
     cfg = muse_config()
@@ -747,77 +1312,152 @@ def _arquivos_busca(q, limite=5):
     return achados
 
 def app_spotlight():
-    """Spotlight igual ao da Apple: barra flutuante arredondada e
-    translucida no topo-centro, lupa, 'Buscar', resultados com icones
-    por categoria (Aplicativos, Arquivos, Acoes do Muse), setas do
-    teclado, Enter abre, Esc fecha. Ctrl+Espaco e a lupa da barra."""
+    """Spotlight escorado na lateral da tela (v10.2, pedido do
+    Gustavo): painel de vidro deslizando da borda direita, busca
+    estilo Apple + resultados + chat com o Muse agente, que mostra
+    o plano em etapas e executa sozinho (confirmacao so para apagar,
+    instalar pacote e enviar). Setas navegam, Enter abre/pede,
+    Esc fecha. Ctrl+Espaco abre."""
     import tkinter as tk
     r = tk.Tk(); r.title("Spotlight")
     try:
-        r.attributes("-type", "splash")  # sem moldura, mas com foco do WM
+        r.attributes("-type", "splash")
     except Exception:
         r.overrideredirect(True)
     r.attributes("-topmost", True)
-    try: r.attributes("-alpha", 0.97)
+    try: r.attributes("-alpha", 0.98)
     except Exception: pass
-    largura = 680
-    x = (r.winfo_screenwidth() - largura) // 2
-    r.geometry(f"{largura}x120+{x}+90")
+    tela_w, tela_h = r.winfo_screenwidth(), r.winfo_screenheight()
+    largura = 430
+    altura = tela_h - 24
+    destino_x = tela_w - largura - 12
+    estado = {"x": tela_w + 10}
+    r.geometry(f"{largura}x{altura}+{estado['x']}+12")
     FUNDO, LINHA, TEXTO, SUB, SEL = "#f2f2f7", "#dcdce6", "#1d1d1f", "#6e6e73", "#0a84ff"
     r.configure(bg=FUNDO)
-    topo = tk.Frame(r, bg=FUNDO); topo.pack(fill="x", padx=22, pady=(18, 8))
-    tk.Label(topo, text="🔍", font=("Noto Sans", 20), bg=FUNDO,
-             fg=SUB).pack(side="left")
-    entrada = tk.Entry(topo, font=("Noto Sans", 22), relief="flat", bg=FUNDO,
-                       fg=TEXTO, insertbackground=TEXTO, bd=0,
+
+    def deslizar():
+        estado["x"] += (destino_x - estado["x"]) * 0.28
+        if abs(destino_x - estado["x"]) < 2:
+            estado["x"] = destino_x
+        r.geometry(f"{largura}x{altura}+{int(estado['x'])}+12")
+        if estado["x"] != destino_x:
+            r.after(16, deslizar)
+    r.after(30, deslizar)
+
+    topo = tk.Frame(r, bg=FUNDO); topo.pack(fill="x", padx=20, pady=(20, 6))
+    tk.Label(topo, text="✦ Spotlight", font=("Noto Sans", 13, "bold"),
+             bg=FUNDO, fg=SUB).pack(side="left")
+    tk.Label(topo, text="Esc fecha", font=("Noto Sans", 10),
+             bg=FUNDO, fg=SUB).pack(side="right")
+    caixa = tk.Frame(r, bg="white", highlightbackground=LINHA,
+                     highlightthickness=1)
+    caixa.pack(fill="x", padx=18, pady=6)
+    tk.Label(caixa, text="🔍", font=("Noto Sans", 16), bg="white",
+             fg=SUB).pack(side="left", padx=(10, 2), pady=8)
+    entrada = tk.Entry(caixa, font=("Noto Sans", 16), relief="flat",
+                       bg="white", fg=TEXTO, insertbackground=TEXTO, bd=0,
                        highlightthickness=0)
-    entrada.pack(side="left", fill="x", expand=True, padx=10)
-    entrada.insert(0, "Buscar")
+    entrada.pack(side="left", fill="x", expand=True, padx=6)
+    entrada.insert(0, "Buscar ou pedir pro Muse…")
     entrada.config(fg=SUB)
     def focar(_e=None):
-        if entrada.get() == "Buscar":
+        if entrada.get().startswith("Buscar ou pedir"):
             entrada.delete(0, "end"); entrada.config(fg=TEXTO)
     entrada.bind("<FocusIn>", focar)
     entrada.focus_set()
-    tk.Frame(r, bg=LINHA, height=1).pack(fill="x", padx=18)
-    lista = tk.Frame(r, bg=FUNDO); lista.pack(fill="both", expand=True,
-                                              padx=10, pady=8)
+    tk.Label(r, text="Ex.: “cria um projeto PES27 e me lembra de treinar”",
+             font=("Noto Sans", 10), bg=FUNDO, fg=SUB).pack(
+                 anchor="w", padx=22, pady=(2, 4))
+    lista = tk.Frame(r, bg=FUNDO)
+    lista.pack(fill="both", expand=True, padx=10, pady=6)
     refs, itens, sel = [], [], [0]
 
     def fechar(*_):
         r.destroy()
 
-    def executar(item):
-        tipo, alvo = item
-        fechar()
-        if tipo == "app":
-            abrir_app(alvo)
-        elif tipo == "arquivo":
-            sh(f'xdg-open "{alvo}"')
-        elif tipo == "acao":
-            alvo()
-
-    def perguntar_muse(texto):
-        # resposta do agente dentro do proprio Spotlight, como a Siri
+    def limpar():
         for w in lista.winfo_children(): w.destroy()
         itens.clear()
+
+    def executar(item):
+        tipo, alvo = item
+        if tipo == "app":
+            fechar(); abrir_app(alvo)
+        elif tipo == "arquivo":
+            fechar(); sh(f'xdg-open "{alvo}"')
+        elif tipo == "acao":
+            perguntar_muse(entrada.get().strip())
+
+    def mostrar_plano(texto, confirmar=False):
+        """Muse agente: plano em etapas com progresso ao vivo."""
+        import agente
+        limpar()
+        tk.Label(lista, text="✦ Muse trabalhando pra você",
+                 font=("Noto Sans", 13, "bold"), bg=FUNDO,
+                 fg=TEXTO).pack(anchor="w", padx=12, pady=(6, 2))
+        tk.Label(lista, text=f"“{texto}”", font=("Noto Sans", 11),
+                 bg=FUNDO, fg=SUB, wraplength=370,
+                 justify="left").pack(anchor="w", padx=12, pady=(0, 8))
+        linhas = {}
+        etapas_prev = agente.montar_plano(texto)
+        for e in etapas_prev:
+            rot = tk.Label(lista, text=f"•  {e.titulo}",
+                           font=("Noto Sans", 12), bg=FUNDO, fg=TEXTO,
+                           wraplength=370, justify="left", anchor="w")
+            rot.pack(fill="x", padx=12, pady=3)
+            linhas[e.titulo] = rot
+        resumo_rot = tk.Label(lista, text="", font=("Noto Sans", 12),
+                              bg="white", fg=TEXTO, wraplength=360,
+                              justify="left", anchor="w",
+                              highlightbackground=LINHA,
+                              highlightthickness=1)
+        resumo_rot.pack(fill="x", padx=12, pady=10, ipadx=10, ipady=8)
+        botao_conf = [None]
+
+        def progresso(etapa):
+            icone = {"fazendo": "⏳", "feito": "✅", "esperando": "⏸",
+                     "erro": "❌"}.get(etapa.estado, "•")
+            def aplicar():
+                rot = linhas.get(etapa.titulo)
+                if rot:
+                    rot.config(text=f"{icone}  {etapa.titulo}")
+            r.after(0, aplicar)
+
+        def trabalho():
+            _etapas, resumo = agente.executar(
+                texto, confirmar=confirmar, progresso=progresso)
+            def aplicar():
+                resumo_rot.config(text=resumo or "Pronto!")
+                if resumo and "confirmacao" in resumo and not confirmar:
+                    b = botao(lista, "Confirmar e fazer",
+                              lambda: mostrar_plano(texto, confirmar=True))
+                    b.pack(padx=12, pady=4)
+                    botao_conf[0] = b
+            r.after(0, aplicar)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def perguntar_muse(texto):
+        import agente
+        if agente.montar_plano(texto):
+            mostrar_plano(texto)
+            return
+        limpar()
         tk.Label(lista, text="✦ Muse", font=("Noto Sans", 12, "bold"),
                  bg=FUNDO, fg=SUB).pack(anchor="w", padx=12, pady=(4, 2))
-        resp = tk.Label(lista, text="Pensando…", font=("Noto Sans", 14),
-                        bg=FUNDO, fg=TEXTO, wraplength=600, justify="left")
+        resp = tk.Label(lista, text="Pensando…", font=("Noto Sans", 13),
+                        bg=FUNDO, fg=TEXTO, wraplength=370, justify="left")
         resp.pack(anchor="w", padx=12, pady=(0, 10))
-        r.geometry(f"{largura}x260+{x}+90")
         def trabalho():
             resposta = muse_responder(texto)
             r.after(0, lambda: resp.config(text=resposta))
         threading.Thread(target=trabalho, daemon=True).start()
 
     def desenhar(*_):
-        for w in lista.winfo_children(): w.destroy()
-        itens.clear(); sel[0] = 0
+        limpar(); sel[0] = 0
         q = entrada.get().strip().lower()
-        if q == "buscar": q = ""
-        linhas = []  # (categoria, rotulo, sub, icone_chave, item)
+        if q.startswith("buscar ou pedir"): q = ""
+        linhas = []
         if q:
             for nome, chave, _cmd, _t in APPS:
                 if q in nome.lower() or q in chave:
@@ -828,21 +1468,26 @@ def app_spotlight():
                 linhas.append(("Arquivos", os.path.basename(caminho),
                                os.path.dirname(caminho).replace(HOME, "~"),
                                "arquivos", ("arquivo", caminho)))
-            linhas.append(("Ações do Muse", f"Perguntar ao Muse: “{entrada.get().strip()}”",
-                           "O agente responde aqui mesmo", "muse",
-                           ("acao", lambda t=entrada.get().strip(): None)))
+            linhas.append(("Muse agente",
+                           f"Pedir ao Muse: “{entrada.get().strip()}”",
+                           "Ele faz sozinho, com plano na tela", "muse",
+                           ("acao", None)))
         else:
-            for chave in (recentes() or ["spotify", "canva", "notas"])[:4]:
+            for chave in (recentes() or ["spotify", "canva", "notas",
+                                         "jogos"])[:5]:
                 linhas.append(("Sugestões", APP_BY_KEY[chave][0],
                                CATEGORIA_DE.get(chave, ""), chave,
                                ("app", chave)))
+            linhas.append(("Muse agente", "Criar um projeto PES27",
+                           "O Muse cria o jogo e roda o teste", "muse",
+                           ("acao", None)))
         categoria_atual = None
-        for categoria, rotulo, sub, chave_icone, item in linhas[:11]:
+        for categoria, rotulo, sub, chave_icone, item in linhas[:12]:
             if categoria != categoria_atual:
                 categoria_atual = categoria
                 tk.Label(lista, text=categoria.upper(),
                          font=("Noto Sans", 10, "bold"), bg=FUNDO,
-                         fg=SUB).pack(anchor="w", padx=12, pady=(8, 2))
+                         fg=SUB).pack(anchor="w", padx=12, pady=(10, 2))
             indice = len(itens); itens.append(item)
             linha = tk.Frame(lista, bg=FUNDO, cursor="hand2")
             linha.pack(fill="x", padx=4)
@@ -854,31 +1499,29 @@ def app_spotlight():
                 ic = tk.Label(linha, text="●", font=("Noto Sans", 16),
                               bg=FUNDO, fg=SUB)
             ic.pack(side="left", padx=(8, 10), pady=4)
-            caixa = tk.Frame(linha, bg=FUNDO); caixa.pack(side="left",
-                                                          fill="x", expand=True)
-            t1 = tk.Label(caixa, text=rotulo, font=("Noto Sans", 14),
-                          bg=FUNDO, fg=TEXTO, anchor="w")
+            caixa2 = tk.Frame(linha, bg=FUNDO)
+            caixa2.pack(side="left", fill="x", expand=True)
+            t1 = tk.Label(caixa2, text=rotulo, font=("Noto Sans", 13),
+                          bg=FUNDO, fg=TEXTO, anchor="w",
+                          wraplength=320, justify="left")
             t1.pack(anchor="w")
-            t2 = tk.Label(caixa, text=sub, font=("Noto Sans", 10),
+            t2 = tk.Label(caixa2, text=sub, font=("Noto Sans", 10),
                           bg=FUNDO, fg=SUB, anchor="w")
             t2.pack(anchor="w")
-            linha._pecas = (linha, ic, caixa, t1, t2)
+            linha._pecas = (linha, ic, caixa2, t1, t2)
             def clicar(_e, i=indice):
-                if itens[i][0] == "acao":
-                    perguntar_muse(entrada.get().strip())
+                if itens[i][0] == "acao" and not entrada.get().strip() \
+                        or entrada.get().startswith("Buscar ou pedir"):
+                    mostrar_plano("cria um projeto PES27 e me lembra de "
+                                  "treinar o time")
                 else:
                     executar(itens[i])
             for w in linha._pecas:
                 w.bind("<Button-1>", clicar)
                 w.bind("<Enter>", lambda _e, i=indice: selecionar(i))
         destacar()
-        altura = 120 + max(0, len(itens)) * 52 + (30 if itens else 0)
-        r.geometry(f"{largura}x{min(altura, 620)}+{x}+90")
 
     def destacar():
-        for i, item in enumerate(itens):
-            pass
-        # repinta a selecao: acha as linhas na lista
         linhas = [w for w in lista.winfo_children()
                   if hasattr(w, "_pecas")]
         for i, linha in enumerate(linhas):
@@ -900,27 +1543,24 @@ def app_spotlight():
 
     def confirmar(_e=None):
         texto = entrada.get().strip()
-        if itens and sel[0] < len(itens):
-            if itens[sel[0]][0] == "acao":
-                perguntar_muse(texto)
-            else:
-                executar(itens[sel[0]])
-        elif texto and texto != "Buscar":
+        if itens and sel[0] < len(itens) and \
+                not texto.startswith("Buscar ou pedir"):
+            executar(itens[sel[0]])
+        elif texto and not texto.startswith("Buscar ou pedir"):
             perguntar_muse(texto)
         return "break"
 
     entrada.bind("<KeyRelease>", lambda e: desenhar()
-                  if e.keysym not in ("Up", "Down", "Return", "Escape")
-                  else None)
+                 if e.keysym not in ("Up", "Down", "Return", "Escape")
+                 else None)
     r.bind("<Up>", lambda e: mover(-1))
     r.bind("<Down>", lambda e: mover(1))
     r.bind("<Return>", confirmar)
     r.bind("<Escape>", fechar)
-    r.bind("<FocusOut>", lambda e: r.after(150, lambda:
-           fechar() if r.focus_displayof() is None else None))
     desenhar()
-    r.after(150, lambda: (r.lift(), r.focus_force(), entrada.focus_force()))
+    r.after(200, lambda: (r.lift(), r.focus_force(), entrada.focus_force()))
     r.mainloop()
+
 
 def app_muse(modo_inicial="spotlight"):
     if modo_inicial == "configurar":
@@ -980,7 +1620,7 @@ def main():
     app=sys.argv[1] if len(sys.argv)>1 else "muse"
     funcoes={"notas":app_notas,"atalhos":app_atalhos,"calendario":app_calendario,
              "camera":app_camera,"galeria":app_galeria,"relogio":app_relogio,
-             "clima":app_clima,"traduzir":app_traduzir,"telefone":app_telefone,
+             "clima":app_clima,"arquivos":app_arquivos,"traduzir":app_traduzir,"telefone":app_telefone,
              "unity":app_unity,"launchpad":app_biblioteca,
              "biblioteca":app_biblioteca,"spotlight":app_spotlight,
              "muse":lambda: app_muse(sys.argv[2] if len(sys.argv)>2 else "spotlight"),

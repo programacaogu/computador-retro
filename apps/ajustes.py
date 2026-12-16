@@ -20,7 +20,8 @@ PADRAO = {"memoria_virtual_gb": 4, "modo": "visual", "configurado": False,
           "atualizacoes_automaticas": True, "aparencia": "claro",
           "liquid_glass": "transparente", "tamanho_texto": 12,
           "ilha_dinamica": True, "ilha_tamanho": "normal",
-          "ilha_posicao": "topo"}
+          "ilha_posicao": "topo", "dock_visivel": True,
+          "dock_tela_inicial": True}
 
 def ler_config():
     dados = dict(PADRAO)
@@ -141,6 +142,8 @@ SECOES += [
     ("memoria", "Memória Virtual", "#bf5af2", "0,5 a 16 GB"),
     ("desempenho", "Desempenho e Modos", "#ff9f0a", "Desempenho, visual ou game"),
     ("exe", "Programas de Windows (.exe)", "#0a84ff", "Wine: instalar e abrir .exe"),
+    ("apk", "Apps Android (.apk)", "#34c759", "Waydroid: Android de verdade"),
+    ("ipa", "Apps de iPhone (.ipa)", "#8e8e93", "Informações e como instalar no iPad"),
     ("atualizacoes", "Atualizações", "#0a84ff", "GitHub ao ligar"),
     ("exportar", "Exportar Configurações", "#30d158", "Salvar tudo num arquivo só"),
 ]
@@ -163,6 +166,7 @@ class Ajustes(tk.Tk):
         self.configure(bg=self.BG)
         self.geometry("1180x720+50+20")
         self.minsize(1020, 640)
+        self.resizable(True, True)  # semaforo: verde de maximizar ativo
         self._montar_lateral()
         self.container = tk.Frame(self, bg=self.BG)
         self.container.pack(side="left", fill="both", expand=True)
@@ -499,18 +503,43 @@ class Ajustes(tk.Tk):
                      True, lambda v: xfconf("xfce4-desktop",
                                            "/desktop-icons/icon-size",
                                            "64" if v else "48"))
-        self._toggle(c, "dock_visivel", "Mostrar Dock", "Dock Liquid Glass embaixo.", True)
+        self._toggle(c, "dock_visivel", "Mostrar Dock", "Dock Liquid Glass embaixo.",
+                     True, self._aplicar_dock)
+        self._toggle(c, "dock_tela_inicial", "Manter a Dock visível na tela inicial",
+                     "Dock aberta no desktop; esconde quando um app abre "
+                     "(maximizado, tela cheia ou janela aberta) e volta "
+                     "ao fechar. Desligado: só aparece com o mouse bem "
+                     "embaixo, como antes.", True, self._aplicar_dock)
         self._toggle(c, "biblioteca_apps", "Biblioteca de Apps",
                      "Apps organizados por categoria, estilo App Library.", True)
         tk.Frame(c, bg=self.CARD, height=6).pack()
 
 
+    def _aplicar_dock(self, _ligado=None):
+        # o vigia le o config.json a cada 0,6s; aqui so garantimos que
+        # ele esta rodando (se tiver morrido, sobe de novo) e forcamos
+        # uma passada imediata pra Dock reagir na hora ao toggle.
+        vigia = os.path.join(self._proj(), "apps", "dock_vigia.py")
+        try:
+            subprocess.Popen(["python3", vigia, "--once"],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+            vivo = subprocess.run(["pgrep", "-f", "apps/dock_vigia.py$"],
+                                  capture_output=True).returncode == 0
+            if not vivo:
+                subprocess.Popen(["python3", vigia],
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+        except Exception:
+            pass
+
     def _sec_ilha(self, corpo):
         c = self._cartao(corpo, "Ilha Dinâmica")
         self._toggle(c, "ilha_dinamica", "Ilha Dinâmica",
-                     "Pílula preta no topo que expande para notificações, "
-                     "música, timer, atualização, Muse e progresso do "
-                     "AirDrop. Desligue aqui se não quiser.", True,
+                     "Pílula preta no topo, sem relógio: só o círculo da "
+                     "câmera. Expande para notificações, música, timer, "
+                     "Muse e progresso do AirDrop. Desligue aqui.", True,
                      ao_mudar=self._aplicar_ilha)
         self._radio(c, "ilha_tamanho",
                     [("pequena", "Pequena"), ("normal", "Normal"),
@@ -573,7 +602,7 @@ class Ajustes(tk.Tk):
 
     def _sec_busca(self, corpo):
         c = self._cartao(corpo, "Busca / Spotlight")
-        self._toggle(c, "spotlight", "Spotlight", "Ctrl+Espaço abre a busca.", True)
+        self._toggle(c, "spotlight", "Spotlight", "Ctrl+Espaço abre o painel escorado na lateral, com o Muse agente.", True)
         self._toggle(c, "busca_apps", "Mostrar Apps na Busca", padrao=True)
         self._toggle(c, "busca_arquivos", "Mostrar Arquivos na Busca", padrao=True)
         self._botao(c, "Abrir Spotlight agora", self._abrir_spotlight)
@@ -732,6 +761,39 @@ class Ajustes(tk.Tk):
         self._toggle(c2, "cache_apps", "Aquecer cache dos apps",
                      "Apps principais abrem mais rápido.", True)
         tk.Frame(c2, bg=self.CARD, height=6).pack()
+
+    def _sec_apk(self, corpo):
+        c = self._cartao(corpo, "Apps Android (.apk)")
+        tem = shutil.which("waydroid")
+        self._info(c, "Suporte a .apk",
+                   "Waydroid instalado" if tem else "Ainda não instalado")
+        self._texto(c, "O Android roda pelo Waydroid, um Android de "
+                       "verdade em container. Depois de instalar, clicar "
+                       "num .apk instala e abre o app. No UTM SE do iPad "
+                       "o kernel pode não ter o módulo que o Android "
+                       "precisa; num PC Linux comum costuma funcionar.",
+                    tamanho=11)
+        self._botao(c, "Abrir Apps Android (.apk)",
+                    lambda: subprocess.Popen(
+                        ["python3", os.path.join(self._proj(), "apps",
+                                                 "android.py"), "apk"]))
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _sec_ipa(self, corpo):
+        c = self._cartao(corpo, "Apps de iPhone (.ipa)")
+        self._info(c, "Suporte a .ipa", "Só informações do arquivo")
+        self._texto(c, "App de iPhone/iPad não roda neste sistema: o iOS "
+                       "é fechado e não existe emulador dele pra Linux "
+                       "nem pro UTM. Aqui você vê nome, versão e ícone "
+                       "do .ipa e aprende a instalar no aparelho de "
+                       "verdade com AltStore ou SideStore, grátis.",
+                    tamanho=11)
+        self._botao(c, "Abrir Apps de iPhone (.ipa)",
+                    lambda: subprocess.Popen(
+                        ["python3", os.path.join(self._proj(), "apps",
+                                                 "android.py"), "ipa"]))
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
 
     def _sec_exe(self, corpo):
         c = self._cartao(corpo, "Programas de Windows (.exe)")

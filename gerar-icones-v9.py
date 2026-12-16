@@ -24,7 +24,7 @@ SISTEMA = ["notas", "lembretes", "atalhos", "ajustes", "arquivos",
            "calculadora", "calendario", "camera", "galeria", "jogos",
            "relogio", "clima", "telefone", "traduzir", "terminal",
            "muse", "launchpad", "biblioteca", "navegador", "fotos", "musica",
-           "airdrop"]
+           "airdrop", "android", "ipa"]
 
 def fonte(s, bold=True):
     for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
@@ -173,6 +173,28 @@ def sistema(chave, s=512):
     elif chave == "musica":  # circulo rosa, nota branca
         d.ellipse([s*.08, s*.08, s*.92, s*.92], fill=(250, 45, 85, 255))
         d.text((c, c), "♪", font=fonte(int(s*.56)), fill=W, anchor="mm")
+
+    elif chave == "android":  # robozinho verde flat
+        verde = (61, 220, 132, 255)
+        d.rounded_rectangle([s*.24, s*.34, s*.76, s*.78], radius=s//12, fill=verde)
+        d.pieslice([s*.24, s*.14, s*.76, s*.52], 180, 360, fill=verde)
+        d.line([(s*.34, s*.18), (s*.26, s*.08)], fill=verde, width=max(6, s//42))
+        d.line([(s*.66, s*.18), (s*.74, s*.08)], fill=verde, width=max(6, s//42))
+        for x in (.38, .62):
+            d.ellipse([s*(x-.035), s*.28, s*(x+.035), s*.35], fill=W)
+        d.rounded_rectangle([s*.12, s*.38, s*.21, s*.66], radius=s//24, fill=verde)
+        d.rounded_rectangle([s*.79, s*.38, s*.88, s*.66], radius=s//24, fill=verde)
+        d.rounded_rectangle([s*.34, s*.78, s*.44, s*.94], radius=s//24, fill=verde)
+        d.rounded_rectangle([s*.56, s*.78, s*.66, s*.94], radius=s//24, fill=verde)
+    elif chave == "ipa":  # iPhone flat com A de app
+        d.rounded_rectangle([s*.30, s*.06, s*.70, s*.94], radius=s//14,
+                            fill=(28, 28, 30, 255))
+        d.rounded_rectangle([s*.34, s*.14, s*.66, s*.86], radius=s//20,
+                            fill=(240, 240, 245, 255))
+        d.rounded_rectangle([s*.44, s*.09, s*.56, s*.12], radius=s//40,
+                            fill=(90, 90, 96, 255))
+        d.text((c, s*.50), "A", font=fonte(int(s*.34)),
+               fill=(0, 113, 227, 255), anchor="mm")
     return img
 
 def icone(chave):

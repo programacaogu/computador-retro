@@ -1,5 +1,50 @@
 # Novidades do Computador Retrô
 
+## v10.2 — 2026-12-16
+
+- **Dock moderna Liquid Glass**: pílula de vidro translúcida com
+  borda brilhante de refração, ícones originais, zoom de 170% ao
+  passar o mouse, indicador de app aberto e aberta na tela inicial.
+- **Ilha Dinâmica sem relógio**: nada de hora dentro da ilha — só o
+  **círculo da câmera** (lente com brilho). Ela continua expandindo
+  para notificação, música, timer, AirDrop e Muse, e dá pra
+  **desativar em Ajustes > Ilha Dinâmica**.
+- **Spotlight escorado na lateral**: Ctrl+Espaço desliza um painel
+  de vidro da **borda direita** da tela, com busca, resultados e o
+  chat do Muse. Esc fecha.
+- **Muse agente de verdade** (`apps/agente.py`): ele **faz coisas
+  sozinho**, mostrando o **plano em etapas** com progresso no
+  Spotlight lateral. Sozinho ele cria projetos de código (ex.:
+  **PES27**, com README, `main.py` jogável e teste rodado),
+  organiza Downloads por tipo (sem apagar nada), cria lembretes,
+  notas e eventos, troca papel de parede e ajustes, abre apps,
+  pesquisa na web e resume. **Apagar, instalar pacote do sistema e
+  enviar arquivo só com a sua confirmação** no botão que aparece.
+
+## v10.1 — 2026-12-16
+
+- **Dock aberta na tela inicial**: no desktop ela fica visível;
+  com app aberto esconde e volta com o mouse bem embaixo; fechou,
+  ela volta. Opção **"Manter a Dock visível na tela inicial"** em
+  **Ajustes > Tela de Início** (ligada por padrão).
+- **Semáforo em todas as janelas**: vermelho/amarelo/verde no
+  topo-esquerdo de Notas, Calculadora, Unity, Canva, Ajustes e
+  Biblioteca, símbolos no hover, cinza na janela inativa.
+- **Apps mais macOS**: Notas com pastas/busca/toolbar de vidro,
+  Calculadora com histórico, Lembretes com listas, Relógio com
+  abas Mundial/Cronômetro/Timer e Arquivos estilo Finder.
+- **Unity**: instalador corrigido para o repositório oficial da
+  Unity (Hub 4, ~50 MB); se já instalado, o app abre o Hub direto.
+- **Android (.apk)**: suporte real pelo **Waydroid** — instalar em
+  **Ajustes > Apps Android (.apk)** e clicar num .apk instala e
+  abre. No UTM SE o kernel pode não ter o módulo do Android.
+- **iPhone (.ipa)**: não roda fora da Apple (iOS fechado, sem
+  emulador); o sistema mostra nome/versão/ícone reais do arquivo e
+  o caminho grátis **AltStore/SideStore** para instalar no iPad.
+- **Pacote UTM SE v10** (605 MB): placa `virtio-ramfb` e toggles
+  de resolução automática/Retina desligados de fábrica, para a
+  tela acender na primeira ligação.
+
 ## v10 — 2026-12-16
 
 - **Visual igual ao macOS moderno** (o "macOS 27" que o Gustavo

@@ -48,9 +48,9 @@ def botao(nome, estado):
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=cor + (255,),
               outline=borda + (255,), width=1)
     if estado == "prelight":
-        simbolo = (90, 40, 35, 210) if nome == "close" else (80, 70, 20, 210)
+        simbolo = (90, 40, 35, 255) if nome == "close" else (80, 70, 20, 255)
         if nome == "maximize":
-            simbolo = (20, 80, 35, 220)
+            simbolo = (20, 80, 35, 255)
         if nome == "close":      # x
             d.line([(cx - 3, cy - 3), (cx + 3, cy + 3)], fill=simbolo, width=2)
             d.line([(cx - 3, cy + 3), (cx + 3, cy - 3)], fill=simbolo, width=2)

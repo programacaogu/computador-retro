@@ -4,6 +4,26 @@
 # Sem login automatico: quem entra e o Gustavo, com a conta dele.
 set -u
 NOME="${1:-web}"; URL="${2:-about:blank}"
+# Semaforo do MacBook tambem nas janelas do Chromium: barra de titulo
+# do sistema (XFWM, botoes vermelho/amarelo/verde a esquerda) em vez
+# da moldura propria do navegador.
+titulo_sistema_chromium() {
+  python3 - "$1" <<'PYEOF' 2>/dev/null || true
+import json, os, sys
+perfil = os.path.join(sys.argv[1], "Default")
+os.makedirs(perfil, exist_ok=True)
+caminho = os.path.join(perfil, "Preferences")
+try:
+    with open(caminho, encoding="utf-8") as f:
+        prefs = json.load(f)
+except Exception:
+    prefs = {}
+prefs.setdefault("browser", {})["custom_chrome_frame"] = False
+with open(caminho, "w", encoding="utf-8") as f:
+    json.dump(prefs, f)
+PYEOF
+}
+
 for navegador in google-chrome chromium chromium-browser; do
   if command -v "$navegador" >/dev/null 2>&1; then
     EXTRA=""
@@ -11,6 +31,7 @@ for navegador in google-chrome chromium chromium-browser; do
     EXTRA="$EXTRA --disable-gpu"
     PROXY=""
     [ -n "${WEBAPP_PROXY:-}" ] && PROXY="--proxy-server=$WEBAPP_PROXY --ignore-certificate-errors"
+    titulo_sistema_chromium "$HOME/.config/webapps/$NOME"
     exec "$navegador" --no-first-run --password-store=basic $EXTRA $PROXY \
       --user-data-dir="$HOME/.config/webapps/$NOME" \
       --app="$URL" --window-size=1180,740

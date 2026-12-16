@@ -26,4 +26,8 @@
     <glob pattern="*.cso"/>
     <glob pattern="*.xiso"/>
   </mime-type>
+  <mime-type type="application/x-ios-app">
+    <comment>App de iPhone/iPad</comment>
+    <glob pattern="*.ipa"/>
+  </mime-type>
 </mime-info>

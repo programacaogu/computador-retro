@@ -2,13 +2,13 @@
  "branch": "main",
  "canal": "estavel",
  "data": "2026-12-16",
- "nome": "v10",
+ "nome": "v10.2",
  "novidades": [
-  "Visual igual ao macOS moderno: menu e dock de vidro, janelas arredondadas com semaforo, sliders e switches Liquid Glass, Biblioteca de Aplicativos, Spotlight da Apple, icones originais, aurora e ponteiro Mac",
-  "Ilha Dinamica no topo da tela: expande para notificacao, musica, timer, atualizacao, Muse pensando e progresso do AirDrop; da para desativar e mudar tamanho/posicao em Ajustes > Ilha Dinamica",
-  "AirDrop de verdade pelo LocalSend (gratuito e codigo aberto): enviar e receber arquivos pelo Wi-Fi com iPhone/iPad usando o app LocalSend; o AirDrop nativo da Apple e fechado (AWDL) e nao conversa com Linux/UTM",
-  "Sem ajustes falsos: so o que funciona neste sistema"
+  "Dock moderna Liquid Glass: pilula de vidro translucida, borda com brilho de refracao, icones originais com zoom, aberta na tela inicial",
+  "Ilha Dinamica sem relogio: so o circulo da camera; expande para notificacao, musica, timer, AirDrop e Muse; desativavel nos Ajustes",
+  "Spotlight escorado na lateral da tela: painel deslizando da direita com busca, resultados e chat do Muse",
+  "Muse agente de verdade: faz coisas sozinho com plano em etapas - cria projetos (ex.: PES27) e roda o teste, organiza Downloads, lembretes, notas, calendario, papel de parede, ajustes, pesquisa e resume; apagar, instalar pacote e enviar so com confirmacao"
  ],
  "repositorio": "programacaogu/computador-retro",
- "versao": "10.0.0"
+ "versao": "10.2.0"
 }

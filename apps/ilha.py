@@ -109,12 +109,18 @@ def daemon():
         _rr(canvas, 1, 1, w - 1, h - 1, h // 2, fill="black", outline="#2c2c2e")
         ev = estado["evento"]
         if not estado["expandido"] or not ev:
-            # pílula fechada: pontinho da camera + relogio discreto
-            canvas.create_oval(w - 34, h // 2 - 6, w - 22, h // 2 + 6,
-                               fill="#1c1c22", outline="#3a3a46")
-            canvas.create_text(24, h // 2, text=time.strftime("%H:%M"),
-                               fill="#aeaeb2", font=("Noto Sans", 10, "bold"),
-                               anchor="w")
+            # v10.2 (pedido do Gustavo): SEM relogio na ilha. So o
+            # circulo da camera, como lente: anel externo, vidro
+            # interno azulado e brilho. Nada de digitos de hora aqui.
+            cx, cy = w - 30, h // 2
+            canvas.create_oval(cx - 11, cy - 11, cx + 11, cy + 11,
+                               fill="#101014", outline="#3a3a46", width=2)
+            canvas.create_oval(cx - 6, cy - 6, cx + 6, cy + 6,
+                               fill="#0a1a33", outline="#1c3a66")
+            canvas.create_oval(cx - 2, cy - 2, cx + 2, cy + 2,
+                               fill="#05070d", outline="")
+            canvas.create_oval(cx + 2, cy - 6, cx + 5, cy - 3,
+                               fill="#7fb2ff", outline="")
             return
         icone, cor = ICONES.get(ev.get("tipo", "notificacao"),
                                 ICONES["notificacao"])
@@ -122,7 +128,10 @@ def daemon():
                            outline="")
         canvas.create_text(38, h // 2, text=icone, fill="white",
                            font=("Noto Sans", 17, "bold"))
-        canvas.create_text(74, h // 2 - 13, text=str(ev.get("titulo", ""))[:38],
+        titulo = str(ev.get("titulo", ""))
+        if ev.get("tipo") == "timer":
+            titulo = "Timer"  # sem digitos de relogio na ilha (v10.2)
+        canvas.create_text(74, h // 2 - 13, text=titulo[:38],
                            fill="white", font=("Noto Sans", 14, "bold"),
                            anchor="w")
         canvas.create_text(74, h // 2 + 13, text=str(ev.get("texto", ""))[:46],
