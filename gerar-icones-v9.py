@@ -1,175 +1,196 @@
 #!/usr/bin/env python3
-"""Icones v9 estilo MacBook (squircle Liquid Glass) dos apps padrao.
+"""Icones v9.1 do Computador Retro: ORIGINAIS e limpos.
+
+Pedido do Gustavo (2026-12-15): tirar o efeito de macOS antigo
+(brilho/reflexo/squircle de vidro) e deixar os aplicativos com os
+icones normais, originais. Spotify, Canva, Maps, ChatGPT, YouTube,
+Gmail, Firefox, Unity, WhatsApp e Telegram usam o icone original do
+app (assets/icones-originais/, fontes em FONTES.md). Os apps do
+sistema usam desenho flat moderno, sem gloss, sem reflexo e sem
+fundo preto, sobre transparencia.
 Uso: gerar-icones-v9.py [HOME]"""
 import math, os, sys
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 HOME = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~")
+PROJ = os.path.dirname(os.path.abspath(__file__))
+ORIGINAIS = os.path.join(PROJ, "assets", "icones-originais")
+
+# apps com icone original do fabricante (arquivo em assets/icones-originais)
+MARCA = ["spotify", "canva", "maps", "chatgpt", "youtube", "gmail",
+         "firefox", "unity", "whatsapp", "telegram"]
+# apps do sistema: desenho flat limpo
+SISTEMA = ["notas", "lembretes", "atalhos", "ajustes", "arquivos",
+           "calculadora", "calendario", "camera", "galeria", "jogos",
+           "relogio", "clima", "telefone", "traduzir", "terminal",
+           "muse", "launchpad", "navegador", "fotos", "musica"]
 
 def fonte(s, bold=True):
-    p = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else \
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-    return ImageFont.truetype(p, s) if os.path.exists(p) else ImageFont.load_default()
+    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+              else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+              "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"):
+        if os.path.exists(p):
+            return ImageFont.truetype(p, s)
+    return ImageFont.load_default()
 
-def lerp(a,b,t): return tuple(int(a[i]+(b[i]-a[i])*t) for i in range(3))
-
-# chave: (cor topo, cor base, glifo)
-ICONES = {
- "notas":((255,214,64),(255,170,0),"notas"), "lembretes":((255,255,255),(240,240,245),"lista"),
- "atalhos":((90,200,250),(0,122,255),"atalhos"), "spotify":((30,215,96),(18,160,70),"spotify"),
- "ajustes":((200,200,210),(130,130,145),"engrenagem"), "arquivos":((100,200,255),(0,122,255),"pasta"),
- "calculadora":((70,70,80),(20,20,28),"calc"), "calendario":((255,255,255),(245,245,248),"cal"),
- "camera":((90,90,100),(40,40,50),"camera"), "chatgpt":((16,163,150),(10,120,110),"chat"),
- "galeria":((255,255,255),(240,240,245),"flor"), "gmail":((255,255,255),(245,245,248),"gmail"),
- "jogos":((90,90,220),(50,40,160),"controle"), "maps":((120,230,160),(40,180,90),"pin"),
- "relogio":((40,40,50),(10,10,16),"relogio"), "firefox":((255,150,40),(230,70,20),"firefox"),
- "clima":((80,170,255),(0,100,220),"clima"), "telefone":((90,230,120),(30,180,70),"fone"),
- "traduzir":((70,120,255),(30,60,200),"traduzir"), "youtube":((255,60,60),(200,0,0),"youtube"),
- "terminal":((50,50,60),(15,15,22),"terminal"), "unity":((60,60,70),(25,25,32),"unity"),
- "canva":((0,200,200),(130,60,220),"canva"), "muse":((150,90,255),(70,40,200),"muse"),
- "launchpad":((120,120,135),(70,70,85),"grade"), "navegador":((100,200,255),(0,110,230),"globo"),
- "fotos":((255,255,255),(240,240,245),"flor"), "musica":((255,90,120),(220,30,80),"musica"),
-}
-
-def glifo(d, kind, s):
-    w=max(6,s//24); W=(255,255,255,255)
-    c=s/2
-    if kind=="notas":
-        d.rounded_rectangle([s*.24,s*.2,s*.76,s*.8],radius=s//16,fill=W)
-        d.rectangle([s*.24,s*.2,s*.76,s*.36],fill=(255,204,0,255))
-        for i in range(3):
-            y=s*(.48+i*.12); d.line([(s*.34,y),(s*.66,y)],fill=(170,170,180,255),width=w//2+2)
-    elif kind=="lista":
-        for i,col in enumerate([(255,149,0),(52,199,89),(0,122,255)]):
-            y=s*(.32+i*.18); d.ellipse([s*.24,y-s*.045,s*.33,y+s*.045],fill=col+(255,))
-            d.line([(s*.42,y),(s*.76,y)],fill=(120,120,135,255),width=w)
-    elif kind=="atalhos":
-        for (x,y,col) in [(.38,.38,(255,90,120)),(.62,.38,(255,180,0)),(.38,.62,(60,200,120)),(.62,.62,(160,90,255))]:
-            d.rounded_rectangle([s*x-s*.13,s*y-s*.13,s*x+s*.13,s*y+s*.13],radius=s//14,fill=col+(235,))
-    elif kind=="spotify":
-        d.ellipse([s*.2,s*.2,s*.8,s*.8],fill=(18,18,18,255))
-        for i in range(3):
-            r=s*(.2-i*.055); y=c-s*.04+i*s*.1
-            d.arc([c-r,y-r*.7,c+r,y+r*.7],200,340,fill=(30,215,96,255),width=w)
-    elif kind=="engrenagem":
-        for i in range(8):
-            a=i*math.pi/4
-            x,y=c+math.cos(a)*s*.26,c+math.sin(a)*s*.26
-            d.rounded_rectangle([x-s*.07,y-s*.07,x+s*.07,y+s*.07],radius=s//20,fill=(90,90,105,255))
-        d.ellipse([s*.3,s*.3,s*.7,s*.7],fill=(150,150,165,255))
-        d.ellipse([s*.42,s*.42,s*.58,s*.58],fill=(240,240,245,255))
-    elif kind=="pasta":
-        d.rounded_rectangle([s*.16,s*.3,s*.84,s*.76],radius=s//16,fill=W)
-        d.rounded_rectangle([s*.16,s*.24,s*.48,s*.4],radius=s//20,fill=W)
-        d.line([(s*.16,s*.44),(s*.84,s*.44)],fill=(90,170,240,255),width=w)
-    elif kind=="calc":
-        for r in range(3):
-            for col in range(3):
-                x,y=s*(.3+col*.16),s*(.34+r*.16)
-                d.ellipse([x,y,x+s*.09,y+s*.09],fill=W)
-        d.ellipse([s*.68,s*.34,s*.77,s*.43],fill=(255,159,10,255))
-    elif kind=="cal":
-        d.rounded_rectangle([s*.2,s*.22,s*.8,s*.8],radius=s//14,fill=W)
-        d.rectangle([s*.2,s*.22,s*.8,s*.4],fill=(255,59,48,255))
-        d.text((c,s*.62),"15",font=fonte(int(s*.3)),fill=(40,40,50,255),anchor="mm")
-    elif kind=="camera":
-        d.rounded_rectangle([s*.16,s*.32,s*.84,s*.74],radius=s//14,fill=(200,200,210,255))
-        d.ellipse([s*.36,s*.38,s*.64,s*.68],fill=(30,30,40,255))
-        d.ellipse([s*.43,s*.45,s*.57,s*.61],fill=(90,170,255,255))
-        d.ellipse([s*.7,s*.38,s*.78,s*.46],fill=(255,220,80,255))
-    elif kind=="chat":
-        d.text((c,c),"✦",font=fonte(int(s*.52)),fill=W,anchor="mm")
-    elif kind=="flor":
-        cores=[(255,90,120),(255,170,0),(255,220,60),(90,210,120),(70,160,255),(170,100,255)]
-        for i,col in enumerate(cores):
-            a=i*math.pi/3
-            x,y=c+math.cos(a)*s*.17,c+math.sin(a)*s*.17
-            d.ellipse([x-s*.13,y-s*.13,x+s*.13,y+s*.13],fill=col+(220,))
-        d.ellipse([c-s*.08,c-s*.08,c+s*.08,c+s*.08],fill=W)
-    elif kind=="gmail":
-        d.rounded_rectangle([s*.18,s*.3,s*.82,s*.72],radius=s//18,fill=W)
-        d.line([(s*.2,s*.34),(c,s*.58),(s*.8,s*.34)],fill=(234,67,53,255),width=w+2)
-        d.line([(s*.2,s*.7),(s*.2,s*.36)],fill=(66,133,244,255),width=w)
-        d.line([(s*.8,s*.7),(s*.8,s*.36)],fill=(52,168,83,255),width=w)
-    elif kind=="controle":
-        d.rounded_rectangle([s*.14,s*.36,s*.86,s*.68],radius=s//6,fill=W)
-        d.line([(s*.32,s*.44),(s*.32,s*.6)],fill=(60,60,80,255),width=w)
-        d.line([(s*.24,s*.52),(s*.4,s*.52)],fill=(60,60,80,255),width=w)
-        for x,y,col in [(.66,.47,(255,80,80)),(.75,.57,(80,200,120))]:
-            d.ellipse([s*x-s*.04,s*y-s*.04,s*x+s*.04,s*y+s*.04],fill=col+(255,))
-    elif kind=="pin":
-        d.pieslice([s*.3,s*.16,s*.7,s*.56],0,360,fill=(255,59,48,255))
-        d.polygon([(s*.36,s*.48),(s*.64,s*.48),(c,s*.84)],fill=(255,59,48,255))
-        d.ellipse([s*.42,s*.28,s*.58,s*.44],fill=W)
-    elif kind=="relogio":
-        d.ellipse([s*.18,s*.18,s*.82,s*.82],fill=W)
-        d.line([(c,c),(c,s*.3)],fill=(30,30,40,255),width=w)
-        d.line([(c,c),(s*.66,c+s*.06)],fill=(255,149,0,255),width=w)
-        d.ellipse([c-s*.035,c-s*.035,c+s*.035,c+s*.035],fill=(30,30,40,255))
-    elif kind=="firefox":
-        d.ellipse([s*.2,s*.2,s*.8,s*.8],fill=(0,110,220,255))
-        d.arc([s*.14,s*.14,s*.86,s*.86],300,140,fill=(255,120,20,255),width=int(s*.13))
-        d.ellipse([s*.3,s*.34,s*.62,s*.6],fill=(120,200,255,255))
-    elif kind=="clima":
-        d.ellipse([s*.2,s*.2,s*.52,s*.52],fill=(255,204,0,255))
-        d.ellipse([s*.34,s*.44,s*.8,s*.72],fill=W)
-        d.ellipse([s*.24,s*.52,s*.6,s*.76],fill=W)
-    elif kind=="fone":
-        d.text((c,c),"☎",font=fonte(int(s*.5)),fill=W,anchor="mm")
-    elif kind=="traduzir":
-        d.text((s*.36,s*.42),"A",font=fonte(int(s*.4)),fill=W,anchor="mm")
-        d.text((s*.66,s*.62),"あ",font=fonte(int(s*.34)),fill=(180,220,255,255),anchor="mm")
-    elif kind=="youtube":
-        d.rounded_rectangle([s*.16,s*.28,s*.84,s*.74],radius=s//8,fill=W)
-        d.polygon([(s*.42,s*.4),(s*.42,s*.62),(s*.64,s*.51)],fill=(255,0,0,255))
-    elif kind=="terminal":
-        d.text((c,c),">_",font=fonte(int(s*.4)),fill=(80,230,140,255),anchor="mm")
-    elif kind=="unity":
-        d.polygon([(c,s*.2),(s*.76,s*.36),(s*.76,s*.66),(c,s*.82),(s*.24,s*.66),(s*.24,s*.36)],
-                  outline=W,width=w)
-        d.line([(c,s*.2),(c,s*.52),(s*.76,s*.36)],fill=W,width=w//2+2)
-        d.line([(c,s*.52),(s*.24,s*.36)],fill=W,width=w//2+2)
-        d.line([(c,s*.52),(c,s*.82)],fill=W,width=w//2+2)
-    elif kind=="canva":
-        d.text((c,c),"C",font=fonte(int(s*.56)),fill=W,anchor="mm")
-    elif kind=="muse":
-        d.text((c,c),"✦",font=fonte(int(s*.58)),fill=W,anchor="mm")
-    elif kind=="grade":
-        for r in range(3):
-            for col in range(3):
-                x,y=s*(.26+col*.2),s*(.26+r*.2)
-                d.rounded_rectangle([x,y,x+s*.13,y+s*.13],radius=s//24,fill=W)
-    elif kind=="globo":
-        d.ellipse([s*.22,s*.22,s*.78,s*.78],outline=W,width=w)
-        d.ellipse([s*.38,s*.22,s*.62,s*.78],outline=W,width=w//2+2)
-        d.line([(s*.22,c),(s*.78,c)],fill=W,width=w//2+2)
-    elif kind=="musica":
-        d.text((c,c),"♪",font=fonte(int(s*.56)),fill=W,anchor="mm")
-
-def icone(chave, s=256):
-    topo, base, kind = ICONES[chave]
-    img = Image.new("RGB",(s,s))
+def sistema(chave, s=512):
+    """Desenho flat moderno, sem gloss/reflexo, fundo transparente."""
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    for y in range(s): d.line([(0,y),(s,y)],fill=lerp(topo,base,y/max(s-1,1)))
-    img = img.convert("RGBA"); d = ImageDraw.Draw(img)
-    glifo(d, kind, s)
-    brilho = Image.new("RGBA",(s,s),(0,0,0,0)); bd = ImageDraw.Draw(brilho)
-    bd.ellipse([-s*.25,-s*.55,s*1.25,s*.42],fill=(255,255,255,64))
-    bd.rounded_rectangle([3,3,s-4,s-4],radius=int(s*.28),outline=(255,255,255,140),width=max(2,s//90))
-    img.alpha_composite(brilho.filter(ImageFilter.GaussianBlur(s//90+1)))
-    mascara = Image.new("L",(s,s),0)
-    ImageDraw.Draw(mascara).rounded_rectangle([2,2,s-3,s-3],radius=int(s*.28),fill=255)
-    img.putalpha(mascara)
+    c = s / 2
+    W = (255, 255, 255, 255)
+    if chave == "notas":  # folha branca, topo amarelo (como o Notas)
+        d.rounded_rectangle([s*.18, s*.08, s*.82, s*.92], radius=s//18, fill=W)
+        d.rounded_rectangle([s*.18, s*.08, s*.82, s*.30], radius=s//18,
+                            fill=(255, 204, 0, 255))
+        d.rectangle([s*.18, s*.22, s*.82, s*.30], fill=(255, 204, 0, 255))
+        for i in range(4):
+            y = s*(.44 + i*.12)
+            d.line([(s*.30, y), (s*.70, y)], fill=(190, 190, 200, 255),
+                   width=max(4, s//64))
+    elif chave == "lembretes":  # lista com bolinhas coloridas, fundo branco
+        d.rounded_rectangle([s*.10, s*.10, s*.90, s*.90], radius=s//10, fill=W)
+        for i, col in enumerate([(255, 149, 0), (52, 199, 89), (0, 122, 255),
+                                 (255, 45, 85)]):
+            y = s*(.28 + i*.16)
+            d.ellipse([s*.20, y-s*.045, s*.29, y+s*.045], fill=col+(255,))
+            d.line([(s*.38, y), (s*.80, y)], fill=(170, 170, 182, 255),
+                   width=max(5, s//48))
+    elif chave == "atalhos":  # quatro formas coloridas entrelacadas
+        for (x, y, col) in [(.36, .36, (255, 45, 85)), (.64, .36, (255, 170, 0)),
+                            (.36, .64, (52, 199, 89)), (.64, .64, (175, 82, 222))]:
+            d.rounded_rectangle([s*x-s*.17, s*y-s*.17, s*x+s*.17, s*y+s*.17],
+                                radius=s//9, fill=col+(255,))
+    elif chave == "ajustes":  # engrenagem cinza flat
+        for i in range(8):
+            a = i*math.pi/4
+            x, y = c+math.cos(a)*s*.30, c+math.sin(a)*s*.30
+            d.rounded_rectangle([x-s*.10, y-s*.10, x+s*.10, y+s*.10],
+                                radius=s//22, fill=(120, 120, 135, 255))
+        d.ellipse([s*.24, s*.24, s*.76, s*.76], fill=(150, 150, 165, 255))
+        d.ellipse([s*.40, s*.40, s*.60, s*.60], fill=(245, 245, 248, 255))
+    elif chave == "arquivos":  # pasta azul flat
+        d.rounded_rectangle([s*.08, s*.22, s*.52, s*.42], radius=s//20,
+                            fill=(0, 145, 255, 255))
+        d.rounded_rectangle([s*.08, s*.34, s*.92, s*.82], radius=s//16,
+                            fill=(56, 178, 255, 255))
+    elif chave == "calculadora":  # corpo escuro flat, botoes redondos
+        d.rounded_rectangle([s*.16, s*.08, s*.84, s*.92], radius=s//12,
+                            fill=(28, 28, 32, 255))
+        for r in range(4):
+            for col in range(3):
+                x, y = s*(.27+col*.17), s*(.24+r*.17)
+                cor = (255, 159, 10, 255) if col == 2 else (90, 90, 100, 255)
+                d.ellipse([x, y, x+s*.11, y+s*.11], fill=cor)
+    elif chave == "calendario":  # folha branca, topo vermelho, dia
+        d.rounded_rectangle([s*.12, s*.12, s*.88, s*.88], radius=s//14, fill=W)
+        d.rounded_rectangle([s*.12, s*.12, s*.88, s*.36], radius=s//14,
+                            fill=(255, 59, 48, 255))
+        d.rectangle([s*.12, s*.28, s*.88, s*.36], fill=(255, 59, 48, 255))
+        d.text((c, s*.63), "15", font=fonte(int(s*.34)),
+               fill=(35, 35, 42, 255), anchor="mm")
+    elif chave == "camera":  # corpo cinza flat, lente
+        d.rounded_rectangle([s*.08, s*.26, s*.92, s*.78], radius=s//12,
+                            fill=(110, 110, 122, 255))
+        d.rounded_rectangle([s*.36, s*.16, s*.64, s*.30], radius=s//24,
+                            fill=(110, 110, 122, 255))
+        d.ellipse([s*.34, s*.34, s*.66, s*.70], fill=(25, 25, 34, 255))
+        d.ellipse([s*.43, s*.43, s*.57, s*.61], fill=(70, 150, 230, 255))
+        d.ellipse([s*.76, s*.34, s*.85, s*.43], fill=(255, 214, 64, 255))
+    elif chave in ("galeria", "fotos"):  # flor colorida de fotos, fundo branco
+        d.rounded_rectangle([s*.10, s*.10, s*.90, s*.90], radius=s//10, fill=W)
+        cores = [(255, 90, 120), (255, 170, 0), (255, 214, 64),
+                 (90, 210, 120), (70, 160, 255), (170, 100, 255)]
+        for i, col in enumerate(cores):
+            a = i*math.pi/3
+            x, y = c+math.cos(a)*s*.18, c+math.sin(a)*s*.18
+            d.ellipse([x-s*.14, y-s*.14, x+s*.14, y+s*.14], fill=col+(255,))
+        d.ellipse([c-s*.07, c-s*.07, c+s*.07, c+s*.07], fill=W)
+    elif chave == "jogos":  # controle flat
+        d.rounded_rectangle([s*.06, s*.30, s*.94, s*.72], radius=s//5,
+                            fill=(52, 52, 66, 255))
+        w = max(6, s//28)
+        d.line([(s*.28, s*.40), (s*.28, s*.62)], fill=W, width=w)
+        d.line([(s*.17, s*.51), (s*.39, s*.51)], fill=W, width=w)
+        for x, y, col in [(.68, .43, (255, 80, 80)), (.79, .56, (80, 210, 130)),
+                          (.57, .56, (90, 170, 255)), (.68, .68, (255, 200, 60))]:
+            d.ellipse([s*x-s*.045, s*y-s*.045, s*x+s*.045, s*y+s*.045],
+                      fill=col+(255,))
+    elif chave == "relogio":  # mostrador branco, aro preto
+        d.ellipse([s*.08, s*.08, s*.92, s*.92], fill=(20, 20, 26, 255))
+        d.ellipse([s*.14, s*.14, s*.86, s*.86], fill=W)
+        w = max(6, s//30)
+        d.line([(c, c), (c, s*.28)], fill=(25, 25, 34, 255), width=w)
+        d.line([(c, c), (s*.68, c+s*.08)], fill=(255, 149, 0, 255), width=w)
+        d.ellipse([c-s*.035, c-s*.035, c+s*.035, c+s*.035],
+                  fill=(25, 25, 34, 255))
+    elif chave == "clima":  # sol + nuvem flat, sem caixa
+        d.ellipse([s*.10, s*.12, s*.54, s*.56], fill=(255, 204, 0, 255))
+        d.ellipse([s*.30, s*.42, s*.88, s*.80], fill=W)
+        d.ellipse([s*.16, s*.54, s*.62, s*.86], fill=W)
+        d.rectangle([s*.30, s*.62, s*.80, s*.80], fill=W)
+    elif chave == "telefone":  # circulo verde, fone branco
+        d.ellipse([s*.08, s*.08, s*.92, s*.92], fill=(52, 199, 89, 255))
+        d.text((c, c), "☎", font=fonte(int(s*.52)), fill=W, anchor="mm")
+    elif chave == "traduzir":  # circulo azul, A e caractere
+        d.ellipse([s*.08, s*.08, s*.92, s*.92], fill=(0, 110, 235, 255))
+        d.text((s*.38, s*.42), "A", font=fonte(int(s*.42)), fill=W, anchor="mm")
+        cjk = "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc"
+        f = (ImageFont.truetype(cjk, int(s*.34)) if os.path.exists(cjk)
+             else fonte(int(s*.34)))
+        d.text((s*.66, s*.64), "あ", font=f,
+               fill=(190, 225, 255, 255), anchor="mm")
+    elif chave == "terminal":  # janela escura flat, prompt verde
+        d.rounded_rectangle([s*.08, s*.14, s*.92, s*.86], radius=s//14,
+                            fill=(24, 24, 30, 255))
+        d.text((c, c), ">_", font=fonte(int(s*.40)),
+               fill=(80, 230, 140, 255), anchor="mm")
+    elif chave == "muse":  # estrela roxa flat
+        d.ellipse([s*.08, s*.08, s*.92, s*.92], fill=(110, 70, 230, 255))
+        d.text((c, c), "✦", font=fonte(int(s*.56)), fill=W, anchor="mm")
+    elif chave == "launchpad":  # grade de apps flat
+        for r in range(3):
+            for col in range(3):
+                x, y = s*(.16+col*.26), s*(.16+r*.26)
+                cores = [(255, 90, 120), (255, 170, 0), (90, 210, 120),
+                         (70, 160, 255), (170, 100, 255), (255, 80, 80),
+                         (0, 190, 200), (255, 214, 64), (120, 120, 135)]
+                d.rounded_rectangle([x, y, x+s*.18, y+s*.18], radius=s//22,
+                                    fill=cores[r*3+col]+(255,))
+    elif chave == "navegador":  # globo azul flat
+        d.ellipse([s*.10, s*.10, s*.90, s*.90], fill=(0, 140, 255, 255))
+        w = max(4, s//56)
+        d.ellipse([s*.30, s*.10, s*.70, s*.90], outline=W, width=w)
+        d.line([(s*.10, c), (s*.90, c)], fill=W, width=w)
+    elif chave == "musica":  # circulo rosa, nota branca
+        d.ellipse([s*.08, s*.08, s*.92, s*.92], fill=(250, 45, 85, 255))
+        d.text((c, c), "♪", font=fonte(int(s*.56)), fill=W, anchor="mm")
     return img
 
+def icone(chave):
+    """Icone original da marca, se houver; senao desenho flat do sistema."""
+    caminho = os.path.join(ORIGINAIS, chave + ".png")
+    if chave in MARCA and not os.path.exists(caminho) \
+            and os.path.exists(caminho + ".b64"):
+        import base64
+        with open(caminho + ".b64", "rb") as f:
+            dados = base64.b64decode(f.read())
+        with open(caminho, "wb") as f:
+            f.write(dados)
+    if chave in MARCA and os.path.exists(caminho):
+        return Image.open(caminho).convert("RGBA")
+    return sistema(chave)
+
 def main():
-    for chave in ICONES:
-        grande = icone(chave, 256)
-        for tam in (48,64,128,256):
-            pasta = os.path.join(HOME,f".local/share/icons/liquidglass/apps/{tam}")
-            os.makedirs(pasta,exist_ok=True)
-            grande.resize((tam,tam),Image.LANCZOS).save(os.path.join(pasta,f"{chave}.png"))
-    print(f"icones v9 gerados: {len(ICONES)} apps")
+    for chave in MARCA + SISTEMA:
+        grande = icone(chave)
+        for tam in (48, 64, 128, 256):
+            pasta = os.path.join(HOME, f".local/share/icons/liquidglass/apps/{tam}")
+            os.makedirs(pasta, exist_ok=True)
+            grande.resize((tam, tam), Image.LANCZOS).save(
+                os.path.join(pasta, f"{chave}.png"))
+    print(f"icones v9.1 originais gerados: {len(MARCA)+len(SISTEMA)} apps "
+          f"({len(MARCA)} de marca, sem gloss/reflexo)")
 
 if __name__ == "__main__":
     main()

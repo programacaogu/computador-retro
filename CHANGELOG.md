@@ -1,5 +1,20 @@
 # Novidades do Computador Retrô
 
+## v9.1 — 2026-12-15
+
+- **Ícones originais dos aplicativos**: Spotify (círculo verde),
+  Canva, Google Maps (pin), ChatGPT (nó preto/branco), YouTube,
+  Gmail (M colorido), Firefox (raposa) e Unity com o ícone normal
+  do app, na dock, no Launchpad, no Spotlight e na área de
+  trabalho. Fontes em `assets/icones-originais/FONTES.md`.
+- **Tirado o efeito de macOS antigo dos ícones**: sem brilho, sem
+  reflexo e sem squircle de vidro por cima do ícone.
+- **Apps do sistema com ícone flat limpo e moderno**: Clima (sol e
+  nuvem), Notas, Lembretes, Calculadora, Calendário, Câmera,
+  Galeria, Games, Relógio, Telefone, Traduzir, Terminal e os demais.
+- Dock escondida (só aparece com o mouse bem embaixo), ponteiro
+  estilo MacBook, wallpaper aurora e Muse no Spotlight continuam.
+
 ## v9 — 2026-12-15
 
 - **Apps padrão estilo MacBook**, na dock, no Launchpad (Apps) e no

@@ -2,13 +2,13 @@
  "branch": "main",
  "canal": "estavel",
  "data": "2026-12-15",
- "nome": "v9",
+ "nome": "v9.1",
  "novidades": [
-  "Apps padrao estilo MacBook: Notas, Lembretes, Atalhos, Spotify, Configuracoes, Arquivos, Calculadora, Calendario, Camera, ChatGPT, Galeria, Gmail, Games, Maps, Relogio, Firefox, Clima, Telefone, Traduzir, YouTube, Terminal, Unity, Canva e Muse",
-  "Dock escondida: so aparece com o mouse bem embaixo da tela, sobe suave com zoom; ponteiro estilo MacBook",
-  "Muse no Spotlight: agente gratis configuravel ao ligar (offline ja funciona, nuvem com chave gratis, ou modelo local leve)",
-  "Web apps em janela propria sem barra de navegador; Firefox oficial instalado; sem login automatico"
+  "Icones ORIGINAIS dos aplicativos: Spotify, Canva, Google Maps, ChatGPT, YouTube, Gmail, Firefox e Unity com o icone normal do app",
+  "Tirado o efeito de macOS antigo dos icones: sem brilho, sem reflexo, sem squircle de vidro",
+  "Apps do sistema com icone flat limpo e moderno (Clima, Notas, Calculadora e os demais)",
+  "Dock escondida (mouse bem embaixo), ponteiro MacBook, wallpaper aurora e Muse no Spotlight continuam"
  ],
  "repositorio": "programacaogu/computador-retro",
- "versao": "9.0.0"
+ "versao": "9.1.0"
 }
