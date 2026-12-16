@@ -1,5 +1,23 @@
 # Novidades do Computador Retrô
 
+## v8.1 — 2026-12-15
+
+- **Programas de Windows (.exe) de verdade**: nova seção
+  **Ajustes > Programas de Windows (.exe)** com o botão
+  **Instalar suporte a .exe** (`instalar-exe.sh`) e o abridor
+  `abrir-exe`. O detalhe: o Wine precisa do `wine64` (o programa)
+  junto do `wine32:i386` (o instalador, quase sempre 32-bit);
+  sem os dois o .exe nem abre a primeira janela.
+- **Provado em vídeo**: instalador oficial do **7-Zip**
+  (baixado do GitHub oficial do projeto, checksum conferido)
+  instalado pelo Wine e aberto na área de trabalho, e o **Canva**
+  aberto no navegador do sistema.
+- **Limite honesto**: num PC/Codespaces x86_64 muitos .exe rodam;
+  no UTM SE do iPad (ARM64) o .exe de PC ainda precisa de tradução
+  de processador (box64/box86 ou Hangover), então é programa simples
+  e mais lento. FIFA 14 não vem incluído (não temos o arquivo) e
+  jogo pesado continua improvável no iPad.
+
 ## v8 — 2026-12-15
 
 - **Cara de MacBook, não de experiência nerd**: desktop limpa, sem

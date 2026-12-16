@@ -1,14 +1,14 @@
 {
-  "branch": "main",
-  "canal": "estavel",
-  "data": "2026-12-15",
-  "nome": "v8",
-  "novidades": [
-    "Visual de MacBook: suave, arredondado, desktop limpa, sem cara de terminal",
-    "Papel de parede aurora do Gustavo como padrao, na area de trabalho e na tela de bloqueio",
-    "Tela de bloqueio estilo Mac com relogio e usuario, dock amigavel com zoom, transicoes suaves",
-    "Ajustes completos do iPadOS 26 e atualizacao automatica ao ligar continuam"
-  ],
-  "repositorio": "programacaogu/computador-retro",
-  "versao": "8.0.0"
+    "branch": "main",
+    "canal": "estavel",
+    "data": "2026-12-15",
+    "nome": "v8.1",
+    "novidades": [
+        "Programas de Windows (.exe) de verdade pelo Wine: Ajustes > Programas de Windows (.exe) > Instalar suporte a .exe",
+        "Provado instalando e abrindo o 7-Zip oficial (.exe) e abrindo o Canva no navegador, em video",
+        "No UTM SE do iPad (ARM64) .exe de PC precisa de box64/Hangover: programa simples, mais lento; FIFA nao vem incluido",
+        "Visual de MacBook com papel de parede aurora, Ajustes do iPadOS 26 e atualizacao automatica continuam"
+    ],
+    "repositorio": "programacaogu/computador-retro",
+    "versao": "8.1.0"
 }

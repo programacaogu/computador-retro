@@ -130,6 +130,7 @@ SECOES = [
     ("apps", "Apps", "#8e8e93", "Ajustes por aplicativo"),
     ("memoria", "Memória Virtual", "#bf5af2", "0,5 a 16 GB"),
     ("desempenho", "Desempenho e Modos", "#ff9f0a", "Desempenho, visual ou game"),
+    ("exe", "Programas de Windows (.exe)", "#0a84ff", "Wine: instalar e abrir .exe"),
     ("atualizacoes", "Atualizações", "#0a84ff", "GitHub ao ligar"),
 ]
 
@@ -694,6 +695,73 @@ class Ajustes(tk.Tk):
         self._toggle(c2, "cache_apps", "Aquecer cache dos apps",
                      "Apps principais abrem mais rápido.", True)
         tk.Frame(c2, bg=self.CARD, height=6).pack()
+
+    def _sec_exe(self, corpo):
+        c = self._cartao(corpo, "Programas de Windows (.exe)")
+        wine = shutil.which("wine") or shutil.which("wine64") or (
+            "/usr/lib/wine/wine64" if os.path.exists("/usr/lib/wine/wine64")
+            else None)
+        versao = ""
+        for candidato in ("/usr/lib/wine/wine64", "wine64", "wine"):
+            versao = rodar([candidato, "--version"], 10)
+            if versao:
+                break
+        self._info(c, "Suporte a .exe",
+                   f"Instalado ({versao})" if wine else "Ainda não instalado")
+        self._info(c, "Arquitetura", platform.machine())
+        self._texto(c, "O detalhe que faz funcionar: o Wine traduz o Windows "
+                       "para o Linux, e precisa do wine64 (programa) junto "
+                       "do wine32 (o instalador, quase sempre 32-bit). "
+                       "Num PC/Codespaces x86_64 muitos .exe rodam de "
+                       "verdade — provado instalando o 7-Zip oficial. "
+                       "No UTM SE do iPad (ARM64) o .exe de PC ainda "
+                       "precisa de tradução de processador (box64/Hangover): "
+                       "programa simples tem chance, mais lento; jogo "
+                       "pesado tipo FIFA não vem incluído e continua "
+                       "improvável no iPad.", tamanho=11)
+        self.estado_exe = tk.Label(c, text="", bg=self.CARD, fg=self.SUB,
+                                   font=("Noto Sans", 11), wraplength=590,
+                                   justify="left")
+        self.estado_exe.pack(anchor="w", padx=20, pady=6)
+        self._botao(c, "Instalar suporte a .exe", self._instalar_exe)
+        self._botao(c, "Abrir o Canva no navegador", self._abrir_canva)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+    def _instalar_exe(self):
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "..", "instalar-exe.sh")
+        if not os.path.isfile(script):
+            script = os.path.expanduser("~/computador-retro/instalar-exe.sh")
+        self.estado_exe.config(
+            text="Instalando o Wine... isso leva alguns minutos e precisa "
+                 "de internet. Não feche esta janela.")
+        self.update_idletasks()
+        try:
+            if shutil.which("xfce4-terminal"):
+                subprocess.Popen(["xfce4-terminal", "--hold", "-e",
+                                  f"bash {script}"])
+                self.estado_exe.config(
+                    text="A instalação abriu numa janela. Quando terminar, "
+                         "clique num .exe ou rode ./abrir-exe programa.exe")
+            else:
+                r = subprocess.run(["bash", script], capture_output=True,
+                                   text=True, timeout=1800)
+                linhas = (r.stdout or r.stderr).strip().splitlines()
+                self.estado_exe.config(
+                    text=linhas[-1] if linhas else "Instalação concluída.")
+        except Exception as erro:
+            self.estado_exe.config(text=f"Não consegui instalar agora: {erro}")
+
+    def _abrir_canva(self):
+        for navegador in ("falkon", "chromium", "chromium-browser",
+                          "google-chrome", "firefox"):
+            if shutil.which(navegador):
+                subprocess.Popen([navegador, "https://www.canva.com/"])
+                self.estado_exe.config(
+                    text="Abrindo o Canva no navegador. Entre com sua conta "
+                         "para ver seus designs.")
+                return
+        self.estado_exe.config(text="Nenhum navegador encontrado.")
 
     def _sec_atualizacoes(self, corpo):
         c = self._cartao(corpo, "Atualização de Software")

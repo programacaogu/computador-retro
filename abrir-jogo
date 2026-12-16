@@ -41,7 +41,8 @@ case "$ext" in
     esac ;;
   rvz|wbfs|gcm|gcz|wad)   exec dolphin-emu -e "$JOGO" ;;
   cso)                    retro ppsspp_libretro.so ;;
-  exe|msi|bat)            exec wine "$JOGO" ;;
+  exe|msi)                exec "$DIR/abrir-exe" "$JOGO" ;;
+  bat)                    exec wine cmd /c "$JOGO" ;;
   apk)
     if command -v waydroid >/dev/null 2>&1; then
       waydroid app install "$JOGO"

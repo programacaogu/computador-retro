@@ -15,7 +15,18 @@ aproveitar ao máximo cerca de 2 GB e parecer um sistema de 3 a 4 GB.
   direto no emulador certo. Nenhum jogo ou BIOS vem incluído.
 - **Programas do dia a dia**: navegador, arquivos, calculadora, editor de
   texto, fotos, calendário, lembretes, documentos e terminal.
-- **Wine**: alguns programas `.exe` de Windows rodam; outros, não.
+- **Programas de Windows (.exe)**: em **Ajustes > Programas de
+  Windows (.exe)** toque em **Instalar suporte a .exe** (instala o
+  Wine; precisa de internet e leva alguns minutos). Depois clique
+  num `.exe` ou rode `./abrir-exe programa.exe`. Num PC/Codespaces
+  x86_64 muitos programas rodam de verdade — foi provado instalando
+  e abrindo o 7-Zip oficial. No UTM SE do iPad (ARM64) o `.exe`
+  de PC ainda precisa de tradução de processador (box64/Hangover):
+  programa simples, mais lento; jogo pesado tipo FIFA não vem
+  incluído e continua improvável no iPad.
+- **Canva**: abre no navegador do sistema, em canva.com (botão em
+  Ajustes > Programas de Windows (.exe)). Entre com sua conta para
+  ver seus designs.
 - **Multi-tela**: ligue uma segunda tela ou tela externa e arrume pelo
   aplicativo Multi-tela, estendida ou espelhada.
 - **Papeis de parede**: quatro opções Liquid Glass em `Pictures/papeis-de-parede`.

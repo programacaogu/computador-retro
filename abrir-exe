@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Abre um programa de Windows (.exe/.msi) no Computador Retrô.
+# Uso: ./abrir-exe programa.exe
+set -u
+ARQUIVO="${1:-}"
+if [ -z "$ARQUIVO" ] || [ ! -f "$ARQUIVO" ]; then
+  echo "Uso: ./abrir-exe caminho/do/programa.exe"
+  exit 1
+fi
+DIR="$(cd "$(dirname "$0")" && pwd)"
+export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-computador-retro}"
+export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
+mkdir -p "$WINEPREFIX"
+
+if ! command -v wine >/dev/null 2>&1 && ! command -v box64 >/dev/null 2>&1; then
+  echo "O suporte a .exe ainda não está instalado."
+  echo "Abra Ajustes > Programas de Windows (.exe) e toque em"
+  echo "\"Instalar suporte a .exe\", ou rode: $DIR/instalar-exe.sh"
+  command -v notify-send >/dev/null 2>&1 && \
+    notify-send "Computador Retrô" "Instale o suporte a .exe nos Ajustes para abrir este programa." || true
+  exit 1
+fi
+
+ext="$(echo "${ARQUIVO##*.}" | tr '[:upper:]' '[:lower:]')"
+ARQ="$(uname -m)"
+echo "Abrindo $(basename "$ARQUIVO") com o Wine..."
+
+# No ARM64 (UTM SE/iPad), .exe de PC precisa do box64 traduzindo.
+if [ "$ARQ" = "aarch64" ] || [ "$ARQ" = "arm64" ]; then
+  if command -v box64 >/dev/null 2>&1 && command -v wine64 >/dev/null 2>&1; then
+    exec box64 wine64 "$ARQUIVO" "${@:2}"
+  fi
+  echo "Aviso: no iPad/UTM SE (ARM64) .exe de PC precisa do box64/Hangover;"
+  echo "tentando direto com o Wine (só funciona para .exe Windows ARM)."
+fi
+
+# Detalhe importante: .exe 64-bit abre com o wine64; instalador
+# 32-bit (a maioria) precisa do wine32. Escolhe pelo cabeçalho PE.
+WINE=wine
+if command -v wine64 >/dev/null 2>&1; then
+  WINE=wine64
+elif [ -x /usr/lib/wine/wine64 ]; then
+  WINE=/usr/lib/wine/wine64
+fi
+if command -v python3 >/dev/null 2>&1; then
+  MAQUINA="$(python3 - "$ARQUIVO" <<'PY' 2>/dev/null
+import struct, sys
+try:
+    with open(sys.argv[1], "rb") as f:
+        dados = f.read(4096)
+    pe = struct.unpack_from("<I", dados, 0x3c)[0]
+    print(hex(struct.unpack_from("<H", dados, pe + 4)[0]))
+except Exception:
+    print("")
+PY
+)"
+  if [ "$MAQUINA" = "0x14c" ] && command -v wine >/dev/null 2>&1; then
+    WINE=wine
+  fi
+fi
+
+if [ "$ext" = "msi" ]; then
+  exec "$WINE" msiexec /i "$ARQUIVO" "${@:2}"
+fi
+exec "$WINE" "$ARQUIVO" "${@:2}"

@@ -41,7 +41,13 @@ Visual parecido com o iPad e o Mac, mais alegre e de vidro:
 - Nintendo 64, Nintendo DS
 - PlayStation 1, Mega Drive, Dreamcast
 - PSP e GameCube / Wii (depende do jogo)
-- Programas de Windows (.exe) pelo Wine: alguns rodam, outros não
+- Programas de Windows (.exe) pelo Wine: em **Ajustes > Programas de
+  Windows (.exe) > Instalar suporte a .exe** (ou `./instalar-exe.sh`);
+  depois clique no .exe ou rode `./abrir-exe programa.exe`. Num
+  PC/Codespaces x86_64 muitos rodam de verdade (provado com o
+  instalador oficial do 7-Zip); no UTM SE do iPad (ARM64) o .exe
+  de PC precisa de box64/Hangover, programa simples e mais lento.
+  O Canva abre no navegador do sistema (canva.com).
 - Android (.apk): pelo Waydroid ou emulador Android num Linux de verdade;
   dentro do Codespaces isso é limitado, porque ele não tem acesso ao
   kernel nem a virtualização completa
