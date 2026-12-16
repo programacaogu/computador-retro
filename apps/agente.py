@@ -392,9 +392,9 @@ def executar(texto, confirmar=False, progresso=None):
             progresso(etapa)
     feitos = [e.resultado for e in etapas if e.estado == "feito"]
     esperando = [e for e in etapas if e.estado == "esperando"]
-    resumo = "\n".join("✅ " + r for r in feitos)
+    resumo = "\n".join("OK: " + r for r in feitos)
     if esperando:
-        resumo += ("\n⏸ Preciso da sua confirmacao para: "
+        resumo += ("\nPreciso da sua confirmacao para: "
                    + ", ".join(e.titulo for e in esperando)
                    + " (apagar, instalar pacote e enviar eu nao faco "
                      "sozinho).")
@@ -411,12 +411,12 @@ def main():
         print(__doc__); return 1
     if so_plano:
         for e in montar_plano(texto):
-            print(("⏸ " if e.precisa_confirmar else "• ") + e.titulo)
+            print(("Pausa: " if e.precisa_confirmar else "• ") + e.titulo)
         return 0
 
     def mostrar(e):
-        icone = {"fazendo": "⏳", "feito": "✅", "esperando": "⏸",
-                 "erro": "❌"}.get(e.estado, "•")
+        icone = {"fazendo": "…", "feito": "OK", "esperando": "pausa",
+                 "erro": "erro"}.get(e.estado, "•")
         print(f"{icone} {e.titulo}"
               + (f" — {e.resultado}" if e.resultado else ""), flush=True)
 
@@ -427,6 +427,251 @@ def main():
         return 1
     print("\n" + (resumo or ""))
     return 0
+
+
+# ---------------- Modo Skydive (v10.7) ----------------
+# Equivalente proprio do Skydive: ve a tela (a pilula mostra a
+# miniatura ao vivo) e EXECUTA no desktop de verdade — abre apps,
+# clica, digita e navega entre janelas com xdotool, passo a passo
+# visivel, com botao Parar. Apagar/instalar/enviar continua pedindo
+# confirmacao antes (regra do Gustavo).
+
+APPS_DESKTOP = {
+    "calculadora": ("Calculadora",
+                    [sys.executable, os.path.join(PROJ, "apps/calculadora.py")]),
+    "notas": ("Notas", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "notas"]),
+    "arquivos": ("Arquivos", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "arquivos"]),
+    "calendario": ("Calendário", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "calendario"]),
+    "relogio": ("Relógio", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "relogio"]),
+    "clima": ("Clima", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "clima"]),
+    "galeria": ("Galeria", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "galeria"]),
+    "atalhos": ("Atalhos", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "atalhos"]),
+    "traduzir": ("Traduzir", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "traduzir"]),
+    "telefone": ("Telefone", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "telefone"]),
+    "camera": ("Câmera", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "camera"]),
+    "biblioteca": ("Biblioteca de Aplicativos",
+                   [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "biblioteca"]),
+    "launcher": ("Launcher", [sys.executable, os.path.join(PROJ, "apps/launcher.py")]),
+    "ajustes": ("Ajustes", [sys.executable, os.path.join(PROJ, "apps/ajustes.py")]),
+    "configuracoes": ("Ajustes", [sys.executable, os.path.join(PROJ, "apps/ajustes.py")]),
+    "lembretes": ("Lembretes", [sys.executable, os.path.join(PROJ, "apps/lembretes.py")]),
+    "terminal": ("Terminal", [sys.executable, os.path.join(PROJ, "apps/terminal.py")]),
+    "chatgpt": ("ChatGPT", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "chatgpt"]),
+    "chat": ("ChatGPT", [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "chatgpt"]),
+}
+
+
+def _xdo(*args, timeout=10):
+    return subprocess.run(["xdotool", *args], capture_output=True,
+                          text=True, timeout=timeout)
+
+
+def _esperar(segundos, parar=None):
+    fim = time.time() + segundos
+    while time.time() < fim:
+        if parar and parar():
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def focar_janela(titulo, timeout=6.0, parar=None):
+    """Espera a janela aparecer e traz pra frente (navega entre janelas)."""
+    fim = time.time() + timeout
+    while time.time() < fim:
+        if parar and parar():
+            return False
+        r = _xdo("search", "--name", f"^{re.escape(titulo)}$")
+        ids = [i for i in r.stdout.split() if i.strip()]
+        if ids:
+            _xdo("windowactivate", "--sync", ids[-1])
+            _esperar(0.35, parar)
+            return True
+        time.sleep(0.15)
+    return False
+
+
+def geometria_janela(titulo):
+    r = _xdo("search", "--name", f"^{re.escape(titulo)}$",
+             "getwindowgeometry", "--shell")
+    dados = {}
+    for linha in r.stdout.splitlines():
+        if "=" in linha:
+            k, v = linha.split("=", 1)
+            dados[k] = v
+    try:
+        return (int(dados["X"]), int(dados["Y"]),
+                int(dados["WIDTH"]), int(dados["HEIGHT"]))
+    except Exception:
+        return None
+
+
+def clicar(x, y, parar=None):
+    _xdo("mousemove", "--sync", str(int(x)), str(int(y)))
+    _esperar(0.25, parar)
+    _xdo("click", "1")
+    _esperar(0.3, parar)
+
+
+def digitar_texto(texto, parar=None):
+    _xdo("type", "--delay", "45", texto, timeout=60)
+    _esperar(0.3, parar)
+
+
+def _teclas_conta(expr):
+    mapa = {"+": "plus", "-": "minus", "*": "asterisk", "x": "asterisk",
+            "×": "asterisk", "/": "slash", "÷": "slash", "%": "percent",
+            ".": "period", ",": "comma", "(": "parenleft",
+            ")": "parenright", "=": "Return"}
+    teclas = []
+    for ch in expr.replace(" ", ""):
+        if ch.isdigit():
+            teclas.append(ch)
+        elif ch in mapa:
+            teclas.append(mapa[ch])
+    return teclas
+
+
+def _resultado_conta(expr):
+    # porcentagem igual a Calculadora: 250 + 10% = 275
+    m = re.fullmatch(r"\s*([0-9.,]+)\s*([+\-])\s*([0-9.,]+)%\s*", expr)
+    if m:
+        base = float(m.group(1).replace(",", "."))
+        pct = float(m.group(3).replace(",", "."))
+        valor = base * (1 + pct / 100) if m.group(2) == "+" \
+            else base * (1 - pct / 100)
+        return int(valor) if valor == int(valor) else valor
+    limpa = expr.replace("x", "*").replace("×", "*").replace("÷", "/")
+    limpa = limpa.replace(",", ".").replace("%", "/100")
+    if not re.fullmatch(r"[0-9\.\+\-\*/\(\) ]+", limpa):
+        return None
+    try:
+        valor = eval(limpa, {"__builtins__": {}}, {})
+    except Exception:
+        return None
+    if isinstance(valor, float) and valor == int(valor):
+        valor = int(valor)
+    return valor
+
+
+def executar_skydive(texto, progresso=None, parar=None, confirmar=False):
+    """Executa o pedido no desktop, passo a passo visivel.
+    progresso(titulo, estado, resultado) a cada passo.
+    parar() -> True interrompe entre os passos.
+    Retorna o resumo final em portugues."""
+    parar = parar or (lambda: False)
+
+    def avisar(titulo, estado, resultado=""):
+        if progresso:
+            progresso(titulo, estado, resultado)
+
+    s = sem_acento(texto)
+    passos = []  # (titulo, funcao -> resultado)
+
+    # 1) perigo primeiro: apagar/instalar/enviar pede confirmacao
+    plano = montar_plano(texto)
+    perigosas = [e for e in plano if e.precisa_confirmar]
+    if perigosas and not confirmar:
+        for e in perigosas:
+            avisar(e.titulo, "esperando",
+                   "Preciso da sua confirmacao antes (regra sua).")
+        return ("Parei antes de: "
+                + ", ".join(e.titulo for e in perigosas)
+                + ". Confirme na pilula pra eu fazer.")
+
+    # 2) projeto / organizar / lembrete / nota do motor autonomo
+    for e in plano:
+        if e.titulo.startswith(("Criar o projeto", "Organizar",
+                                "Criar lembrete", "Criar nota",
+                                "Marcar no Calendario")):
+            passos.append((e.titulo, e.funcao))
+
+    # 3) abrir app + agir nele
+    m_conta = re.search(r"calcula(?:r)?\s+([0-9][0-9\s\.,\+\-\*/x×÷%\(\)]*)",
+                        texto, re.I)
+    m_abre = re.search(r"(?:abre|abrir|abra)\s+(?:o\s+|a\s+)?([a-zçãõáéíóú ]+)",
+                       s)
+    alvo = None
+    if m_conta:
+        alvo = "calculadora"
+    elif m_abre:
+        for palavra in m_abre.group(1).split():
+            if palavra in APPS_DESKTOP:
+                alvo = palavra
+                break
+    if alvo:
+        titulo_janela, comando = APPS_DESKTOP[alvo]
+
+        def abrir(titulo_janela=titulo_janela, comando=comando):
+            subprocess.Popen(comando, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+            if focar_janela(titulo_janela, parar=parar):
+                return f"{titulo_janela} aberto e na frente."
+            return f"{titulo_janela} chamado (janela demorou a aparecer)."
+
+        passos.append((f"Abrir {titulo_janela}", abrir))
+
+    if m_conta:
+        expr = m_conta.group(1).strip(" .")
+
+        def calcular(expr=expr):
+            focar_janela("Calculadora", parar=parar)
+            geo = geometria_janela("Calculadora")
+            if geo:
+                clicar(geo[0] + geo[2] // 2, geo[1] + 90, parar)
+            teclas = _teclas_conta(expr)
+            for tecla in teclas:
+                if parar():
+                    return "Parei no meio da conta."
+                _xdo("key", tecla)
+                _esperar(0.28, parar)
+            _xdo("key", "Return")
+            _esperar(0.6, parar)
+            valor = _resultado_conta(expr)
+            if valor is None:
+                return f"Digitei {expr} na Calculadora e apertei igual."
+            return f"{expr} = {valor} (digitado na Calculadora de verdade)."
+
+        passos.append((f"Calcular {expr} clicando/digitando", calcular))
+
+    m_escreve = re.search(r"(?:escreve|digita|anota)\s+[\"“](.+?)[\"”]",
+                          texto, re.I)
+    if m_escreve and alvo:
+        conteudo = m_escreve.group(1)
+        titulo_janela = APPS_DESKTOP[alvo][0]
+
+        def escrever(conteudo=conteudo, titulo_janela=titulo_janela):
+            focar_janela(titulo_janela, parar=parar)
+            geo = geometria_janela(titulo_janela)
+            if geo:
+                clicar(geo[0] + int(geo[2] * 0.65),
+                       geo[1] + int(geo[3] * 0.4), parar)
+            digitar_texto(conteudo, parar)
+            return f"Escrevi no {titulo_janela}: {conteudo}"
+
+        passos.append((f"Digitar no {titulo_janela}", escrever))
+
+    if not passos:
+        # conversa normal do agente (otimizado, em thread na pilula)
+        return None
+
+    resultados = []
+    for titulo, funcao in passos:
+        if parar():
+            avisar(titulo, "parado", "Voce apertou Parar.")
+            return "Parei como voce pediu. " + " ".join(resultados)
+        avisar(titulo, "fazendo")
+        try:
+            resultado = funcao()
+            estado = "feito"
+        except Exception as e:
+            resultado = f"Deu erro: {type(e).__name__}: {e}"
+            estado = "erro"
+        avisar(titulo, estado, resultado)
+        resultados.append(resultado)
+        _esperar(0.4, parar)
+    return " ".join(resultados)
 
 
 if __name__ == "__main__":

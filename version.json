@@ -2,13 +2,13 @@
  "branch": "main",
  "canal": "estavel",
  "data": "2026-12-16",
- "nome": "v10.2",
+ "nome": "v10.8",
  "novidades": [
-  "Dock moderna Liquid Glass: pilula de vidro translucida, borda com brilho de refracao, icones originais com zoom, aberta na tela inicial",
-  "Ilha Dinamica sem relogio: so o circulo da camera; expande para notificacao, musica, timer, AirDrop e Muse; desativavel nos Ajustes",
-  "Spotlight escorado na lateral da tela: painel deslizando da direita com busca, resultados e chat do Muse",
-  "Muse agente de verdade: faz coisas sozinho com plano em etapas - cria projetos (ex.: PES27) e roda o teste, organiza Downloads, lembretes, notas, calendario, papel de parede, ajustes, pesquisa e resume; apagar, instalar pacote e enviar so com confirmacao"
+  "Fila de IAs NA NUVEM com plano gratis (Groq, Gemini, OpenRouter :free, SambaNova, Mistral, Cerebras) em Configurar Muse: ordem de prioridade, chave de cada uma so neste computador, botao Pegar chave gratis; se o credito/quota de uma acabar, troca pra proxima sozinho e avisa na tela (padrao do LiteLLM do GitHub, implementado leve sem o pacote pesado)",
+  "Mesmo motor no Spotlight e no Skydive; local/offline so como ultimo recurso",
+  "Skydive por VOZ de verdade: aperte Voz e so fale — ouve (Whisper via Groq/Gemini na nuvem com troca de IA, ou Vosk local pt), entende numeros falados, executa e RESPONDE FALANDO (Piper local pt-BR), conversa continua maos-livres com botao Parar; instalar-voz.sh baixa os modelos locais",
+  "Limite honesto: no UTM SE o microfone do iPad pode nao passar pra maquina (nao confirmado); se nao passar, o Skydive avisa e aceita texto, ou mande audio no WhatsApp pro Muse"
  ],
  "repositorio": "programacaogu/computador-retro",
- "versao": "10.2.0"
+ "versao": "10.8.0"
 }

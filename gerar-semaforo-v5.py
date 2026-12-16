@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Semaforo classico do MacBook/macOS (v5), tema XFWM original.
+"""Semaforo classico do MacBook/macOS (v10.6), tema XFWM original.
+
+Cantos das janelas bem redondinhos (v10.6, pedido do Gustavo):
+raio 20 em cima e 18 embaixo, recortados com transparencia.
 
 Botoes redondos vermelho/amarelo/verde no canto superior esquerdo de
 todas as janelas: fechar, minimizar e maximizar. No hover (prelight)
@@ -63,6 +66,32 @@ def botao(nome, estado):
                       fill=simbolo)
     return img
 
+def _recortar_canto(img, canto, raio):
+    """Apaga (transparencia) o que fica fora do arco do canto e
+    desenha a bordinha cinza acompanhando a curva."""
+    largura, altura = img.size
+    mascara = Image.new("L", (largura, altura), 255)
+    dm = ImageDraw.Draw(mascara)
+    if canto == "topo-esquerdo":
+        caixa, ini = [0, 0, 2 * raio, 2 * raio], 180
+        dm.rectangle([0, 0, raio, raio], fill=0)
+    elif canto == "topo-direito":
+        caixa, ini = [largura - 2 * raio, 0, largura, 2 * raio], 270
+        dm.rectangle([largura - raio, 0, largura, raio], fill=0)
+    elif canto == "baixo-esquerdo":
+        caixa, ini = [0, altura - 2 * raio, 2 * raio, altura], 90
+        dm.rectangle([0, altura - raio, raio, altura], fill=0)
+    else:
+        caixa, ini = [largura - 2 * raio, altura - 2 * raio,
+                      largura, altura], 0
+        dm.rectangle([largura - raio, altura - raio, largura, altura],
+                     fill=0)
+    dm.pieslice(caixa, ini, ini + 90, fill=255)
+    img.putalpha(mascara)
+    d = ImageDraw.Draw(img, "RGBA")
+    d.arc(caixa, ini, ini + 90, fill=(205, 205, 212, 255), width=1)
+    return img
+
 def peca(largura, altura, ativo, canto=None):
     fundo = TITULO_ATIVO if ativo else TITULO_INATIVO
     img = Image.new("RGBA", (largura, altura), fundo + (255,))
@@ -70,13 +99,9 @@ def peca(largura, altura, ativo, canto=None):
     if altura == 29:  # faixa do titulo
         d.line([(0, 28), (largura - 1, 28)], fill=LINHA + (255,))
         if canto == "esquerdo":
-            d.point([(0, 0), (1, 0), (0, 1)], fill=(0, 0, 0, 0))
-            img.putpixel((0, 0), (0, 0, 0, 0)); img.putpixel((1, 0), (0, 0, 0, 0))
-            img.putpixel((0, 1), (0, 0, 0, 0))
+            img = _recortar_canto(img, "topo-esquerdo", 20)
         if canto == "direito":
-            img.putpixel((largura - 1, 0), (0, 0, 0, 0))
-            img.putpixel((largura - 2, 0), (0, 0, 0, 0))
-            img.putpixel((largura - 1, 1), (0, 0, 0, 0))
+            img = _recortar_canto(img, "topo-direito", 20)
     else:  # bordas laterais/inferior: linha fina cinza
         borda = (205, 205, 212, 255)
         if largura == 5:
@@ -84,6 +109,13 @@ def peca(largura, altura, ativo, canto=None):
             d.line([(x, 0), (x, altura - 1)], fill=borda)
         elif altura == 5:
             d.line([(0, altura - 1), (largura - 1, altura - 1)], fill=borda)
+        elif canto == "baixo-esquerdo":
+            d.line([(0, 0), (0, altura - 1)], fill=borda)
+            img = _recortar_canto(img, "baixo-esquerdo", 18)
+        elif canto == "baixo-direito":
+            d.line([(largura - 1, 0), (largura - 1, altura - 1)],
+                   fill=borda)
+            img = _recortar_canto(img, "baixo-direito", 18)
         else:
             d.rectangle([0, 0, largura - 1, altura - 1], outline=borda)
     return img
@@ -107,13 +139,13 @@ def main():
     for ativo, sufixo in [(True, "active"), (False, "inactive")]:
         for i in range(1, 6):
             peca(8, 29, ativo).save(os.path.join(DEST, f"title-{i}-{sufixo}.png"))
-        peca(8, 29, ativo, "esquerdo").save(os.path.join(DEST, f"top-left-{sufixo}.png"))
-        peca(8, 29, ativo, "direito").save(os.path.join(DEST, f"top-right-{sufixo}.png"))
+        peca(22, 29, ativo, "esquerdo").save(os.path.join(DEST, f"top-left-{sufixo}.png"))
+        peca(22, 29, ativo, "direito").save(os.path.join(DEST, f"top-right-{sufixo}.png"))
         peca(5, 24, ativo, "esquerdo").save(os.path.join(DEST, f"left-{sufixo}.png"))
         peca(5, 24, ativo, "direito").save(os.path.join(DEST, f"right-{sufixo}.png"))
         peca(24, 5, ativo).save(os.path.join(DEST, f"bottom-{sufixo}.png"))
-        peca(16, 16, ativo).save(os.path.join(DEST, f"bottom-left-{sufixo}.png"))
-        peca(16, 16, ativo).save(os.path.join(DEST, f"bottom-right-{sufixo}.png"))
+        peca(20, 20, ativo, "baixo-esquerdo").save(os.path.join(DEST, f"bottom-left-{sufixo}.png"))
+        peca(20, 20, ativo, "baixo-direito").save(os.path.join(DEST, f"bottom-right-{sufixo}.png"))
     with open(os.path.join(DEST, "themerc"), "w", encoding="utf-8") as f:
         f.write("""# LiquidGlass v5: semaforo classico do MacBook a esquerda
 active_text_color=#1d1d1f

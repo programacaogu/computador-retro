@@ -24,7 +24,7 @@ SISTEMA = ["notas", "lembretes", "atalhos", "ajustes", "arquivos",
            "calculadora", "calendario", "camera", "galeria", "jogos",
            "relogio", "clima", "telefone", "traduzir", "terminal",
            "muse", "launchpad", "biblioteca", "navegador", "fotos", "musica",
-           "airdrop", "android", "ipa"]
+           "airdrop", "android", "ipa", "launcher", "skydive"]
 
 def fonte(s, bold=True):
     for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
@@ -174,6 +174,31 @@ def sistema(chave, s=512):
         d.ellipse([s*.08, s*.08, s*.92, s*.92], fill=(250, 45, 85, 255))
         d.text((c, c), "♪", font=fonte(int(s*.56)), fill=W, anchor="mm")
 
+    elif chave == "launcher":  # grade de icones + sinal de mais, flat
+        d.rounded_rectangle([s*.08, s*.08, s*.92, s*.92], radius=s//5,
+                            fill=(13, 22, 38, 255))
+        for r in range(2):
+            for col in range(2):
+                x, y = s*(.20+col*.30), s*(.20+r*.30)
+                cores = [(52, 199, 89), (10, 132, 255),
+                         (255, 159, 10), (191, 90, 242)]
+                d.rounded_rectangle([x, y, x+s*.22, y+s*.22],
+                                    radius=s//14,
+                                    fill=cores[r*2+col]+(255,))
+        d.ellipse([s*.62, s*.62, s*.94, s*.94], fill=(255, 255, 255, 255))
+        w = max(8, s//30)
+        d.line([(s*.78, s*.70), (s*.78, s*.86)], fill=(13, 22, 38, 255),
+               width=w)
+        d.line([(s*.70, s*.78), (s*.86, s*.78)], fill=(13, 22, 38, 255),
+               width=w)
+    elif chave == "skydive":  # paraquedas branco em ceu azul, flat
+        d.rounded_rectangle([s*.08, s*.08, s*.92, s*.92], radius=s//5,
+                            fill=(10, 90, 200, 255))
+        d.pieslice([s*.18, s*.16, s*.82, s*.72], 180, 360, fill=W)
+        w = max(6, s//42)
+        for x in (.22, .50, .78):
+            d.line([(s*x, s*.42), (c, s*.68)], fill=W, width=w)
+        d.ellipse([c-s*.07, s*.64, c+s*.07, s*.78], fill=W)
     elif chave == "android":  # robozinho verde flat
         verde = (61, 220, 132, 255)
         d.rounded_rectangle([s*.24, s*.34, s*.76, s*.78], radius=s//12, fill=verde)

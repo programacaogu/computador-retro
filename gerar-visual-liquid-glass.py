@@ -94,13 +94,13 @@ def main():
     # borda com brilho de refracao (stroke externo claro + interno
     # quase branco), preenchimento em gradiente azulado bem leve.
     write(".local/share/plank/themes/LiquidGlass/dock.theme", """[PlankTheme]
-TopRoundness=34
-BottomRoundness=34
+TopRoundness=30
+BottomRoundness=30
 LineWidth=1
 OuterStrokeColor=255;;255;;255;;205
 FillStartColor=255;;255;;255;;72
 FillEndColor=170;;215;;255;;38
-InnerStrokeColor=255;;255;;255;;165
+InnerStrokeColor=255;;255;;255;;36
 
 [PlankDockTheme]
 HorizPadding=2.6
@@ -119,7 +119,7 @@ ActiveTime=300
 SlideTime=300
 FadeTime=250
 HideTime=250
-GlowSize=30
+GlowSize=0
 GlowTime=10000
 GlowPulseTime=2000
 UrgentHueShift=150

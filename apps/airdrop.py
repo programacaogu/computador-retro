@@ -2,7 +2,7 @@
 """AirDrop do Computador Retro (v10) — de verdade, pelo LocalSend.
 
 O AirDrop nativo da Apple usa um protocolo fechado (AWDL) que nao
-abre pra Linux nem pra maquina virtual: nenhum sistema fora da Apple
+abre pra outros sistemas: nenhum sistema fora da Apple
 consegue falar com ele. O jeito real de trocar arquivo com iPhone/
 iPad sem cabo e o LocalSend, aplicativo gratuito e de codigo aberto
 que faz o mesmo papel do AirDrop no mesmo Wi-Fi.
@@ -241,16 +241,42 @@ def janela():
     from tkinter import filedialog
     sys.path.insert(0, os.path.join(PROJ, "apps"))
     from liquid import BotaoPilula, CartaoVidro, SwitchVidro
-    r = tk.Tk(); r.title("AirDrop"); r.geometry("860x620")
+    r = tk.Tk(); r.title("AirDrop")
+    _x = max(0, (r.winfo_screenwidth() - 860) // 2)
+    _y = max(72, (r.winfo_screenheight() - 700) // 2)  # abaixo da Ilha
+    r.geometry(f"860x700+{_x}+{_y}")
     r.configure(bg="#f2f2f7"); r.minsize(640, 480)
     r.resizable(True, True)  # semaforo: verde de maximizar ativo
-    tk.Label(r, text="AirDrop", font=("Noto Sans", 28, "bold"),
-             bg="#f2f2f7", fg="#1d1d1f").pack(anchor="w", padx=28, pady=(22, 2))
+    topo_j = tk.Frame(r, bg="#f2f2f7")
+    topo_j.pack(fill="x", padx=28, pady=(16, 0))
+    try:
+        from macbook import semaforo as _sem
+        def _zoom():
+            try:
+                r.attributes("-zoomed", not r.attributes("-zoomed"))
+            except Exception:
+                r.geometry(f"860x700+{_x}+{_y}")
+        _sem(topo_j, "#f2f2f7", ao_fechar=r.destroy,
+             ao_minimizar=r.iconify, ao_maximizar=_zoom).pack(
+                 side="left", padx=(0, 16))
+    except Exception:
+        pass
+    tk.Label(topo_j, text="AirDrop", font=("Noto Sans", 26, "bold"),
+             bg="#f2f2f7", fg="#1d1d1f").pack(side="left")
+    # radar do AirDrop desenhado: aneis concentricos + ponto central
+    radar = tk.Canvas(topo_j, width=54, height=54, bg="#f2f2f7",
+                      highlightthickness=0)
+    radar.pack(side="right")
+    for raio, cor in ((24, "#b9d9f8"), (17, "#7fb8f0"), (10, "#3d94e8")):
+        radar.create_oval(27 - raio, 27 - raio, 27 + raio, 27 + raio,
+                          outline=cor, width=3)
+    radar.create_oval(23, 23, 31, 31, fill="#0071e3", outline="")
     tk.Label(r, text="Envie e receba arquivos pelo Wi-Fi, sem cabo — "
                      "como o AirDrop, usando o app gratuito LocalSend "
                      "no iPhone/iPad.",
              font=("Noto Sans", 12), bg="#f2f2f7", fg="#6e6e73",
-             wraplength=760, justify="left").pack(anchor="w", padx=28)
+             wraplength=760, justify="left").pack(anchor="w", padx=28,
+                                                  pady=(4, 0))
     estado = {"servidor": None, "arquivo": None, "aparelhos": {}}
     status = tk.Label(r, text="", font=("Noto Sans", 12), bg="#f2f2f7",
                       fg="#248a3d", wraplength=760, justify="left")
@@ -267,6 +293,23 @@ def janela():
                           "Downloads/AirDrop.",
              font=("Noto Sans", 11), bg="#ffffff", fg="#6e6e73",
              wraplength=560, justify="left").pack(anchor="w")
+    # pilula de estado real: verde = servidor recebendo, cinza = pausado
+    pil = tk.Canvas(caixa, width=310, height=26, bg="#ffffff",
+                    highlightthickness=0)
+    pil.pack(anchor="w", pady=(6, 0))
+    def desenhar_pilula(ligado):
+        pil.delete("all")
+        try:
+            from liquid import _rr
+            _rr(pil, 2, 3, 308, 23, 10, fill="#f2f2f7", outline="")
+        except Exception:
+            pass
+        pil.create_oval(12, 9, 20, 17,
+                        fill="#34c759" if ligado else "#8e8e93", outline="")
+        pil.create_text(27, 13, anchor="w",
+                        text=("Visível no Wi-Fi — pronto para receber"
+                              if ligado else "Pausado — ninguém enxerga você"),
+                        font=("Noto Sans", 10), fill="#1d1d1f")
     def alternar_receber(ligado):
         if ligado and not estado["servidor"]:
             estado["servidor"] = Servidor(
@@ -274,8 +317,16 @@ def janela():
                     0, lambda: status.config(text=m))).iniciar()
             status.config(text="Pronto para receber. Abra o LocalSend "
                                "no iPhone/iPad e envie o arquivo.")
-        elif not ligado:
-            status.config(text="Recebimento pausado nesta janela.")
+        elif not ligado and estado["servidor"]:
+            # pausa de verdade: desliga o servidor, nao so o rotulo
+            try:
+                estado["servidor"].httpd.shutdown()
+            except Exception:
+                pass
+            estado["servidor"] = None
+            status.config(text="Recebimento pausado de verdade: o servidor "
+                               "desligou e este computador sumiu do Wi-Fi.")
+        desenhar_pilula(bool(estado["servidor"]))
     SwitchVidro(linha, "#ffffff", ligado=True,
                 ao_mudar=alternar_receber).pack(side="right", padx=(10, 2))
     alternar_receber(True)
@@ -289,14 +340,19 @@ def janela():
     escolhido.pack(anchor="w", padx=8)
     lista = tk.Listbox(c2.corpo, font=("Noto Sans", 13), relief="flat",
                        bg="#f2f2f7", highlightthickness=1,
-                       highlightbackground="#e3e3e8", height=6)
+                       highlightbackground="#e3e3e8", height=4)
     lista.pack(fill="both", expand=True, padx=8, pady=10)
+    lista.insert("end", "  Procurando aparelhos no Wi-Fi…")
     def escolher():
         caminho = filedialog.askopenfilename(title="Escolher arquivo")
         if caminho:
             estado["arquivo"] = caminho
+            n = os.path.getsize(caminho)
+            tam = (f"{n/1e9:.2f} GB" if n >= 1e9 else
+                   f"{n/1e6:.1f} MB" if n >= 1e6 else
+                   f"{max(1, round(n/1e3))} KB")
             escolhido.config(text=f"Arquivo: {os.path.basename(caminho)} "
-                                  f"({os.path.getsize(caminho)/1e6:.1f} MB)")
+                                  f"({tam})")
     def procurar():
         status.config(text="Procurando aparelhos no Wi-Fi…")
         def trabalho():
@@ -304,8 +360,10 @@ def janela():
             estado["aparelhos"] = achados
             def mostrar():
                 lista.delete(0, "end")
+                if not achados:
+                    lista.insert("end", "  Nenhum aparelho por perto ainda — abra o LocalSend no mesmo Wi-Fi.")
                 for ip, outro in achados.items():
-                    lista.insert("end", f"  📱 {outro.get('alias','Aparelho')}  ({ip})")
+                    lista.insert("end", f"  {outro.get('alias','Aparelho')}  ({ip})")
                 status.config(text=(f"{len(achados)} aparelho(s) encontrado(s)."
                                     if achados else
                                     "Nenhum aparelho encontrado. Abra o "
@@ -326,7 +384,7 @@ def janela():
         def trabalho():
             try:
                 enviar(ip, estado["arquivo"], porta)
-                r.after(0, lambda: status.config(text="Enviado! ✅"))
+                r.after(0, lambda: status.config(text="Enviado!"))
             except Exception as erro:
                 r.after(0, lambda: status.config(
                     text=f"Não consegui enviar: {erro}"))
@@ -340,7 +398,7 @@ def janela():
                 cor="#30d158").pack(side="left")
     status.pack(anchor="w", padx=28, pady=(2, 6))
     tk.Label(r, text="Sendo sincero: o AirDrop nativo da Apple é fechado e "
-                     "não conversa com Linux/UTM. Este AirDrop usa o "
+                     "não conversa com outros sistemas. Este AirDrop usa o "
                      "LocalSend, gratuito na App Store, e transfere de "
                      "verdade no mesmo Wi-Fi.",
              font=("Noto Sans", 10), bg="#f2f2f7", fg="#8e8e93",

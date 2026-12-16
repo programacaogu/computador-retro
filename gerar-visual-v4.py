@@ -174,9 +174,9 @@ entry, searchentry { border-radius: 10px; }
 <h1 style="font-size:52px;font-weight:700;margin:0">Computador Retrô</h1>
 <p style="color:#6e6e73;font-size:20px">Emuladores, Spotlight com Ctrl+Espaço, Ajustes com memória virtual e Modo Game.</p>
 <div style="display:flex;gap:18px;justify-content:center;margin-top:44px;flex-wrap:wrap">
-<div style="background:white;border-radius:22px;padding:26px 34px;box-shadow:0 8px 30px rgba(0,0,0,.08)">🎮<br><b>Jogos Retro</b><br><span style="color:#6e6e73">clique num jogo e jogue</span></div>
-<div style="background:white;border-radius:22px;padding:26px 34px;box-shadow:0 8px 30px rgba(0,0,0,.08)">🔍<br><b>Spotlight</b><br><span style="color:#6e6e73">busque qualquer app</span></div>
-<div style="background:white;border-radius:22px;padding:26px 34px;box-shadow:0 8px 30px rgba(0,0,0,.08)">⚙️<br><b>Ajustes</b><br><span style="color:#6e6e73">desempenho, visual ou game</span></div>
+<div style="background:white;border-radius:22px;padding:26px 34px;box-shadow:0 8px 30px rgba(0,0,0,.08)">Jogos<br><b>Jogos Retro</b><br><span style="color:#6e6e73">clique num jogo e jogue</span></div>
+<div style="background:white;border-radius:22px;padding:26px 34px;box-shadow:0 8px 30px rgba(0,0,0,.08)">Spotlight<br><b>Spotlight</b><br><span style="color:#6e6e73">busque qualquer app</span></div>
+<div style="background:white;border-radius:22px;padding:26px 34px;box-shadow:0 8px 30px rgba(0,0,0,.08)">Ajustes<br><b>Ajustes</b><br><span style="color:#6e6e73">desempenho, visual ou game</span></div>
 </div></body></html>
 """)
 

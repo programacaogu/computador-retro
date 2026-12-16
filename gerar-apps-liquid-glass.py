@@ -215,13 +215,13 @@ scrollbar slider { border-radius: 99px; min-width: 8px; min-height: 8px; }
     os.makedirs(theme, exist_ok=True)
     with open(os.path.join(theme, "dock.theme"), "w", encoding="utf-8") as f:
         f.write("""[PlankTheme]
-TopRoundness=22
-BottomRoundness=22
+TopRoundness=30
+BottomRoundness=30
 LineWidth=1
 OuterStrokeColor=255;;255;;255;;150
 FillStartColor=240;;248;;255;;95
 FillEndColor=190;;220;;255;;70
-InnerStrokeColor=255;;255;;255;;90
+InnerStrokeColor=255;;255;;255;;36
 [PlankDockTheme]
 HorizPadding=4
 TopPadding=3
@@ -239,7 +239,7 @@ ActiveTime=300
 SlideTime=300
 FadeTime=250
 HideTime=250
-GlowSize=30
+GlowSize=0
 GlowTime=10000
 GlowPulseTime=2000
 UrgentHueShift=150

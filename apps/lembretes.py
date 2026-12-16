@@ -1,17 +1,29 @@
 #!/usr/bin/env python3
 """Lembretes estilo macOS: sidebar de listas (Hoje, Todos, Lembretes,
 Compras, Trabalho), circulo pra concluir, contadores, campo de novo
-lembrete no rodape, limpar concluidos. O lembretes.json antigo (lista
-de textos) continua valendo: vira itens da lista Lembretes."""
-import datetime, json, os, sys, tkinter as tk
+lembrete no rodape, limpar concluidos. Embaixo de cada item vai a
+data relativa (hoje/amanhã/ontem ou dd/mm, com a hora), vermelha
+quando o lembrete pendente já passou, igual ao macOS; concluído fica
+cinza e riscado. Busca em pílula no topo da lateral, sem acento
+("reuniao" acha "Reunião"), procurando em todas as listas. As setas ↑/↓ movem a seleção
+(destacada em azul clarinho) e Espaço conclui/reabre o selecionado,
+igual aos Lembretes do MacBook. O
+lembretes.json antigo (lista de textos) continua valendo: vira
+itens da lista Lembretes."""
+import datetime, json, os, sys, tkinter as tk, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    from macbook import tema_tk, semaforo
+except Exception:
+    tema_tk=lambda r: r
+    semaforo=None
 from liquid import BotaoIconeVidro, BotaoPilula, LinhaLateral
 
 ARQUIVO = os.path.expanduser("~/.config/computador-retro/lembretes.json")
-LISTAS = [("Hoje", "📅", "#0a84ff"), ("Todos", "🗂", "#5e5ce6"),
-          ("Lembretes", "📋", "#ff9500"), ("Compras", "🛒", "#30d158"),
-          ("Trabalho", "💼", "#bf5af2")]
+LISTAS = [("Hoje", "H", "#0a84ff"), ("Todos", "T", "#5e5ce6"),
+          ("Lembretes", "L", "#ff9500"), ("Compras", "C", "#30d158"),
+          ("Trabalho", "T", "#bf5af2")]
 
 
 def carregar():
@@ -35,6 +47,37 @@ def carregar():
     return itens
 
 
+def formatar_data(item, agora=None):
+    """(texto, cor) da linha de data embaixo do lembrete, estilo macOS:
+    'hoje às 14:00', 'amanhã às 09:30', 'ontem às 18:00' ou
+    '20/12 às 10:00'; vermelha se pendente e já passou, cinza senão.
+    Sem data legível, devolve ('', cinza) e a linha nem aparece."""
+    try:
+        quando = datetime.datetime.fromisoformat(item.get("data", ""))
+    except Exception:
+        return "", "#8e8e93"
+    agora = agora or datetime.datetime.now()
+    dias = (quando.date() - agora.date()).days
+    if dias == 0:
+        rotulo = "hoje"
+    elif dias == 1:
+        rotulo = "amanhã"
+    elif dias == -1:
+        rotulo = "ontem"
+    else:
+        rotulo = quando.strftime("%d/%m")
+    texto = f"{rotulo} às {quando:%H:%M}"
+    atrasado = not item.get("feito") and quando < agora
+    return texto, "#ff3b30" if atrasado else "#8e8e93"
+
+
+def sem_acento(texto):
+    """Minúsculas sem acento, pra busca igual à do macOS:
+    'reuniao' acha 'Reunião' e 'cassia' acha 'Cássia'."""
+    return "".join(c for c in unicodedata.normalize("NFKD", str(texto))
+                   if not unicodedata.combining(c)).lower()
+
+
 def salvar(itens):
     os.makedirs(os.path.dirname(ARQUIVO), exist_ok=True)
     with open(ARQUIVO, "w", encoding="utf-8") as f:
@@ -43,10 +86,13 @@ def salvar(itens):
 
 def main():
     itens = carregar()
-    estado = {"lista": "Hoje"}
-    janela = tk.Tk(className="liquid-lembretes")
+    estado = {"lista": "Hoje", "busca": "", "sel": 0}
+    janela = tema_tk(tk.Tk(className="liquid-lembretes"))
     janela.title("Lembretes")
-    janela.geometry("860x600")
+    # abre centralizada, abaixo da barra de menus, igual a app de MacBook
+    x = max(0, (janela.winfo_screenwidth() - 860) // 2)
+    y = max(40, (janela.winfo_screenheight() - 600) // 2)
+    janela.geometry(f"860x600+{x}+{y}")
     janela.minsize(640, 440)
     janela.resizable(True, True)  # semaforo: verde de maximizar ativo
     janela.configure(bg="#f2f2f7")
@@ -55,8 +101,46 @@ def main():
 
     lado = tk.Frame(corpo, bg=LADO, width=215)
     lado.pack(side="left", fill="y"); lado.pack_propagate(False)
+    # semaforo MacBook no topo da lateral (fechar/minimizar/zoom),
+    # igual ao dos Ajustes e das outras janelas do sistema
+    if semaforo is not None:
+        def _zoom():
+            try:
+                janela.attributes("-zoomed",
+                                  not janela.attributes("-zoomed"))
+            except Exception:
+                janela.geometry(f"860x600+{x}+{y}")
+        semaforo(lado, LADO, ao_fechar=janela.destroy,
+                 ao_minimizar=janela.iconify,
+                 ao_maximizar=_zoom).pack(anchor="w", padx=14,
+                                          pady=(14, 2))
     tk.Label(lado, text="Lembretes", font=("Noto Sans", 20, "bold"),
-             bg=LADO, fg="#1d1d1f").pack(anchor="w", padx=18, pady=(18, 12))
+             bg=LADO, fg="#1d1d1f").pack(anchor="w", padx=18, pady=(6, 10))
+    # Busca em pílula no topo da lateral, igual aos Lembretes do
+    # macOS: filtra ao digitar, sem acento, em todas as listas.
+    pilula = tk.Frame(lado, bg="#dcdce4")
+    pilula.pack(fill="x", padx=14, pady=(0, 12))
+    tk.Label(pilula, text="⌕", font=("Noto Sans", 15), bg="#dcdce4",
+             fg="#8e8e93").pack(side="left", padx=(10, 2), pady=3)
+    busca = tk.Entry(pilula, font=("Noto Sans", 13), relief="flat",
+                     bg="#dcdce4", fg="#8e8e93",
+                     insertbackground="#1d1d1f", highlightthickness=0)
+    busca.pack(side="left", fill="x", expand=True, pady=6, padx=(0, 10))
+    busca.insert(0, "Buscar")
+
+    def _busca_mudou(_e=None):
+        texto = busca.get().strip()
+        estado["busca"] = "" if texto == "Buscar" else texto
+        desenhar()
+
+    busca.bind("<FocusIn>", lambda e: busca.get() == "Buscar"
+               and (busca.delete(0, "end"), busca.config(fg="#1d1d1f")))
+    busca.bind("<FocusOut>", lambda e: not busca.get().strip()
+               and (busca.insert(0, "Buscar"), busca.config(fg="#8e8e93"),
+                    _busca_mudou()))
+    busca.bind("<KeyRelease>", _busca_mudou)
+    busca.bind("<Escape>", lambda e: (busca.delete(0, "end"),
+                                      _busca_mudou()))
     linhas = {}
 
     def pendentes(lista):
@@ -69,6 +153,11 @@ def main():
         return sum(1 for i in itens if not i["feito"] and i["lista"] == lista)
 
     def visiveis():
+        if estado["busca"]:
+            termo = sem_acento(estado["busca"])
+            sel = [i for i in itens
+                   if termo in sem_acento(i["texto"] + " " + i["lista"])]
+            return sorted(sel, key=lambda i: i["feito"])
         hoje = datetime.date.today().isoformat()
         lista = estado["lista"]
         if lista == "Hoje":
@@ -109,24 +198,43 @@ def main():
     entrada.config(fg="#8e8e93")
 
     def desenhar():
+        buscando = bool(estado["busca"])
         for nome, linha in linhas.items():
             linha.contador = pendentes(nome)
-            linha.selecionar(estado["lista"] == nome)
+            linha.selecionar(not buscando and estado["lista"] == nome)
         cor = dict((n, c) for n, _i, c in LISTAS)[estado["lista"]]
-        titulo.config(text=estado["lista"], fg=cor)
-        feitos = sum(1 for i in visiveis() if i["feito"])
-        subtitulo.config(text=f"{pendentes(estado['lista'])} pendentes"
-                         + (f" · {feitos} concluídos" if feitos else ""))
+        if buscando:
+            titulo.config(text="Busca", fg="#1d1d1f")
+            total = len(visiveis())
+            subtitulo.config(
+                text=f"{total} resultado" + ("" if total == 1 else "s")
+                + f" para “{estado['busca']}”")
+        else:
+            titulo.config(text=estado["lista"], fg=cor)
+            feitos = sum(1 for i in visiveis() if i["feito"])
+            n = pendentes(estado['lista'])
+            # singular/plural certo, igual ao macOS: "1 pendente ·
+            # 1 concluído", nunca "1 pendentes"
+            subtitulo.config(
+                text=f"{n} pendente" + ("" if n == 1 else "s")
+                + (f" · {feitos} concluído" + ("" if feitos == 1 else "s")
+                   if feitos else ""))
         for w in lista_frame.winfo_children():
             w.destroy()
         if not visiveis():
-            tk.Label(lista_frame, text="Nada por aqui. 🎉",
+            tk.Label(lista_frame,
+                     text=(f"Nenhum lembrete com “{estado['busca']}”."
+                           if buscando else "Nada por aqui."),
                      font=("Noto Sans", 14), bg="white",
                      fg="#8e8e93").pack(pady=40)
-        for item in visiveis():
-            linha = tk.Frame(lista_frame, bg="white")
+        lista_vis = visiveis()
+        if lista_vis:
+            estado["sel"] = max(0, min(estado["sel"], len(lista_vis) - 1))
+        for indice, item in enumerate(lista_vis):
+            fundo = "#e3edfd" if indice == estado["sel"] else "white"
+            linha = tk.Frame(lista_frame, bg=fundo)
             linha.pack(fill="x", padx=10, pady=2)
-            circulo = tk.Canvas(linha, width=26, height=26, bg="white",
+            circulo = tk.Canvas(linha, width=26, height=26, bg=fundo,
                                 highlightthickness=0, cursor="hand2")
             circulo.pack(side="left", padx=(6, 10), pady=6)
             if item["feito"]:
@@ -136,14 +244,26 @@ def main():
             else:
                 circulo.create_oval(3, 3, 23, 23, outline="#c7c7cc", width=2)
             circulo.bind("<Button-1>", lambda e, i=item: alternar(i))
-            tk.Label(linha, text=item["texto"], font=("Noto Sans", 14),
-                     bg="white",
+            linha.bind("<Button-1>",
+                       lambda e, n=indice: (estado.update(sel=n),
+                                            desenhar()))
+            coluna = tk.Frame(linha, bg=fundo)
+            coluna.pack(side="left", fill="x", expand=True, pady=4)
+            fonte = ("Noto Sans", 14, "overstrike") if item["feito"] \
+                else ("Noto Sans", 14)
+            tk.Label(coluna, text=item["texto"], font=fonte, bg=fundo,
                      fg="#aeaeb2" if item["feito"] else "#1d1d1f",
-                     anchor="w").pack(side="left", fill="x", expand=True)
-            if estado["lista"] in ("Hoje", "Todos"):
+                     anchor="w").pack(fill="x")
+            texto_data, cor_data = formatar_data(item)
+            if texto_data:
+                tk.Label(coluna, text=texto_data,
+                         font=("Noto Sans", 11), bg=fundo,
+                         fg="#aeaeb2" if item["feito"] else cor_data,
+                         anchor="w").pack(fill="x")
+            if buscando or estado["lista"] in ("Hoje", "Todos"):
                 tk.Label(linha, text=item["lista"], font=("Noto Sans", 11),
-                         bg="white", fg="#aeaeb2").pack(side="right", padx=6)
-            apagar = tk.Label(linha, text="🗑", bg="white", fg="#c7c7cc",
+                         bg=fundo, fg="#aeaeb2").pack(side="right", padx=6)
+            apagar = tk.Label(linha, text="Apagar", bg=fundo, fg="#c7c7cc",
                               font=("Noto Sans", 13), cursor="hand2")
             apagar.pack(side="right", padx=8)
             apagar.bind("<Button-1>", lambda e, i=item: remover(i))
@@ -177,7 +297,10 @@ def main():
         linha = LinhaLateral(
             lado, LADO, icone, nome, pendentes(nome),
             selecionada=(nome == "Hoje"),
-            comando=lambda n=nome: (estado.update(lista=n), desenhar()),
+            comando=lambda n=nome: (estado.update(lista=n, busca=""),
+                                    busca.delete(0, "end"),
+                                    busca.insert(0, "Buscar"),
+                                    busca.config(fg="#8e8e93"), desenhar()),
             cor_icone=cor)
         linha.pack(fill="x", padx=8, pady=1)
         linhas[nome] = linha
@@ -189,6 +312,26 @@ def main():
     entrada.bind("<Return>", adicionar)
     BotaoIconeVidro(rodape, FUNDO, "＋", adicionar,
                     cor="#ff9500", fg="white").pack(side="right")
+
+    def _digitando():
+        foco = janela.focus_get()
+        return foco is not None and foco.winfo_class() in ("Entry", "Button")
+
+    def _mover(delta):
+        if _digitando() or not visiveis():
+            return
+        estado["sel"] = max(0, min(estado["sel"] + delta,
+                                   len(visiveis()) - 1))
+        desenhar()
+
+    def _alternar_selecionado(_e=None):
+        if _digitando() or not visiveis():
+            return
+        alternar(visiveis()[estado["sel"]])
+
+    janela.bind("<Down>", lambda e: _mover(1))
+    janela.bind("<Up>", lambda e: _mover(-1))
+    janela.bind("<space>", _alternar_selecionado)
     desenhar()
     janela.mainloop()
 

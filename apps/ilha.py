@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Ilha Dinamica do Computador Retro (v10).
+"""Ilha Dinamica do Computador Retro (v10.6).
 
-Pílula preta no topo-centro, estilo Dynamic Island: expande suave
+Pílula preta MENOR e bem redondinha (pontas em semicirculo, raio =
+metade da altura) no topo-centro, bem onde ficava a faixa branca da
+barra de menus (pedidos do Gustavo, 2026-12-16): só preta, SEM icone
+nem circulo de camera e sem relogio. Expande suave
 para notificacao, musica, timer, atualizacao, Muse pensando e
 progresso de AirDrop. Pode ser desativada em Ajustes > Ilha
 Dinamica (config ilha_dinamica). Tamanho e posicao tambem la.
@@ -38,10 +41,10 @@ def enviar(tipo, titulo, texto="", progresso=None, duracao=6):
     os.replace(tmp, EVENTO)
     return dados
 
-ICONES = {"notificacao": ("🔔", "#0a84ff"), "musica": ("♪", "#fa2d55"),
-          "timer": ("⏱", "#ff9f0a"), "airdrop": ("📡", "#0a84ff"),
-          "muse": ("✦", "#bf5af2"), "atualizacao": ("⬇", "#30d158"),
-          "bateria": ("🔋", "#30d158")}
+ICONES = {"notificacao": ("●", "#0a84ff"), "musica": ("♪", "#fa2d55"),
+          "timer": ("◷", "#ff9f0a"), "airdrop": ("◎", "#0a84ff"),
+          "muse": ("✦", "#bf5af2"), "atualizacao": ("↓", "#30d158"),
+          "bateria": ("▭", "#30d158")}
 
 
 def _aplicar_forma(janela, w, h):
@@ -50,77 +53,84 @@ def _aplicar_forma(janela, w, h):
     try:
         import ctypes
         x11 = ctypes.CDLL("libX11.so.6"); xext = ctypes.CDLL("libXext.so.6")
-        x11.XOpenDisplay.restype = ctypes.c_void_p
+        VP, UL, IN = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int
+        x11.XOpenDisplay.restype = VP
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XDefaultScreen.restype = IN; x11.XDefaultScreen.argtypes = [VP]
+        x11.XRootWindow.restype = UL; x11.XRootWindow.argtypes = [VP, IN]
+        x11.XCreatePixmap.restype = UL
+        x11.XCreatePixmap.argtypes = [VP, UL, IN, IN, IN]
+        x11.XCreateGC.restype = VP; x11.XCreateGC.argtypes = [VP, UL, UL, VP]
+        x11.XSetForeground.argtypes = [VP, VP, UL]
+        x11.XFillRectangle.argtypes = [VP, UL, VP, IN, IN, IN, IN]
+        x11.XFillArc.argtypes = [VP, UL, VP, IN, IN, IN, IN, IN, IN]
+        xext.XShapeCombineMask.argtypes = [VP, UL, IN, IN, IN, UL, IN]
+        x11.XFreePixmap.argtypes = [VP, UL]
+        x11.XFreeGC.argtypes = [VP, VP]
+        x11.XFlush.argtypes = [VP]; x11.XCloseDisplay.argtypes = [VP]
         disp = x11.XOpenDisplay(None)
         if not disp:
             return
         win = janela.winfo_id()
-        tela = x11.XDefaultScreen(ctypes.c_void_p(disp))
-        raiz = x11.XRootWindow(ctypes.c_void_p(disp), tela)
-        pix = x11.XCreatePixmap(ctypes.c_void_p(disp), raiz, w, h, 1)
-        gc = x11.XCreateGC(ctypes.c_void_p(disp), pix, 0, None)
-        x11.XSetForeground(ctypes.c_void_p(disp), gc, 0)
-        x11.XFillRectangle(ctypes.c_void_p(disp), pix, gc, 0, 0, w, h)
-        x11.XSetForeground(ctypes.c_void_p(disp), gc, 1)
-        x11.XFillRectangle(ctypes.c_void_p(disp), pix, gc, h // 2, 0,
-                           max(1, w - h), h)
-        x11.XFillArc(ctypes.c_void_p(disp), pix, gc, 0, 0, h, h, 0, 360 * 64)
-        x11.XFillArc(ctypes.c_void_p(disp), pix, gc, w - h, 0, h, h,
-                     0, 360 * 64)
-        xext.XShapeCombineMask(ctypes.c_void_p(disp), win, 0, 0, 0, pix, 0)
-        x11.XFreePixmap(ctypes.c_void_p(disp), pix)
-        x11.XFreeGC(ctypes.c_void_p(disp), gc)
-        x11.XFlush(ctypes.c_void_p(disp))
-        x11.XCloseDisplay(ctypes.c_void_p(disp))
+        tela = x11.XDefaultScreen(disp)
+        raiz = x11.XRootWindow(disp, tela)
+        pix = x11.XCreatePixmap(disp, raiz, w, h, 1)
+        gc = x11.XCreateGC(disp, pix, 0, None)
+        x11.XSetForeground(disp, gc, 0)
+        x11.XFillRectangle(disp, pix, gc, 0, 0, w, h)
+        x11.XSetForeground(disp, gc, 1)
+        # pilula de verdade: miolo + dois circulos nas pontas
+        # (raio = metade da altura, ponta em semicirculo)
+        x11.XFillRectangle(disp, pix, gc, h // 2, 0, max(1, w - h), h)
+        x11.XFillArc(disp, pix, gc, 0, 0, h, h, 0, 360 * 64)
+        x11.XFillArc(disp, pix, gc, w - h, 0, h, h, 0, 360 * 64)
+        xext.XShapeCombineMask(disp, win, 0, 0, 0, pix, 0)
+        x11.XFreePixmap(disp, pix)
+        x11.XFreeGC(disp, gc)
+        x11.XFlush(disp)
+        x11.XCloseDisplay(disp)
     except Exception:
         pass
 
-def daemon():
+def daemon():  # evento velho (>60s) e ignorado ao ligar
     import tkinter as tk
     cfg = ler_config()
     if cfg.get("ilha_dinamica", True) is False:
         return  # desativada nos Ajustes
-    tamanhos = {"pequena": (150, 34, 360, 92), "normal": (190, 38, 440, 104),
-                "grande": (230, 44, 520, 118)}
+    # v10.6: menor, apenas preta e bem redondinha (mais alta em
+    # relacao a largura, pontas em semicirculo). Sem lente/camera.
+    tamanhos = {"pequena": (82, 27, 310, 76), "normal": (94, 30, 340, 82),
+                "grande": (110, 34, 390, 92)}
     w0, h0, w1, h1 = tamanhos.get(cfg.get("ilha_tamanho", "normal"),
                                    tamanhos["normal"])
     posicao = cfg.get("ilha_posicao", "topo")
-    r = tk.Tk(); r.title("Ilha Dinâmica")
-    try:
-        r.attributes("-type", "splash")
-    except Exception:
-        r.overrideredirect(True)
+    r = tk.Tk(); r.withdraw(); r.title("Ilha Dinâmica")
+    # overrideredirect + topmost: fica ACIMA da barra de menus
+    # (tipo "splash" o xfwm punha a ilha atras da barra)
+    r.overrideredirect(True)
     r.attributes("-topmost", True)
     tela_w, tela_h = r.winfo_screenwidth(), r.winfo_screenheight()
+    inicio = time.time()
     estado = {"w": w0, "h": h0, "alvo_w": w0, "alvo_h": h0,
-              "evento": None, "ate": 0, "ultimo_ts": 0, "expandido": False}
+              "evento": None, "ate": 0, "ultimo_ts": inicio - 5, "expandido": False}
     canvas = tk.Canvas(r, bg="black", highlightthickness=0, bd=0)
     canvas.pack(fill="both", expand=True)
 
     def pos(w, h):
         x = (tela_w - w) // 2
-        y = 10 if posicao == "topo" else tela_h - h - 86
+        # No topo, onde antes ficava a faixa branca (barra de menus
+        # antiga): a ilha ocupa esse lugar, centrada.
+        y = 5 if posicao == "topo" else tela_h - h - 86
         r.geometry(f"{w}x{h}+{x}+{y}")
 
     def desenhar():
         from liquid import _rr
         w, h = int(estado["w"]), int(estado["h"])
         canvas.delete("all")
-        _rr(canvas, 1, 1, w - 1, h - 1, h // 2, fill="black", outline="#2c2c2e")
+        _rr(canvas, 0, 0, w, h, h // 2, fill="black", outline="black")
         ev = estado["evento"]
         if not estado["expandido"] or not ev:
-            # v10.2 (pedido do Gustavo): SEM relogio na ilha. So o
-            # circulo da camera, como lente: anel externo, vidro
-            # interno azulado e brilho. Nada de digitos de hora aqui.
-            cx, cy = w - 30, h // 2
-            canvas.create_oval(cx - 11, cy - 11, cx + 11, cy + 11,
-                               fill="#101014", outline="#3a3a46", width=2)
-            canvas.create_oval(cx - 6, cy - 6, cx + 6, cy + 6,
-                               fill="#0a1a33", outline="#1c3a66")
-            canvas.create_oval(cx - 2, cy - 2, cx + 2, cy + 2,
-                               fill="#05070d", outline="")
-            canvas.create_oval(cx + 2, cy - 6, cx + 5, cy - 3,
-                               fill="#7fb2ff", outline="")
+            # Fechada: apenas a pilula preta. Sem camera, sem relogio.
             return
         icone, cor = ICONES.get(ev.get("tipo", "notificacao"),
                                 ICONES["notificacao"])
@@ -131,11 +141,20 @@ def daemon():
         titulo = str(ev.get("titulo", ""))
         if ev.get("tipo") == "timer":
             titulo = "Timer"  # sem digitos de relogio na ilha (v10.2)
+            ev = dict(ev, texto="Contagem em andamento")
         canvas.create_text(74, h // 2 - 13, text=titulo[:38],
                            fill="white", font=("Noto Sans", 14, "bold"),
                            anchor="w")
         canvas.create_text(74, h // 2 + 13, text=str(ev.get("texto", ""))[:46],
                            fill="#aeaeb2", font=("Noto Sans", 11), anchor="w")
+        if ev.get("tipo") == "musica":
+            import math as _m
+            for i in range(5):
+                alt = 6 + 10 * abs(_m.sin(time.time() * 3 + i))
+                x = w - 66 + i * 8
+                canvas.create_line(x, h//2 - alt/2, x, h//2 + alt/2,
+                                   fill="#fa2d55", width=3,
+                                   capstyle="round")
         prog = ev.get("progresso")
         if prog is not None:
             prog = max(0, min(100, float(prog)))
@@ -155,14 +174,18 @@ def daemon():
             if abs(alvo - estado[chave]) < 1:
                 estado[chave] = alvo
         pos(int(estado["w"]), int(estado["h"]))
-        if abs(estado.get("forma_w", 0) - estado["w"]) > 3 or \
-                abs(estado.get("forma_h", 0) - estado["h"]) > 3:
+        if abs(estado.get("forma_w", 0) - estado["w"]) > 1 or \
+                abs(estado.get("forma_h", 0) - estado["h"]) > 1:
             estado["forma_w"], estado["forma_h"] = estado["w"], estado["h"]
             _aplicar_forma(r, int(estado["w"]), int(estado["h"]))
         desenhar()
         r.after(16, animar)
 
     def vigiar():
+        try:
+            r.lift()  # acima da barra de menus, mesmo fechada
+        except Exception:
+            pass
         cfg2 = ler_config()
         if cfg2.get("ilha_dinamica", True) is False:
             r.destroy(); return
@@ -197,6 +220,10 @@ def daemon():
             estado["ate"] = time.time() + 6
     canvas.bind("<Button-1>", clicar)
     pos(w0, h0)
+    r.update_idletasks()
+    _aplicar_forma(r, w0, h0)  # antes de mapear: ponta redonda de verdade
+    desenhar()
+    r.deiconify()
     animar(); vigiar()
     r.mainloop()
 

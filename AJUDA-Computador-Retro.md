@@ -115,3 +115,7 @@ escolhe offline (já funciona), nuvem grátis com a sua chave
   App Store): mesmo Wi-Fi, abra o app AirDrop aqui e o LocalSend no
   iPhone/iPad, escolha o arquivo e envie — ou receba, os arquivos
   chegam em `Downloads/AirDrop`.
+
+## v10.3 — Tudo MacBook
+
+Sem faixa branca no topo (barra de vidro escuro transparente), Dock Liquid Glass aberta na tela inicial sem reflexo retrô, janelas com semáforo e pontas bem arredondadas, Finder, Notas, Calculadora, Lembretes, Calendário, Relógio, Ajustes, Biblioteca, Launcher de ícones personalizados, Spotlight igual ao original da Apple (cartão de vidro transparente flutuando na lateral, busca em pílula), Ilha Dinâmica menor, só preta e bem redondinha (sem câmera, sem relógio) onde ficava a faixa, tela de bloqueio separada da tela de senha só com números e teclado numérico redondinho — tudo na mesma linguagem MacBook, ícones originais e sem rótulos de sistema antigo.

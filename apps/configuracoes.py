@@ -156,10 +156,16 @@ def importar(caminho):
                 with z.open(nome) as origem, open(destino, "wb") as saida:
                     shutil.copyfileobj(origem, saida)
                 bloqueio["foto"] = destino
-    # muse: mantem a chave local existente (ela nunca viaja no arquivo)
+    # muse: mantem as chaves locais existentes (nunca viajam no arquivo)
     muse_atual = _ler_json(os.path.join(CONF, "muse.json"), {})
     if muse_atual.get("chave"):
         muse_novo["chave"] = muse_atual["chave"]
+    chaves_locais = {i.get("provedor"): i.get("chave")
+                     for i in muse_atual.get("fila_ias") or []
+                     if i.get("chave")}
+    for item in muse_novo.get("fila_ias") or []:
+        if chaves_locais.get(item.get("provedor")):
+            item["chave"] = chaves_locais[item["provedor"]]
     _salvar_json(os.path.join(CONF, "config.json"), config)
     _salvar_json(os.path.join(CONF, "muse.json"), muse_novo)
     salvar_bloqueio(bloqueio)

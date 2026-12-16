@@ -1,20 +1,70 @@
 #!/usr/bin/env python3
-"""Controles Liquid Glass do Computador Retro (v9.3).
+"""Controles Liquid Glass do Computador Retro (v10.6).
 
-Sliders de vidro, switches, controles segmentados, botoes em pilula e
-cartoes arredondados com sombra suave, desenhados em Canvas do Tk —
-sem cara de Linux, delicados como no macOS/iPadOS 26.
+Sliders, switches, controles segmentados, botoes em pilula e cartoes
+bem arredondados, desenhados em Canvas do Tk. Pedido do Gustavo
+(2026-12-16): SEM reflexos retro/gloss de macOS antigo — vidro
+moderno limpo, so cor, borda fina e sombra suave.
 """
 import tkinter as tk
 
 
 def _rr(c, x1, y1, x2, y2, r, **kw):
-    """Retangulo arredondado (smooth polygon)."""
+    """Retangulo MUITO arredondado, com arcos de verdade (v10.6).
+
+    O smooth polygon antigo achatava as pontas (a Ilha parecia um
+    retangulo preto). Agora sao retangulos + 4 circulos nos cantos:
+    com r = altura/2 a ponta vira semicirculo perfeito, igual a
+    pilula da Ilha Dinamica original."""
     r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r,
-           x2, y2, x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r,
-           x1, y1 + r, x1, y1]
-    return c.create_polygon(pts, smooth=True, **kw)
+    fill = kw.get("fill", "")
+    outline = kw.get("outline", "")
+    width = kw.get("width", 1)
+    tags = kw.get("tags")
+    extra = {"tags": tags} if tags else {}
+    ultimo = None
+    if fill:
+        if r > 0:
+            ultimo = c.create_rectangle(x1 + r, y1, x2 - r, y2,
+                                        fill=fill, outline="", **extra)
+            ultimo = c.create_rectangle(x1, y1 + r, x2, y2 - r,
+                                        fill=fill, outline="", **extra)
+            for cx, cy in ((x1 + r, y1 + r), (x2 - r, y1 + r),
+                           (x1 + r, y2 - r), (x2 - r, y2 - r)):
+                ultimo = c.create_oval(cx - r, cy - r, cx + r, cy + r,
+                                       fill=fill, outline="", **extra)
+        else:
+            ultimo = c.create_rectangle(x1, y1, x2, y2, fill=fill,
+                                        outline="", **extra)
+    if outline:
+        if r > 0:
+            for cx, cy, ini in ((x1 + r, y1 + r, 90), (x2 - r, y1 + r, 0),
+                                (x2 - r, y2 - r, 270), (x1 + r, y2 - r, 180)):
+                ultimo = c.create_arc(cx - r, cy - r, cx + r, cy + r,
+                                      start=ini, extent=90, style="arc",
+                                      outline=outline, width=width, **extra)
+            for a, b in (((x1 + r, y1), (x2 - r, y1)),
+                         ((x1 + r, y2), (x2 - r, y2)),
+                         ((x1, y1 + r), (x1, y2 - r)),
+                         ((x2, y1 + r), (x2, y2 - r))):
+                ultimo = c.create_line(*a, *b, fill=outline, width=width,
+                                       **extra)
+        else:
+            ultimo = c.create_rectangle(x1, y1, x2, y2, fill="",
+                                        outline=outline, width=width,
+                                        **extra)
+    return ultimo
+
+
+def somente_numeros(entrada):
+    """Senha so pode numeros (v10.6, pedido do Gustavo): o campo
+    aceita SOMENTE digitos 0-9 — letra/simbolo nao entra digitando
+    nem colando (validate do Tk barra a insercao inteira)."""
+    def validar(novo):
+        return novo == "" or novo.isdigit()
+    entrada.configure(validate="key",
+                      validatecommand=(entrada.register(validar), "%P"))
+    return entrada
 
 
 def _mistura(cor1, cor2, t):
@@ -25,14 +75,14 @@ def _mistura(cor1, cor2, t):
 
 
 class CartaoVidro(tk.Canvas):
-    """Cartao arredondado com sombra suave e brilho de vidro no topo.
+    """Cartao bem arredondado com sombra suave, sem reflexo retro.
 
     Devolve `.corpo` (Frame) para empilhar o conteudo; a altura se
     ajusta sozinha ao conteudo.
     """
 
     def __init__(self, pai, fundo_pagina, fundo="#ffffff", borda="#e6e6ee",
-                 raio=18, sombra="#d9d9e4"):
+                 raio=34, sombra="#d9d9e4"):
         super().__init__(pai, bg=fundo_pagina, highlightthickness=0, bd=0,
                          height=60)
         self.fundo, self.borda, self.raio, self.sombra = fundo, borda, raio, sombra
@@ -54,9 +104,6 @@ class CartaoVidro(tk.Canvas):
         _rr(self, 3, 5, w, h + 2, r, fill=self.sombra, outline="", tags="vidro")
         _rr(self, 1, 1, w - 2, h, r, fill=self.fundo, outline=self.borda,
             width=1, tags="vidro")
-        # brilho de vidro: linha clara logo abaixo da borda superior
-        self.create_line(r, 3, w - r - 2, 3, fill="#ffffff", width=1,
-                         tags="vidro")
         self.tag_lower("vidro")
 
 
@@ -79,13 +126,10 @@ class SwitchVidro(tk.Canvas):
         self.delete("all")
         trilho = self.cor if self.ligado else "#d8d8de"
         _rr(self, 2, 3, 52, 29, 13, fill=trilho, outline="")
-        _rr(self, 3, 4, 51, 15, 6, fill=_mistura(trilho, "#ffffff", 0.35),
-            outline="")  # reflexo de vidro
         x = self._x
         self.create_oval(x - 12, 6, x + 12, 30, fill="#c9c9d2", outline="")
         self.create_oval(x - 12, 4, x + 12, 28, fill="#ffffff",
                          outline="#e3e3ea")
-        self.create_oval(x - 7, 7, x + 3, 14, fill="#ffffff", outline="")
 
     def _alternar(self, _e=None):
         self.ligado = not self.ligado
@@ -109,9 +153,9 @@ class SwitchVidro(tk.Canvas):
 
 
 class SliderVidro(tk.Canvas):
-    """Slider Liquid Glass: trilho de vidro translucido, preenchimento
-    azul com gradiente e brilho, bolinha redonda com sombra que cresce
-    ao arrastar."""
+    """Slider Liquid Glass limpo: trilho translucido, preenchimento
+    azul, bolinha redonda com sombra que cresce ao arrastar.
+    Sem faixa de reflexo retro por cima."""
 
     def __init__(self, pai, fundo, minimo=0, maximo=100, valor=50,
                  ao_mudar=None, cor="#0a84ff", altura=40):
@@ -140,8 +184,7 @@ class SliderVidro(tk.Canvas):
         x1, x2 = 16, w - 16
         # trilho de vidro
         _rr(self, x1, y - 6, x2, y + 6, 6, fill="#e4e4ec", outline="#d2d2dc")
-        _rr(self, x1 + 1, y - 5, x2 - 1, y - 1, 4, fill="#f4f4f9", outline="")
-        # preenchimento com gradiente + brilho
+        # preenchimento azul limpo
         xf = x1 + (x2 - x1) * self._fracao()
         if xf > x1 + 4:
             passos = 24
@@ -151,16 +194,12 @@ class SliderVidro(tk.Canvas):
                 xb = x1 + (xf - x1) * (i + 1) / passos + 1
                 _rr(self, xa, y - 6, xb, y + 6, 6,
                     fill=_mistura(self.cor, "#64d2ff", t * 0.55), outline="")
-            _rr(self, x1 + 2, y - 5, max(xf - 2, x1 + 3), y - 2, 3,
-                fill=_mistura(self.cor, "#ffffff", 0.55), outline="")
         # bolinha de vidro
         r = 15 if self._arrastando else 13
         self.create_oval(xf - r, y - r + 3, xf + r, y + r + 3,
                          fill="#c6c6d0", outline="")
         self.create_oval(xf - r, y - r, xf + r, y + r, fill="#ffffff",
                          outline="#dcdce6")
-        self.create_oval(xf - r + 4, y - r + 3, xf + 2, y - 4,
-                         fill="#ffffff", outline="")
 
     def _mover(self, e):
         w = self.winfo_width()
@@ -207,8 +246,6 @@ class SegmentadoVidro(tk.Canvas):
             return
         _rr(self, 1, 2, w - 1, h - 2, (h - 4) / 2, fill="#e9e9f0",
             outline="#dcdce6")
-        _rr(self, 3, 3, w - 3, h // 2, (h // 2 - 3), fill="#f5f5fa",
-            outline="")
         seg = self._larguras()
         indice = [v for v, _ in self.opcoes].index(self.escolhido) \
             if self.escolhido in [v for v, _ in self.opcoes] else 0
@@ -253,7 +290,7 @@ class SegmentadoVidro(tk.Canvas):
 
 
 class BotaoPilula(tk.Canvas):
-    """Botao arredondado estilo Apple, com brilho de vidro."""
+    """Botao em pilula estilo Apple, cor limpa sem reflexo retro."""
 
     def __init__(self, pai, fundo_pagina, texto, comando, cor="#0a84ff",
                  fg="#ffffff", fonte=("Noto Sans", 13, "bold")):
@@ -271,23 +308,39 @@ class BotaoPilula(tk.Canvas):
         self.delete("all")
         w, h = int(self["width"]), 42
         cor = cor or self.cor
-        _rr(self, 2, 4, w - 2, h - 1, 19, fill="#cfcfda", outline="")
-        _rr(self, 1, 1, w - 3, h - 4, 19, fill=cor, outline="")
-        _rr(self, 6, 3, w - 8, 16, 8, fill=_mistura(cor, "#ffffff", 0.28),
-            outline="")
+        _rr(self, 2, 4, w - 2, h - 1, 20, fill="#cfcfda", outline="")
+        _rr(self, 1, 1, w - 3, h - 4, 20, fill=cor, outline="")
         self.create_text(w / 2 - 1, h / 2 - 2, text=self.texto, fill=self.fg,
                          font=self.fonte)
 
+    def definir_texto(self, texto):
+        """Troca o rotulo (ex.: Iniciar -> Pausar -> Continuar),
+        reajustando a largura da pilula."""
+        self.texto = texto
+        self.configure(width=max(120, len(texto) * 9 + 44))
+        self._desenhar()
+
 
 class BotaoIconeVidro(tk.Canvas):
-    """Botao redondo de vidro da toolbar (estilo macOS 26): circulo
-    translucido com brilho, glifo no centro, escurece ao passar o mouse."""
+    """Botao redondo da toolbar (estilo macOS 26): circulo limpo,
+    glifo no centro, escurece ao passar o mouse. Sem reflexo retro."""
 
     def __init__(self, pai, fundo_pagina, glifo, comando, tamanho=36,
                  cor="#ffffff", fg="#1d1d1f", fonte=("Noto Sans", 15)):
-        super().__init__(pai, width=tamanho, height=tamanho, bg=fundo_pagina,
+        # Palavra inteira (ex.: "Exportar" nas Notas) vira pílula de
+        # vidro com a largura do texto, igual à toolbar do macOS 26;
+        # glifo curto continua no círculo de sempre.
+        self.pilula = len(glifo) > 2
+        if self.pilula and fonte == ("Noto Sans", 15):
+            fonte = ("Noto Sans", 11)
+        largura = tamanho
+        if self.pilula:
+            import tkinter.font as tkfont
+            largura = tkfont.Font(font=fonte).measure(glifo) + 16
+        super().__init__(pai, width=largura, height=tamanho, bg=fundo_pagina,
                          highlightthickness=0, bd=0, cursor="hand2")
         self.glifo, self.comando, self.tamanho = glifo, comando, tamanho
+        self.largura = largura
         self.cor, self.fg, self.fonte = cor, fg, fonte
         self._desenhar()
         self.bind("<Button-1>", lambda e: self.comando())
@@ -297,13 +350,20 @@ class BotaoIconeVidro(tk.Canvas):
 
     def _desenhar(self, cor=None):
         self.delete("all")
-        t = self.tamanho
+        t, w = self.tamanho, self.largura
         cor = cor or self.cor
-        self.create_oval(2, 4, t - 2, t - 1, fill="#cfcfda", outline="")
-        self.create_oval(1, 1, t - 3, t - 4, fill=cor, outline="#e0e0ea")
-        self.create_oval(6, 3, t - 10, t // 2, fill=_mistura(cor, "#ffffff", 0.5),
-                         outline="")
-        self.create_text(t / 2 - 1, t / 2 - 2, text=self.glifo, fill=self.fg,
+        if self.pilula:
+            r = (t - 5) / 2
+            for dy, preenchimento, contorno in (
+                    (3, "#cfcfda", ""), (0, cor, "#e0e0ea")):
+                self.create_polygon(
+                    1 + r, 1 + dy, w - 1 - r, 1 + dy, w - 1, 1 + dy + r,
+                    w - 1 - r, t - 4 + dy, 1 + r, t - 4 + dy, 1, 1 + dy + r,
+                    smooth=True, fill=preenchimento, outline=contorno)
+        else:
+            self.create_oval(2, 4, t - 2, t - 1, fill="#cfcfda", outline="")
+            self.create_oval(1, 1, t - 3, t - 4, fill=cor, outline="#e0e0ea")
+        self.create_text(w / 2 - 1, t / 2 - 2, text=self.glifo, fill=self.fg,
                          font=self.fonte)
 
 
@@ -330,10 +390,9 @@ class LinhaLateral(tk.Canvas):
         if w < 60:
             return
         if self.selecionada:
-            _rr(self, 6, 3, w - 6, h - 3, 9, fill="#dcdce6", outline="")
-            _rr(self, 6, 3, w - 6, h // 2 + 2, 9, fill="#e8e8f0", outline="")
+            _rr(self, 6, 2, w - 6, h - 2, (h - 4) / 2, fill="#dcdce6", outline="")
         elif hover:
-            _rr(self, 6, 3, w - 6, h - 3, 9,
+            _rr(self, 6, 2, w - 6, h - 2, (h - 4) / 2,
                 fill=_mistura(self.fundo, "#1d1d1f", 0.05), outline="")
         self.create_text(24, h / 2, text=self.icone, fill=self.cor_icone,
                          font=("Noto Sans", 14))

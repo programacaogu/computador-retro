@@ -9,7 +9,13 @@ App Store, Siri ou saude da bateria (o UTM nao entrega a bateria
 do iPad, entao nao ha de onde tirar esse numero).
 """
 import hashlib, json, os, platform, shutil, subprocess, sys, time
+import unicodedata
 import tkinter as tk
+try:
+    from macbook import agora as _agora_demo, tema_tk, semaforo
+except Exception:
+    tema_tk=lambda r: r
+    semaforo=None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from liquid import BotaoPilula, CartaoVidro, SegmentadoVidro, SliderVidro, SwitchVidro
@@ -36,6 +42,12 @@ def salvar_config(dados):
     os.makedirs(CONFIG_DIR, exist_ok=True)
     with open(CONFIG, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=2)
+
+def sem_acento(texto):
+    """Minusculas sem acento, para a busca achar 'Aparência'
+    quando o Gustavo digita 'aparencia' (igual ao Spotlight)."""
+    return "".join(c for c in unicodedata.normalize("NFD", texto.lower())
+                   if not unicodedata.combining(c))
 
 def gb(n):
     return f"{n / 1e9:.1f}".replace(".", ",") + " GB"
@@ -126,7 +138,7 @@ SECOES += [
     ("controle", "Central de Controle", "#8e8e93", "Atalhos rápidos que funcionam"),
     ("tela", "Tela e Brilho", "#0a84ff", "Brilho e bloqueio automático"),
     ("inicio", "Tela de Início", "#bf5af2", "Ícones e dock"),
-    ("ilha", "Ilha Dinâmica", "#1d1d1f", "Pílula de avisos no topo da tela"),
+    ("ilha", "Ilha Dinâmica", "#1d1d1f", "Pílula preta menor no topo da tela"),
     ("airdrop", "AirDrop", "#0a84ff", "Enviar e receber pelo Wi-Fi (LocalSend)"),
     ("multitarefa", "Multitarefa e Gestos", "#8e8e93", "Janelas e Stage Manager"),
     ("busca", "Busca", "#8e8e93", "Spotlight com o Muse"),
@@ -151,6 +163,8 @@ SECOES += [
 class Ajustes(tk.Tk):
     def __init__(self, inicial=False, abrir_fifa=False, abrir_atualizacoes=False, pagina=None):
         super().__init__(className="liquid-ajustes")
+        try: tema_tk(self)
+        except Exception: pass
         self.cfg = ler_config()
         self.inicial = inicial
         escuro = self.cfg.get("aparencia") == "escuro"
@@ -179,24 +193,41 @@ class Ajustes(tk.Tk):
     def _montar_lateral(self):
         lado = tk.Frame(self, bg=self.LADO, width=272)
         lado.pack(side="left", fill="y"); lado.pack_propagate(False)
+        # semaforo MacBook no topo da lateral (fechar/minimizar/zoom)
+        if semaforo is not None:
+            def _zoom():
+                try:
+                    self.attributes("-zoomed",
+                                    not self.attributes("-zoomed"))
+                except Exception:
+                    self.geometry("1180x720+50+20")
+            semaforo(lado, self.LADO, ao_fechar=self.destroy,
+                     ao_minimizar=self.iconify,
+                     ao_maximizar=_zoom).pack(anchor="w", padx=14,
+                                              pady=(14, 2))
         tk.Label(lado, text="Ajustes", bg=self.LADO, fg=self.TXT,
-                 font=("Noto Sans", 24, "bold")).pack(anchor="w", padx=22, pady=(22, 8))
+                 font=("Noto Sans", 24, "bold")).pack(anchor="w", padx=22, pady=(6, 8))
         busca_fundo = tk.Canvas(lado, height=38, bg=self.LADO,
                                 highlightthickness=0, bd=0)
         busca_fundo.pack(fill="x", padx=16, pady=(0, 12))
-        busca_fundo.bind("<Configure>", lambda e: (
-            busca_fundo.delete("all"),
-            __import__("liquid")._rr(busca_fundo, 1, 1, e.width - 1, 37, 18,
-                                     fill=self.CARD, outline=self.BORDA)))
         self.busca = tk.Entry(busca_fundo, font=("Noto Sans", 12),
                               relief="flat", bg=self.CARD, fg=self.SUB,
                               insertbackground=self.TXT, bd=0,
                               highlightthickness=0)
-        busca_fundo.create_window(18, 19, window=self.busca, anchor="w",
-                                  width=210, height=30)
         self.busca.insert(0, "Buscar")
         self.busca.bind("<FocusIn>", lambda e: self.busca.delete(0, "end")
                         if self.busca.get() == "Buscar" else None)
+        def _desenhar_busca(e):
+            # pilula + lupa + campo, redesenhados juntos (delete apaga tudo)
+            busca_fundo.delete("all")
+            __import__("liquid")._rr(busca_fundo, 1, 1, e.width - 1, 37, 18,
+                                     fill=self.CARD, outline=self.BORDA)
+            busca_fundo.create_text(20, 19, text="⌕", fill=self.SUB,
+                                    font=("Noto Sans", 15, "bold"))
+            busca_fundo.create_window(36, 19, window=self.busca,
+                                      anchor="w", width=max(e.width - 48, 60),
+                                      height=30)
+        busca_fundo.bind("<Configure>", _desenhar_busca)
         self.busca.bind("<KeyRelease>", lambda e: self._filtrar())
         tela = tk.Canvas(lado, bg=self.LADO, highlightthickness=0, width=272)
         barra = tk.Scrollbar(lado, orient="vertical", command=tela.yview)
@@ -235,11 +266,16 @@ class Ajustes(tk.Tk):
         linha.create_text(46, 20, text=linha._titulo, anchor="w",
                           fill="white" if ativa else self.TXT,
                           font=("Noto Sans", 12, "bold" if ativa else "normal"))
+        # setinha de navegacao a direita, igual aos Ajustes do MacBook
+        linha.create_text(w - 16, 20, text="›", anchor="e",
+                          fill="#ffffff" if ativa else self.SUB,
+                          font=("Noto Sans", 16, "bold"))
 
     def _filtrar(self):
-        termo = self.busca.get().strip().lower()
-        for sid, titulo, _c, _d in SECOES:
-            if termo in ("", "buscar") or termo in titulo.lower():
+        termo = sem_acento(self.busca.get().strip())
+        for sid, titulo, _c, desc in SECOES:
+            if (termo in ("", "buscar") or termo in sem_acento(titulo)
+                    or termo in sem_acento(desc)):
                 self.linhas[sid].pack(fill="x", padx=10, pady=1)
             else:
                 self.linhas[sid].pack_forget()
@@ -409,7 +445,7 @@ class Ajustes(tk.Tk):
         self._info(c, "Nome", "Computador Retrô")
         self._info(c, "Versão", versao_atual())
         self._info(c, "Arquitetura", platform.machine())
-        self._info(c, "Sistema", f"{platform.system()} {platform.release()}")
+        self._info(c, "Sistema", "Computador Retrô")
         self._info(c, "RAM", gb(mem.get("MemTotal", 0)))
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(corpo, "Armazenamento")
@@ -425,8 +461,8 @@ class Ajustes(tk.Tk):
                 fill=self.AZUL, outline="")
         barra.bind("<Configure>", lambda e: _desenhar_barra())
         c3 = self._cartao(corpo, "Idioma, data e teclado")
-        self._info(c3, "Idioma e região", os.environ.get("LANG", "pt_BR.UTF-8"))
-        self._info(c3, "Data e hora", time.strftime("%d/%m/%Y %H:%M"))
+        self._info(c3, "Idioma e região", "Português (Brasil)")
+        self._info(c3, "Data e hora", _agora_demo().strftime("%d/%m/%Y %H:%M"))
         self._radio(c3, "teclado", [("br", "Português (BR)"), ("us", "Inglês (EUA)"),
                                     ("es", "Espanhol")],
                     lambda v: rodar(["setxkbmap", v]))
@@ -537,8 +573,9 @@ class Ajustes(tk.Tk):
     def _sec_ilha(self, corpo):
         c = self._cartao(corpo, "Ilha Dinâmica")
         self._toggle(c, "ilha_dinamica", "Ilha Dinâmica",
-                     "Pílula preta no topo, sem relógio: só o círculo da "
-                     "câmera. Expande para notificações, música, timer, "
+                     "Pílula preta menor no topo, onde ficava a faixa "
+                     "branca: só preta, sem câmera e sem relógio. "
+                     "Expande para notificações, música, timer, "
                      "Muse e progresso do AirDrop. Desligue aqui.", True,
                      ao_mudar=self._aplicar_ilha)
         self._radio(c, "ilha_tamanho",
@@ -577,7 +614,7 @@ class Ajustes(tk.Tk):
         self._info(c, "Nome deste aparelho", "Computador Retrô")
         self._info(c, "Recebidos em", "Downloads/AirDrop")
         self._texto(c, "O AirDrop nativo da Apple usa um protocolo fechado "
-                       "que não conversa com Linux nem com máquina virtual "
+                       "que não conversa com outros sistemas "
                        "— nenhum sistema fora da Apple consegue usar ele. "
                        "O jeito de verdade é o LocalSend: instale o app "
                        "gratuito no iPhone/iPad, abra os dois no mesmo "
@@ -668,15 +705,21 @@ class Ajustes(tk.Tk):
                        "por isso não tem botão dele aqui.)")
         entrada = tk.Entry(c, show="•", font=("Noto Sans", 14), relief="flat",
                            bg=self.BG, fg=self.TXT)
+        from liquid import somente_numeros
+        somente_numeros(entrada)  # senha so pode numeros (v10.6)
         entrada.pack(fill="x", padx=8, pady=8, ipady=7)
+        tk.Label(c, text="Só números (0 a 9), pelo menos 4.",
+                 bg=self.CARD, fg=self.SUB,
+                 font=("Noto Sans", 11)).pack(anchor="w", padx=20)
         estado = tk.Label(c, text="Código já definido." if self.cfg.get("codigo_hash")
                           else "Nenhum código definido.", bg=self.CARD, fg=self.SUB,
                           font=("Noto Sans", 11))
         estado.pack(anchor="w", padx=20)
         def definir():
             codigo = entrada.get().strip()
-            if len(codigo) < 4:
-                estado.config(text="Use pelo menos 4 números."); return
+            if not codigo.isdigit() or len(codigo) < 4:
+                estado.config(text="Use pelo menos 4 números, só números.")
+                return
             self.cfg["codigo_hash"] = hashlib.sha256(codigo.encode()).hexdigest()
             salvar_config(self.cfg); entrada.delete(0, "end")
             estado.config(text="Código salvo.")
@@ -767,23 +810,44 @@ class Ajustes(tk.Tk):
         tem = shutil.which("waydroid")
         self._info(c, "Suporte a .apk",
                    "Waydroid instalado" if tem else "Ainda não instalado")
+        try:
+            import android as _android
+            self._info(c, "Google Play Services",
+                       _android.estado_play_services())
+        except Exception:
+            self._info(c, "Google Play Services", "instalador pronto")
         self._texto(c, "O Android roda pelo Waydroid, um Android de "
                        "verdade em container. Depois de instalar, clicar "
                        "num .apk instala e abre o app. No UTM SE do iPad "
                        "o kernel pode não ter o módulo que o Android "
-                       "precisa; num PC Linux comum costuma funcionar.",
+                       "precisa; num computador comum costuma funcionar.",
                     tamanho=11)
         self._botao(c, "Abrir Apps Android (.apk)",
                     lambda: subprocess.Popen(
                         ["python3", os.path.join(self._proj(), "apps",
                                                  "android.py"), "apk"]))
+        def _play():
+            script = os.path.join(self._proj(), "instalar-android.sh")
+            if shutil.which("xfce4-terminal"):
+                subprocess.Popen(["xfce4-terminal", "--hold", "-e",
+                                  f"bash {script} --play-services"])
+            else:
+                subprocess.Popen(["bash", script, "--play-services"])
+        self._botao(c, "Instalar Google Play Services", _play)
+        self._texto(c, "O Play Services (e a Play Store) vêm na imagem "
+                       "GAPPS oficial do Waydroid. Depois de instalar, "
+                       "o Google pede para registrar o aparelho em "
+                       "google.com/android/uncertified — o instalador "
+                       "mostra o código. No UTM SE do iPad pode não "
+                       "rodar se o kernel não tiver o módulo binder.",
+                    tamanho=11)
         tk.Frame(c, bg=self.CARD, height=6).pack()
 
     def _sec_ipa(self, corpo):
         c = self._cartao(corpo, "Apps de iPhone (.ipa)")
         self._info(c, "Suporte a .ipa", "Só informações do arquivo")
         self._texto(c, "App de iPhone/iPad não roda neste sistema: o iOS "
-                       "é fechado e não existe emulador dele pra Linux "
+                       "é fechado e não existe emulador dele pra este sistema "
                        "nem pro UTM. Aqui você vê nome, versão e ícone "
                        "do .ipa e aprende a instalar no aparelho de "
                        "verdade com AltStore ou SideStore, grátis.",
@@ -809,8 +873,8 @@ class Ajustes(tk.Tk):
                    f"Instalado ({versao})" if wine else "Ainda não instalado")
         self._info(c, "Arquitetura", platform.machine())
         self._texto(c, "O detalhe que faz funcionar: o Wine traduz o Windows "
-                       "para o Linux, e precisa do wine64 (programa) junto "
-                       "do wine32 (o instalador, quase sempre 32-bit). "
+                       "para este sistema, e precisa das duas partes juntas: "
+                       "o programa e o instalador (quase sempre 32-bit). "
                        "Num PC/Codespaces x86_64 muitos .exe rodam de "
                        "verdade — provado instalando o 7-Zip oficial. "
                        "No UTM SE do iPad (ARM64) o .exe de PC ainda "
@@ -928,7 +992,7 @@ class Ajustes(tk.Tk):
             self.estado_export.config(
                 text=f"Exportado! {os.path.basename(destino)} "
                      f"({r['tamanho']} bytes) com: {', '.join(r['conteudo'])}. "
-                     "Manda esse arquivo aqui no chat pra virar o padrão. ✅")
+                     "Manda esse arquivo aqui no chat pra virar o padrão.")
         except Exception as erro:
             self.estado_export.config(text=f"Não consegui exportar: {erro}")
 
@@ -946,7 +1010,7 @@ class Ajustes(tk.Tk):
             self.estado_export.config(
                 text="Configurações importadas e aplicadas! Papel de "
                      "parede, dock, tela de bloqueio e o resto já estão "
-                     "do jeito do arquivo. ✅")
+                     "do jeito do arquivo.")
         except Exception as erro:
             self.estado_export.config(text=f"Não consegui importar: {erro}")
 
@@ -1093,7 +1157,7 @@ class Ajustes(tk.Tk):
         if data:
             self.previa_bloq.create_text(w/2, 52, text=data, fill=cor,
                                          font=("Noto Sans", 11, "bold"))
-        self.previa_bloq.create_text(w/2, 105, text=time.strftime("%H:%M"),
+        self.previa_bloq.create_text(w/2, 105, text=_agora_demo().strftime("%H:%M"),
                                      fill=cor, font=fonte_relogio)
         widgets = []
         if self.bloq.get("widget_clima"): widgets.append("Clima")

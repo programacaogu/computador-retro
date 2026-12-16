@@ -1,5 +1,291 @@
 # Novidades do Computador Retrô
 
+## v10.8 — 2026-12-16
+
+Pedidos do Gustavo: ferramenta no GitHub pra trocar de IA quando o
+crédito acabar (foco em IA na nuvem), e Skydive por voz ("eu só
+falo e ele responde"):
+
+- **Fila de IAs na nuvem** (`apps/ias_nuvem.py`, padrão do
+  **LiteLLM** — github.com/BerriAI/litellm, núcleo MIT — sem usar o
+  pacote: ele é pesado pra UTM e teve incidentes de supply-chain no
+  PyPI em 2026; aqui são ~150 linhas só com biblioteca padrão).
+  Configurar Muse virou a tela **IAs na nuvem do Muse**: Groq,
+  Gemini, OpenRouter (:free), SambaNova, Mistral e Cerebras, cada
+  um com selo "nuvem gratuita", nota do plano grátis, botão
+  **Pegar chave grátis** (link oficial) e Subir/Descer pra ordem de
+  prioridade. Chaves só neste computador, nunca exportadas. Se uma
+  retorna sem crédito/quota (429/402), chave recusada ou erro, troca
+  pra próxima sozinho e avisa: "Crédito do Groq acabou, troquei pra
+  Gemini." Mesmo motor no **Spotlight e no Skydive**; local/offline
+  só como último recurso. Só chaves próprias dele, nada de conta de
+  terceiro.
+- **Skydive por voz de verdade** (`apps/voz.py`): botão **Voz** liga
+  a conversa mãos-livres — ouve, transcreve (Whisper via Groq ou
+  Gemini na nuvem com a mesma troca de IA, ou **Vosk local** em
+  português, offline), entende número falado ("duzentos e cinquenta
+  mais dez por cento" vira 250 + 10%), executa e **responde
+  falando** (**Piper local pt-BR**), em loop até apertar **Parar**.
+  `instalar-voz.sh` baixa os modelos locais (~52 MB + ~63 MB).
+- **Limite honesto do microfone**: no UTM SE, o microfone do iPad
+  pode não passar pra máquina virtual (não confirmado no aparelho
+  dele; UTM SE nem suporta USB). Se não passar, o Skydive avisa na
+  tela e aceita texto — ou ele manda áudio no WhatsApp pro Muse.
+
+## v10.7 — 2026-12-16
+
+Pedido do Gustavo: "otimiza e abre o chat do Macbook para usar o
+skydive" (o Skydive oficial é o modo novo do app ChatGPT para
+macOS — vê a tela, ouve a voz e clica/digita nos apps; só Mac,
+planos Pro/Business Premium, macOS 26+ — e não roda aqui, porque
+este sistema não é macOS; nada de fingir que roda nem burlar
+login/plano):
+
+- **Modo Skydive próprio** (`apps/skydive.py`, na Dock, na
+  Biblioteca e pedindo "skydive" no Spotlight): pílula flutuante
+  de vidro redondinha, sem emoji e sem reflexo retrô, com
+  indicador **"Vendo a tela"** e miniatura real da tela
+  atualizada, campo de texto, botão de voz (avisa honestamente
+  quando não há microfone/reconhecedor e aceita texto) e o Muse
+  **executando no desktop de verdade** (`agente.executar_skydive`):
+  abre apps, clica, digita e navega entre janelas com xdotool,
+  mostrando cada passo ao vivo, com **botão Parar** e
+  **confirmação antes de apagar/instalar/enviar**. Ex.: "abre a
+  calculadora e calcula 250 + 10%" digita a conta na Calculadora
+  e mostra 275.
+- **ChatGPT otimizado**: janela leve que abre na hora, com botão
+  **Ativar Modo Skydive** e abertura do ChatGPT na web com a
+  conta do Gustavo, sem login falso.
+- **Otimização do chat/agente**: índice de arquivos em cache no
+  Spotlight (filtrar em memória em vez de varrer o disco a cada
+  tecla; medido com 2.000 arquivos: 7,8 ms varrendo para
+  0,08 ms em cache), config do Muse em cache por mtime, motor
+  do agente carregado em thread e passos em streaming sem travar
+  a pílula (abertura do chat ~0,1 s medida).
+- **Calculadora**: digitar pelo teclado agora acende o botão
+  apertado igual ao clique, como no MacBook; ⌫/Delete apagam sem
+  deixar "-" solto no visor e o topo não mostra mais "Histórico"
+  duplicado.
+
+## v10.6 — 2026-12-16
+
+- **Lembretes**: as setas **↑/↓** movem a seleção pela lista
+  (destacada em azul clarinho) e **Espaço** conclui/reabre o
+  lembrete selecionado, igual aos Lembretes do MacBook.
+
+Correções pedidas pelo Gustavo depois do vídeo da v10.5
+(e, na mesma rodada, "tira todos os emojis dos menus": barra de
+menus, menus contextuais, sidebar dos Ajustes, Biblioteca,
+Spotlight, Launcher e menus dos apps sem nenhum emoji — só texto
+limpo, inicial desenhada ou ícone original)
+("a senha so pode numeros, a ilha dinamica tem q ser mais
+redondinha, a dock e as janelas tambem, o spotlight n ta parecido
+com o original"):
+
+- **Senha só pode números**: a tela de senha (separada da de
+  bloqueio) aceita só dígitos 0-9 — letra não entra digitando nem
+  colando — mostrada em pontinhos, com **teclado numérico
+  redondinho estilo iPhone** para clicar (⌫ apaga, ✓ entra).
+  Ajustes > Código de Bloqueio também só números.
+- **Ilha Dinâmica mais redondinha**: pílula menor e mais alta em
+  relação à largura, pontas em semicírculo perfeito (raio = metade
+  da altura, desenhado com arcos de verdade e recorte da janela
+  consertado), só preta, sem câmera, sem relógio, no topo onde
+  ficava a faixa branca. Expandida também bem arredondada.
+- **Dock e janelas mais redondinhas**: raio da Dock corrigido
+  (46 estourava a altura e o Plank desenhava quadrado; agora 30,
+  quase metade da altura, arredonda de verdade), moldura das
+  janelas com cantos recortados em raio 20/18, cartões, menus,
+  linhas e notificações com raio maior. Sem reflexo retrô.
+- **Spotlight igual ao original da Apple**: cartão de vidro
+  transparente Liquid Glass flutuando encostado na lateral (com
+  margem, altura acompanhando os resultados), busca em pílula com
+  lupa à esquerda e placeholder "Buscar", resultados em lista
+  limpa agrupados por categoria (Aplicativos/Arquivos/Ações do
+  Muse), ícone à esquerda, seleção azul suave arredondada,
+  separadores finos — sem título, sem selo e sem rodapé de
+  atalhos. Conta digitada mostra o resultado, Enter copia;
+  "calculadora" + Enter abre a Calculadora.
+
+## v10.5 — 2026-12-16
+
+Correções pedidas pelo Gustavo depois do vídeo das 14:00:
+
+- **Arquivos/Finder**: ganhou o botão **avançar (›)** ao lado do
+  voltar, igual ao Finder do MacBook — a seta sem destino fica
+  **cinza clarinha** e a com destino fica escura e clicável.
+  Atalhos **Cmd+[ / Cmd+]** (e Alt+←/→) também voltam e avançam.
+
+- **Sem reflexos retrô**: tirado o gloss/brilho de macOS antigo de
+  cartões, switches, sliders, segmentados, botões, Dock (sem glow),
+  menus e notificações. Liquid Glass moderno e limpo; ícones de
+  terceiros continuam os originais, sem efeito por cima.
+- **Pontas mais arredondadas**: Dock, cartões, Biblioteca,
+  Spotlight, menus, linhas e notificações com raio maior.
+- **Sem a faixa branca do topo**: a barra de menus virou vidro
+  escuro transparente sobre a aurora, texto branco.
+- **Ilha Dinâmica menor e só preta**: sem ícone/círculo de câmera,
+  sem relógio, bem no topo onde ficava a faixa branca. Continua
+  desativável em Ajustes > Ilha Dinâmica.
+- **Spotlight transparente em Liquid Glass**: a aurora aparece
+  através do painel lateral, cantos bem arredondados.
+- **Bloqueio separado da senha**: primeiro a tela de bloqueio
+  (data/relógio/widgets); clique/Enter desliza para a tela de
+  senha separada (avatar, nome, campo). Esc volta.
+- **Nova aba Launcher**: ícones personalizados do Gustavo —
+  adicionar atalho (nome + comando/arquivo), trocar o ícone por
+  uma imagem dele, remover, reordenar, pôr na Dock; os atalhos
+  também aparecem na busca do Spotlight. Vem com o exemplo PES27.
+- **Google Play Services**: o instalador Android agora usa a
+  imagem **GAPPS oficial do Waydroid** (Play Services + Play
+  Store), com botão em Ajustes > Apps Android (.apk) e na tela
+  Android. Sendo sincero: neste ambiente de teste não há kernel
+  binder, então não deu para provar rodando aqui nem no UTM SE;
+  o instalador está pronto e avisa o estado real.
+
+## v10.4 — 2026-12-16
+
+- **Lembretes**: ganhou **busca em pílula** no topo da lateral,
+  igual aos Lembretes do macOS — filtra enquanto digita, **sem
+  acento** ("reuniao" acha "Reunião com a Cássia"), procurando em
+  **todas as listas**, com título "Busca", contagem de resultados
+  e **Esc** pra limpar.
+- **Calculadora**: o **%** agora é igual ao da Calculadora do
+  macOS — com **+ ou − pendente**, é porcentagem do valor base
+  (**250 + 10 % = 275**; antes dava 250,1). Sozinho ou com ×/÷,
+  continua sendo só dividir por 100.
+- **Arquivos/Finder**: a coluna **Data de Modificação** agora
+  fala igual à do Finder do MacBook — **"Hoje às 12:31"**,
+  **"Ontem às 12:31"** e, mais antigo, **"9 de dez de 2026 às
+  18:04"** — em vez da data seca "16/12/2026".
+- **Calendário**: dia com mais de 2 eventos agora mostra
+  **"+N mais"** em cinza embaixo das pílulas, igual ao Calendário
+  do MacBook — antes os eventos além do segundo simplesmente
+  sumiam da célula, sem nenhum aviso.
+- **Spotlight lateral**: digitar uma conta (ex.: **125 + 375**)
+  mostra o **resultado direto na busca** ("= 500"), igual ao
+  Spotlight do MacBook, e **Enter copia o resultado**.
+- **Notas**: o editor ganhou **negrito, itálico e sublinhado**,
+  igual às Notas do macOS — botões **B / I / U** na barra de cima
+  e atalhos **Ctrl+B / Ctrl+I / Ctrl+U** no trecho selecionado
+  (ou na palavra do cursor). Apertar de novo tira a formatação,
+  os três combinam e ficam **salvos junto da nota**, então
+  continuam lá ao fechar e reabrir.
+- **Calculadora**: apertar **"=" de novo repete a última conta**
+  sobre o resultado, igual à Calculadora do macOS — 125 + 375 =
+  500, "=" de novo vira **875** (500 + 375), e assim por diante.
+  O **AC** limpa a repetição.
+- **Arquivos/Finder**: os **cabeçalhos das colunas** agora são
+  clicáveis, igual ao Finder do macOS — clicar em **Nome, Data de
+  Modificação, Tamanho ou Tipo** ordena a lista por aquela coluna
+  (pastas sempre primeiro, nome sem acento), a coluna ativa ganha a
+  setinha **▲/▼** e clicar de novo inverte a ordem.
+- **Lembretes**: o subtítulo agora acerta o **singular/plural**,
+  igual ao macOS — "1 pendente · 1 concluído" em vez de
+  "1 pendentes · 1 concluídos".
+- **Notas**: o editor ganhou **rodapé com contagem ao vivo** no
+  canto inferior direito, estilo MacBook — "12 palavras · 80
+  caracteres" — que atualiza enquanto você digita, ao abrir outra
+  nota e ao apagar.
+- **Biblioteca de Aplicativos**: a busca agora é **sem acento**,
+  igual à do MacBook — digitar "camera" acha **Câmera**,
+  "configuracoes" acha **Configurações** e "utilitarios" lista a
+  categoria inteira. O topo dos resultados mostra a contagem
+  ("Resultados · 1 aplicativo") e **Enter abre o primeiro
+  resultado**.
+- **Terminal**: igual ao Terminal do macOS — janela centralizada de
+  **vidro escuro** com **semáforo**, título "usuário — -bash — 80×24",
+  linha **"Last login:"** com a hora real e prompt no formato do
+  MacBook. Os comandos rodam **de verdade** (cd, clear, exit,
+  histórico com ↑/↓ e Ctrl+L), sem o terminal cru de antes.
+- **AirDrop**: janela centralizada com **semáforo**, **radar**
+  desenhado no topo (anéis azuis, como o ícone do AirDrop),
+  **pílula de estado real** (verde = visível no Wi-Fi, cinza =
+  pausado) e a pausa agora **desliga o servidor de verdade** —
+  antes só mudava o rótulo. A lista de aparelhos mostra
+  "Procurando…" / "Nenhum aparelho por perto ainda" em vez de
+  ficar em branco, e o tamanho do arquivo escolhido aparece em
+  KB/MB/GB.
+- **Unity**: janela centralizada com **semáforo**, ícone original,
+  **pílula de estado real** (instalado ou ainda não, conferido no
+  disco) e linhas de informação estilo Ajustes (tamanho do Hub e
+  do editor em MB/GB, onde roda melhor, conta grátis).
+- **Atalhos**: igual ao app Atalhos do macOS — janela centralizada
+  com **semáforo**, **busca em pílula** que filtra de verdade e
+  **cartões coloridos arredondados** com ícone e botão ▶; um clique
+  no cartão executa e o rodapé confirma "Executando…".
+- **Telefone**: janela centralizada com **semáforo**, teclado
+  circular estilo iPhone com **letras** (2 ABC, 3 DEF…), número
+  **formatado no padrão brasileiro** enquanto digita
+  ((11) 98765-4321), apagar ⌫ que acende só com número digitado e
+  botão verde de chamada. Sem fingir chip: o aviso explica que no
+  UTM SE não há ligação comum e o botão verde chama **pela
+  internet** (WhatsApp), com Telegram ao lado.
+- **Câmera**: janela escura estilo **Photo Booth/FaceTime** do
+  macOS, com **semáforo**, visor grande arredondado com cantos de
+  enquadramento, modos **Foto/Vídeo**, botão de captura e atalho
+  para a **Galeria**. Sem câmera, ela avisa honestamente que o
+  UTM SE não repassa a câmera do iPad, sem fingir prévia ao vivo.
+- **Galeria**: igual ao app **Fotos** do macOS — lateral com
+  **semáforo** e filtros reais (**Biblioteca / Papéis de parede /
+  Recentes**, com contadores), **grade de miniaturas quadradas**
+  recortadas no centro sem distorcer, contador de fotos no topo,
+  janela centralizada e foto repetida aparecendo uma vez só.
+- **Traduzir**: janela centralizada com **semáforo**, pílulas de
+  idioma clicáveis com botão **⇄** no meio (troca os idiomas e os
+  textos), **dois painéis lado a lado** (original | tradução),
+  contador de caracteres, **Limpar/Copiar** e tradução automática
+  enquanto digita — igual ao app Tradução do macOS.
+- **Relógio Mundial**: cada cidade mostra **"Hoje, +3h"** (ou
+  "Ontem/Amanhã") embaixo do nome, igual ao macOS, calculado com os
+  **fusos reais** de cada cidade (horário de verão incluso), e a
+  janela abre **centralizada com o semáforo** no topo.
+- **Arquivos/Finder**: a lista ganhou **cabeçalho de colunas**
+  (Nome | Data de Modificação | Tamanho | Tipo), **linhas
+  alternadas** clarinhas, **seleção azul cheia** com texto branco
+  e rodapé centralizado com itens e espaço livre — igual à lista
+  do Finder do macOS. Tamanhos nunca aparecem em bytes (mínimo
+  1 KB).
+- **Lembretes**: cada item mostra a **data embaixo do texto**
+  ("hoje às 14:00", "amanhã às 09:30"), **vermelha quando já
+  passou** e o lembrete continua pendente, e o concluído fica
+  **cinza e riscado** — igual ao macOS. A janela ganhou o
+  **semáforo no topo da lateral** e abre centralizada.
+- **Notas**: o topo do editor mostra a **data completa centralizada**
+  (ex.: "16 de dezembro de 2026 às 04:52"), igual ao macOS, e ela se
+  atualiza sozinha a cada salvamento automático.
+- **Revisão fina, sem pressa**: Dock Liquid Glass mais clara, na
+  ordem de MacBook (Arquivos primeiro) e com zoom delicado; Ilha
+  Dinâmica menor, abaixo da barra de menus, câmera sempre visível
+  e **sem relógio**; Spotlight lateral limpo, só "Buscar";
+  barra de menus sem linha dupla; tela de bloqueio **sem widget
+  placeholder** e senha que não sai com clique.
+- **Relógio de demonstração**: para gravar vídeo, o sistema pode
+  mostrar um horário fixo (ex.: **14:00**) na barra de menus, na
+  tela de bloqueio, no app Relógio e nos Ajustes.
+
+## v10.3 — 2026-12-16
+
+- **Tudo MacBook**: nenhuma superfície ficou de fora. **Barra de
+  menus** translúcida no topo igual à do macOS (menus do sistema,
+  Finder, Arquivo, Editar, Exibir, Janela, Ajuda; Wi-Fi, bateria,
+  busca e data/hora à direita) e o painel antigo escondido.
+- **Menus de contexto, diálogos, notificações, barras de rolagem**
+  finas, campos de busca, botões, abas, listas e interruptores em
+  **vidro arredondado** em todo o sistema (`apps/macbook.py` +
+  tema visual completo), com animações suaves de entrada.
+- **Finder/Arquivos, Notas, Calculadora, Lembretes, Calendário,
+  Relógio, Ajustes, Biblioteca de Aplicativos, Spotlight lateral,
+  Ilha Dinâmica** (só o círculo da câmera, sem relógio), **tela de
+  bloqueio** e **tela de entrada com senha** — todos na mesma
+  linguagem: fonte, espaçamentos, cartões e semáforo de MacBook.
+- **Dock Liquid Glass aberta na tela inicial**, janelas
+  arredondadas com semáforo 🔴🟡🟢, ícones originais dos apps e
+  ponteiro estilo MacBook, como já estava.
+- **Sem rótulos com cara de sistema antigo** nas telas: nada de
+  nome de gerenciador antigo ou de "versão pra outro sistema" —
+  só os nomes que você conhece do MacBook.
+
 ## v10.2 — 2026-12-16
 
 - **Dock moderna Liquid Glass**: pílula de vidro translúcida com
