@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v9.2: apps padrao estilo MacBook, Biblioteca de Aplicativos no
+"""v9.3: apps padrao estilo MacBook, Biblioteca de Aplicativos no
 lugar da aba de apps, dock que so aparece com o mouse bem embaixo,
 ponteiro estilo MacBook, Spotlight igual ao da Apple com o Muse.
 Uso: aplicar-visual-macbook-v9.py [HOME]"""
@@ -93,7 +93,7 @@ def main():
               f"Exec=sh -c 'test -f ~/.config/computador-retro/muse.json || "
               f"python3 \"{PROJ}/apps/apps_v9.py\" configurar-muse'\n"
               "X-GNOME-Autostart-enabled=true\n")
-    print("v9.2 aplicado: Biblioteca de Aplicativos, dock escondida "
+    print("v9.3 aplicado: Biblioteca de Aplicativos, dock escondida "
           "(mouse embaixo), ponteiro MacBook, Spotlight com o Muse")
 
 if __name__ == "__main__":

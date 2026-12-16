@@ -2,13 +2,14 @@
  "branch": "main",
  "canal": "estavel",
  "data": "2026-12-15",
- "nome": "v9.2",
+ "nome": "v9.3",
  "novidades": [
-  "Biblioteca de Aplicativos no lugar da aba de apps: grupos por categoria (Produtividade, Criatividade, Entretenimento, Social, Utilitarios), Sugestoes com recentes, busca no topo, icones originais",
-  "Spotlight igualzinho ao da Apple: barra flutuante translucida no topo-centro, lupa, Buscar, resultados com icones por categoria (Aplicativos, Arquivos, Acoes do Muse), setas do teclado, Enter abre, Esc fecha, Ctrl+Espaco",
-  "Ajustes > Exportar Configuracoes: exporta tudo num arquivo .zip (papel de parede dentro, dock, tela de bloqueio, aparencia, memoria virtual, modos, Muse sem a chave) e importa de volta",
-  "Ajustes > Tela de Bloqueio: personalizar com previa, papel de parede, estilo/cor/tamanho do relogio, data, widgets de clima/bateria/calendario, nome, foto, desfoque e escurecimento, aplicado na tela de bloqueio de verdade"
+  "Menos Linux, mais delicado: Ajustes arredondados com sliders, switches e segmentados em Liquid Glass de verdade (trilho de vidro, bolinha com sombra, pilula que desliza)",
+  "Fora o que nao existe neste sistema: Apple Pencil, Celular, Acesso Pessoal, Siri, iCloud, Carteira/Apple Pay, App Store, Tempo de Uso e saude da bateria (o UTM nao entrega a bateria do iPad) sumiram dos Ajustes",
+  "Ajustes so com o que funciona: Wi-Fi/Bluetooth mostram o estado real, Bateria so aparece se o aparelho tiver bateria, Codigo de Bloqueio sem Face ID falso, Privacidade sem permissoes falsas",
+  "Biblioteca de Aplicativos com busca em pilula de vidro, Spotlight claro estilo Apple, botoes em pilula e cartoes arredondados com sombra suave nos apps",
+  "Icones originais, dock escondida (mouse bem embaixo), ponteiro MacBook e wallpaper aurora continuam"
  ],
  "repositorio": "programacaogu/computador-retro",
- "versao": "9.2.0"
+ "versao": "9.3.0"
 }

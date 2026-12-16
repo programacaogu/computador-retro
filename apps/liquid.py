@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Controles Liquid Glass do Computador Retro (v9.3).
+
+Sliders de vidro, switches, controles segmentados, botoes em pilula e
+cartoes arredondados com sombra suave, desenhados em Canvas do Tk —
+sem cara de Linux, delicados como no macOS/iPadOS 26.
+"""
+import tkinter as tk
+
+
+def _rr(c, x1, y1, x2, y2, r, **kw):
+    """Retangulo arredondado (smooth polygon)."""
+    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r,
+           x2, y2, x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r,
+           x1, y1 + r, x1, y1]
+    return c.create_polygon(pts, smooth=True, **kw)
+
+
+def _mistura(cor1, cor2, t):
+    a = [int(cor1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(cor2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(a[i] + (b[i] - a[i]) * t):02x}"
+                         for i in range(3))
+
+
+class CartaoVidro(tk.Canvas):
+    """Cartao arredondado com sombra suave e brilho de vidro no topo.
+
+    Devolve `.corpo` (Frame) para empilhar o conteudo; a altura se
+    ajusta sozinha ao conteudo.
+    """
+
+    def __init__(self, pai, fundo_pagina, fundo="#ffffff", borda="#e6e6ee",
+                 raio=18, sombra="#d9d9e4"):
+        super().__init__(pai, bg=fundo_pagina, highlightthickness=0, bd=0,
+                         height=60)
+        self.fundo, self.borda, self.raio, self.sombra = fundo, borda, raio, sombra
+        self.corpo = tk.Frame(self, bg=fundo)
+        self._janela = self.create_window(14, 10, window=self.corpo, anchor="nw")
+        self.corpo.bind("<Configure>", self._ajustar)
+        self.bind("<Configure>", self._ajustar)
+
+    def _ajustar(self, _e=None):
+        largura = self.winfo_width()
+        if largura < 40:
+            return
+        self.itemconfigure(self._janela, width=largura - 28)
+        altura = self.corpo.winfo_reqheight() + 20
+        if abs(self.winfo_height() - altura) > 2:
+            self.configure(height=altura)
+        self.delete("vidro")
+        w, h, r = largura - 2, altura - 4, self.raio
+        _rr(self, 3, 5, w, h + 2, r, fill=self.sombra, outline="", tags="vidro")
+        _rr(self, 1, 1, w - 2, h, r, fill=self.fundo, outline=self.borda,
+            width=1, tags="vidro")
+        # brilho de vidro: linha clara logo abaixo da borda superior
+        self.create_line(r, 3, w - r - 2, 3, fill="#ffffff", width=1,
+                         tags="vidro")
+        self.tag_lower("vidro")
+
+
+class SwitchVidro(tk.Canvas):
+    """Switch estilo iOS: trilho de vidro, bolinha branca com sombra,
+    desliza animado."""
+
+    def __init__(self, pai, fundo, ligado=False, ao_mudar=None,
+                 cor="#34c759"):
+        super().__init__(pai, width=54, height=32, bg=fundo,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self.ligado = bool(ligado)
+        self.ao_mudar = ao_mudar
+        self.cor = cor
+        self._x = 38 if self.ligado else 16  # centro da bolinha
+        self.bind("<Button-1>", self._alternar)
+        self._desenhar()
+
+    def _desenhar(self):
+        self.delete("all")
+        trilho = self.cor if self.ligado else "#d8d8de"
+        _rr(self, 2, 3, 52, 29, 13, fill=trilho, outline="")
+        _rr(self, 3, 4, 51, 15, 6, fill=_mistura(trilho, "#ffffff", 0.35),
+            outline="")  # reflexo de vidro
+        x = self._x
+        self.create_oval(x - 12, 6, x + 12, 30, fill="#c9c9d2", outline="")
+        self.create_oval(x - 12, 4, x + 12, 28, fill="#ffffff",
+                         outline="#e3e3ea")
+        self.create_oval(x - 7, 7, x + 3, 14, fill="#ffffff", outline="")
+
+    def _alternar(self, _e=None):
+        self.ligado = not self.ligado
+        alvo = 38 if self.ligado else 16
+        passo = 4 if alvo > self._x else -4
+
+        def animar():
+            if (passo > 0 and self._x < alvo) or (passo < 0 and self._x > alvo):
+                self._x += passo
+                self._desenhar()
+                self.after(16, animar)
+            else:
+                self._x = alvo
+                self._desenhar()
+        animar()
+        if self.ao_mudar:
+            self.ao_mudar(self.ligado)
+
+    def get(self):
+        return self.ligado
+
+
+class SliderVidro(tk.Canvas):
+    """Slider Liquid Glass: trilho de vidro translucido, preenchimento
+    azul com gradiente e brilho, bolinha redonda com sombra que cresce
+    ao arrastar."""
+
+    def __init__(self, pai, fundo, minimo=0, maximo=100, valor=50,
+                 ao_mudar=None, cor="#0a84ff", altura=40):
+        super().__init__(pai, height=altura, bg=fundo, highlightthickness=0,
+                         bd=0, cursor="hand2")
+        self.minimo, self.maximo = float(minimo), float(maximo)
+        self.valor = float(valor)
+        self.ao_mudar = ao_mudar
+        self.cor = cor
+        self._arrastando = False
+        self.bind("<Configure>", lambda e: self._desenhar())
+        self.bind("<Button-1>", self._mover)
+        self.bind("<B1-Motion>", self._mover)
+        self.bind("<ButtonRelease-1>", lambda e: (setattr(self, "_arrastando", False),
+                                                  self._desenhar()))
+
+    def _fracao(self):
+        return (self.valor - self.minimo) / max(self.maximo - self.minimo, 1e-9)
+
+    def _desenhar(self):
+        self.delete("all")
+        w = self.winfo_width()
+        if w < 60:
+            return
+        y = self.winfo_height() // 2
+        x1, x2 = 16, w - 16
+        # trilho de vidro
+        _rr(self, x1, y - 6, x2, y + 6, 6, fill="#e4e4ec", outline="#d2d2dc")
+        _rr(self, x1 + 1, y - 5, x2 - 1, y - 1, 4, fill="#f4f4f9", outline="")
+        # preenchimento com gradiente + brilho
+        xf = x1 + (x2 - x1) * self._fracao()
+        if xf > x1 + 4:
+            passos = 24
+            for i in range(passos):
+                t = i / passos
+                xa = x1 + (xf - x1) * t
+                xb = x1 + (xf - x1) * (i + 1) / passos + 1
+                _rr(self, xa, y - 6, xb, y + 6, 6,
+                    fill=_mistura(self.cor, "#64d2ff", t * 0.55), outline="")
+            _rr(self, x1 + 2, y - 5, max(xf - 2, x1 + 3), y - 2, 3,
+                fill=_mistura(self.cor, "#ffffff", 0.55), outline="")
+        # bolinha de vidro
+        r = 15 if self._arrastando else 13
+        self.create_oval(xf - r, y - r + 3, xf + r, y + r + 3,
+                         fill="#c6c6d0", outline="")
+        self.create_oval(xf - r, y - r, xf + r, y + r, fill="#ffffff",
+                         outline="#dcdce6")
+        self.create_oval(xf - r + 4, y - r + 3, xf + 2, y - 4,
+                         fill="#ffffff", outline="")
+
+    def _mover(self, e):
+        w = self.winfo_width()
+        x1, x2 = 16, w - 16
+        frac = min(1, max(0, (e.x - x1) / max(x2 - x1, 1)))
+        self.valor = self.minimo + frac * (self.maximo - self.minimo)
+        self._arrastando = True
+        self._desenhar()
+        if self.ao_mudar:
+            self.ao_mudar(self.valor)
+
+    def get(self):
+        return self.valor
+
+    def set(self, valor):
+        self.valor = float(valor)
+        self._desenhar()
+
+
+class SegmentadoVidro(tk.Canvas):
+    """Controle segmentado estilo iOS: pilula de vidro, opcao escolhida
+    em pilula branca com sombra que desliza."""
+
+    def __init__(self, pai, fundo, opcoes, escolhido=None, ao_mudar=None,
+                 fonte=("Noto Sans", 12), altura=38):
+        super().__init__(pai, height=altura, bg=fundo, highlightthickness=0,
+                         bd=0, cursor="hand2")
+        self.opcoes = list(opcoes)  # [(valor, rotulo)]
+        self.escolhido = escolhido if escolhido is not None else self.opcoes[0][0]
+        self.ao_mudar = ao_mudar
+        self.fonte = fonte
+        self._anim_x = None
+        self.bind("<Configure>", lambda e: self._desenhar())
+        self.bind("<Button-1>", self._clicar)
+
+    def _larguras(self):
+        w = self.winfo_width()
+        return w / max(len(self.opcoes), 1)
+
+    def _desenhar(self):
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 80:
+            return
+        _rr(self, 1, 2, w - 1, h - 2, (h - 4) / 2, fill="#e9e9f0",
+            outline="#dcdce6")
+        _rr(self, 3, 3, w - 3, h // 2, (h // 2 - 3), fill="#f5f5fa",
+            outline="")
+        seg = self._larguras()
+        indice = [v for v, _ in self.opcoes].index(self.escolhido) \
+            if self.escolhido in [v for v, _ in self.opcoes] else 0
+        x_alvo = indice * seg
+        x = self._anim_x if self._anim_x is not None else x_alvo
+        _rr(self, x + 4, 6, x + seg - 2, h - 4, (h - 10) / 2, fill="#d4d4de",
+            outline="")
+        _rr(self, x + 4, 4, x + seg - 2, h - 6, (h - 10) / 2, fill="#ffffff",
+            outline="#e0e0ea")
+        for i, (_v, rotulo) in enumerate(self.opcoes):
+            self.create_text(i * seg + seg / 2, h / 2, text=rotulo,
+                             fill="#1d1d1f" if i == indice else "#6e6e73",
+                             font=(self.fonte[0], self.fonte[1],
+                                   "bold" if i == indice else "normal"))
+
+    def _clicar(self, e):
+        seg = self._larguras()
+        indice = min(len(self.opcoes) - 1, max(0, int(e.x // seg)))
+        valor = self.opcoes[indice][0]
+        if valor == self.escolhido:
+            return
+        atual = [v for v, _ in self.opcoes].index(self.escolhido)
+        self._anim_x = atual * seg
+        self.escolhido = valor
+        alvo = indice * seg
+        passo = (alvo - self._anim_x) / 6
+
+        def animar(n=0):
+            if n < 6:
+                self._anim_x += passo
+                self._desenhar()
+                self.after(18, animar, n + 1)
+            else:
+                self._anim_x = None
+                self._desenhar()
+        animar()
+        if self.ao_mudar:
+            self.ao_mudar(valor)
+
+    def get(self):
+        return self.escolhido
+
+
+class BotaoPilula(tk.Canvas):
+    """Botao arredondado estilo Apple, com brilho de vidro."""
+
+    def __init__(self, pai, fundo_pagina, texto, comando, cor="#0a84ff",
+                 fg="#ffffff", fonte=("Noto Sans", 13, "bold")):
+        largura = max(120, len(texto) * 9 + 44)
+        super().__init__(pai, width=largura, height=42, bg=fundo_pagina,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self.texto, self.comando, self.cor, self.fg, self.fonte = \
+            texto, comando, cor, fg, fonte
+        self._desenhar()
+        self.bind("<Button-1>", lambda e: self.comando())
+        self.bind("<Enter>", lambda e: self._desenhar(_mistura(cor, "#ffffff", 0.12)))
+        self.bind("<Leave>", lambda e: self._desenhar())
+
+    def _desenhar(self, cor=None):
+        self.delete("all")
+        w, h = int(self["width"]), 42
+        cor = cor or self.cor
+        _rr(self, 2, 4, w - 2, h - 1, 19, fill="#cfcfda", outline="")
+        _rr(self, 1, 1, w - 3, h - 4, 19, fill=cor, outline="")
+        _rr(self, 6, 3, w - 8, 16, 8, fill=_mistura(cor, "#ffffff", 0.28),
+            outline="")
+        self.create_text(w / 2 - 1, h / 2 - 2, text=self.texto, fill=self.fg,
+                         font=self.fonte)

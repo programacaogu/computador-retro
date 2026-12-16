@@ -17,6 +17,8 @@ PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(HOME, ".local/share/computador-retro")
 CONF = os.path.join(HOME, ".config/computador-retro")
 os.makedirs(DATA, exist_ok=True); os.makedirs(CONF, exist_ok=True)
+import sys as _sys
+_sys.path.insert(0, os.path.join(PROJ, "apps"))
 
 def sh(cmd): subprocess.Popen(cmd, shell=True, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, start_new_session=True)
@@ -104,33 +106,29 @@ def icone_app(chave, tamanho=72):
 def janela(titulo, w=880, h=600):
     import tkinter as tk
     r = tk.Tk(); r.title(titulo); r.geometry(f"{w}x{h}")
-    r.configure(bg="#f5f5f7"); r.minsize(520, 380)
+    r.configure(bg="#f2f2f7"); r.minsize(520, 380)
     return r
 
 def cabecalho(r, titulo, subtitulo=""):
     import tkinter as tk
-    f = tk.Frame(r, bg="#f5f5f7"); f.pack(fill="x", padx=26, pady=(20, 6))
+    f = tk.Frame(r, bg="#f2f2f7"); f.pack(fill="x", padx=26, pady=(20, 6))
     tk.Label(f, text=titulo, font=("Noto Sans", 26, "bold"),
-             bg="#f5f5f7", fg="#1d1d1f").pack(anchor="w")
+             bg="#f2f2f7", fg="#1d1d1f").pack(anchor="w")
     if subtitulo:
         tk.Label(f, text=subtitulo, font=("Noto Sans", 12),
-                 bg="#f5f5f7", fg="#6e6e73").pack(anchor="w")
+                 bg="#f2f2f7", fg="#6e6e73").pack(anchor="w")
     return f
 
 def botao(pai, texto, cmd, cor="#0071e3", fg="white"):
-    import tkinter as tk
-    b = tk.Button(pai, text=texto, command=cmd, bg=cor, fg=fg, relief="flat",
-                  font=("Noto Sans", 12, "bold"), padx=18, pady=9,
-                  activebackground=cor, activeforeground=fg, cursor="hand2",
-                  bd=0, highlightthickness=0)
-    return b
+    from liquid import BotaoPilula
+    fundo = pai.cget("bg") if hasattr(pai, "cget") else "#f2f2f7"
+    return BotaoPilula(pai, fundo, texto, cmd, cor=cor, fg=fg)
 
 def cartao(pai):
-    import tkinter as tk
-    f = tk.Frame(pai, bg="white", highlightbackground="#e3e3e8",
-                 highlightthickness=1)
-    f.pack(fill="both", expand=True, padx=26, pady=14)
-    return f
+    from liquid import CartaoVidro
+    c = CartaoVidro(pai, "#f2f2f7", fundo="#ffffff", borda="#e4e4ee")
+    c.pack(fill="both", expand=True, padx=26, pady=14)
+    return c.corpo
 
 def load_json(nome, padrao):
     try:
@@ -148,7 +146,7 @@ def app_notas():
     r = janela("Notas"); cabecalho(r, "Notas")
     notas = load_json("notas.json", [{"t":"Bem-vindo às Notas",
         "x":"Suas notas ficam salvas neste computador.\nEscreva aqui o que quiser."}])
-    corpo = tk.Frame(r, bg="#f5f5f7"); corpo.pack(fill="both", expand=True, padx=26, pady=10)
+    corpo = tk.Frame(r, bg="#f2f2f7"); corpo.pack(fill="both", expand=True, padx=26, pady=10)
     lista = tk.Listbox(corpo, width=28, font=("Noto Sans",12), relief="flat",
                        bg="white", highlightthickness=1, highlightbackground="#e3e3e8")
     lista.pack(side="left", fill="y")
@@ -169,7 +167,7 @@ def app_notas():
         save_json("notas.json", notas); refresh()
     lista.bind("<<ListboxSelect>>", lambda e: lista.curselection() and (salvar(), mostrar(lista.curselection()[0])))
     txt.bind("<KeyRelease>", salvar)
-    bar = tk.Frame(r, bg="#f5f5f7"); bar.pack(fill="x", padx=26, pady=(0,18))
+    bar = tk.Frame(r, bg="#f2f2f7"); bar.pack(fill="x", padx=26, pady=(0,18))
     botao(bar,"＋ Nova nota",lambda:(notas.insert(0,{"t":"Nova nota","x":"Nova nota\n"}),mostrar(0))).pack(side="left")
     botao(bar,"Apagar",lambda:(len(notas)>1 and notas.pop(atual[0]),mostrar(0)),"#e8e8ed","#1d1d1f").pack(side="left",padx=10)
     mostrar(0); r.mainloop()
@@ -178,7 +176,7 @@ def app_notas():
 def app_atalhos():
     import tkinter as tk
     r = janela("Atalhos"); cabecalho(r,"Atalhos","Automações rápidas, um clique e pronto")
-    grade = tk.Frame(r, bg="#f5f5f7"); grade.pack(fill="both",expand=True,padx=26,pady=12)
+    grade = tk.Frame(r, bg="#f2f2f7"); grade.pack(fill="both",expand=True,padx=26,pady=12)
     acoes = [
       ("🎮 Modo Game","Emulador em primeiro plano",f'python3 "{PROJ}/apps/ajustes.py" --fifa'),
       ("🔍 Spotlight / Muse","Buscar e pedir pro agente",py("muse")),
@@ -209,11 +207,11 @@ def app_calendario():
     estado = {"ano":hoje.year,"mes":hoje.month}
     eventos = load_json("eventos.json",{})
     cab = cabecalho(r,"Calendário")
-    titulo = tk.Label(r,font=("Noto Sans",18,"bold"),bg="#f5f5f7",fg="#1d1d1f")
+    titulo = tk.Label(r,font=("Noto Sans",18,"bold"),bg="#f2f2f7",fg="#1d1d1f")
     titulo.pack(pady=(4,8))
     grade = tk.Frame(r,bg="white",highlightbackground="#e3e3e8",highlightthickness=1)
     grade.pack(fill="both",expand=True,padx=26,pady=6)
-    rodape = tk.Frame(r,bg="#f5f5f7"); rodape.pack(fill="x",padx=26,pady=14)
+    rodape = tk.Frame(r,bg="#f2f2f7"); rodape.pack(fill="x",padx=26,pady=14)
     entrada = tk.Entry(rodape,font=("Noto Sans",12),relief="flat",bg="white",
                        highlightthickness=1,highlightbackground="#d2d2d7")
     entrada.pack(side="left",fill="x",expand=True,ipady=8)
@@ -287,9 +285,9 @@ def app_galeria():
             for n in sorted(os.listdir(p)):
                 if n.lower().endswith((".jpg",".jpeg",".png",".webp")):
                     arquivos.append(os.path.join(p,n))
-    canvas=tk.Canvas(r,bg="#f5f5f7",highlightthickness=0)
+    canvas=tk.Canvas(r,bg="#f2f2f7",highlightthickness=0)
     canvas.pack(fill="both",expand=True,padx=20,pady=10)
-    frame=tk.Frame(canvas,bg="#f5f5f7"); canvas.create_window((0,0),window=frame,anchor="nw")
+    frame=tk.Frame(canvas,bg="#f2f2f7"); canvas.create_window((0,0),window=frame,anchor="nw")
     refs=[]
     def ampliar(caminho):
         top=tk.Toplevel(r); top.title(os.path.basename(caminho)); top.configure(bg="black")
@@ -306,7 +304,7 @@ def app_galeria():
         b.grid(row=i//4,column=i%4,padx=8,pady=8)
     if not arquivos:
         tk.Label(frame,text="Nenhuma foto ainda. Coloque imagens em Imagens.",
-                 font=("Noto Sans",13),bg="#f5f5f7").pack(pady=40)
+                 font=("Noto Sans",13),bg="#f2f2f7").pack(pady=40)
     frame.update_idletasks(); canvas.config(scrollregion=canvas.bbox("all"))
     r.mainloop()
 
@@ -321,9 +319,9 @@ def app_relogio():
     linha=tk.Frame(c,bg="white"); linha.pack(pady=30)
     labels=[]
     for nome,_ in cidades:
-        f=tk.Frame(linha,bg="#f5f5f7"); f.pack(side="left",padx=8,ipadx=14,ipady=10)
-        tk.Label(f,text=nome,font=("Noto Sans",11,"bold"),bg="#f5f5f7",fg="#6e6e73").pack()
-        l=tk.Label(f,font=("Noto Sans",18,"bold"),bg="#f5f5f7",fg="#1d1d1f"); l.pack()
+        f=tk.Frame(linha,bg="#f2f2f7"); f.pack(side="left",padx=8,ipadx=14,ipady=10)
+        tk.Label(f,text=nome,font=("Noto Sans",11,"bold"),bg="#f2f2f7",fg="#6e6e73").pack()
+        l=tk.Label(f,font=("Noto Sans",18,"bold"),bg="#f2f2f7",fg="#1d1d1f"); l.pack()
         labels.append(l)
     crono={"inicio":None,"acum":0}
     mostrador=tk.Label(c,text="00:00,0",font=("Noto Sans",30,"bold"),bg="white",fg="#1d1d1f")
@@ -350,7 +348,7 @@ def app_relogio():
 def app_clima():
     import tkinter as tk
     r=janela("Clima"); cabecalho(r,"Clima")
-    topo=tk.Frame(r,bg="#f5f5f7"); topo.pack(fill="x",padx=26)
+    topo=tk.Frame(r,bg="#f2f2f7"); topo.pack(fill="x",padx=26)
     entrada=tk.Entry(topo,font=("Noto Sans",13),relief="flat",bg="white",
                      highlightthickness=1,highlightbackground="#d2d2d7")
     entrada.pack(side="left",fill="x",expand=True,ipady=9); entrada.insert(0,"São Paulo")
@@ -386,14 +384,14 @@ def app_clima():
                         f"Umidade {atual['relative_humidity_2m']}%  ·  Vento {round(atual['wind_speed_10m'])} km/h")
                     for w in dias.winfo_children(): w.destroy()
                     for i in range(5):
-                        f=tk.Frame(dias,bg="#f5f5f7"); f.pack(side="left",padx=6,ipadx=12,ipady=10)
+                        f=tk.Frame(dias,bg="#f2f2f7"); f.pack(side="left",padx=6,ipadx=12,ipady=10)
                         d=datetime.date.fromisoformat(diario["time"][i])
                         tk.Label(f,text=["seg","ter","qua","qui","sex","sáb","dom"][d.weekday()],
-                                 font=("Noto Sans",11,"bold"),bg="#f5f5f7",fg="#6e6e73").pack()
+                                 font=("Noto Sans",11,"bold"),bg="#f2f2f7",fg="#6e6e73").pack()
                         tk.Label(f,text=codigos.get(diario["weather_code"][i],"—").split()[-1],
-                                 font=("Noto Sans",18),bg="#f5f5f7").pack()
+                                 font=("Noto Sans",18),bg="#f2f2f7").pack()
                         tk.Label(f,text=f"{round(diario['temperature_2m_min'][i])}° / {round(diario['temperature_2m_max'][i])}°",
-                                 font=("Noto Sans",12,"bold"),bg="#f5f5f7").pack()
+                                 font=("Noto Sans",12,"bold"),bg="#f2f2f7").pack()
                 r.after(0,mostrar)
             except Exception:
                 r.after(0,lambda: desc.config(text="Sem internet ou cidade não encontrada. Tente de novo."))
@@ -417,7 +415,7 @@ def app_traduzir():
         nomes={v:k for k,v in idiomas.items()}
         rotulo.config(text=f"{nomes[estado['de']]}  →  {nomes[estado['para']]}")
     botao(bar,"⇄ Trocar",trocar,"#e8e8ed","#1d1d1f").pack(side="right")
-    origem=tk.Text(c,font=("Noto Sans",16),height=5,relief="flat",bg="#f5f5f7",wrap="word",padx=14,pady=12)
+    origem=tk.Text(c,font=("Noto Sans",16),height=5,relief="flat",bg="#f2f2f7",wrap="word",padx=14,pady=12)
     origem.pack(fill="x",padx=20); origem.insert("1.0","Olá, tudo bem?")
     destino=tk.Text(c,font=("Noto Sans",16),height=5,relief="flat",bg="#eef6ff",wrap="word",padx=14,pady=12)
     destino.pack(fill="x",padx=20,pady=14)
@@ -457,9 +455,9 @@ def app_traduzir():
 def app_telefone():
     import tkinter as tk
     r=janela("Telefone",560,680); cabecalho(r,"Telefone")
-    numero=tk.Label(r,text="",font=("Noto Sans",30,"bold"),bg="#f5f5f7",fg="#1d1d1f")
+    numero=tk.Label(r,text="",font=("Noto Sans",30,"bold"),bg="#f2f2f7",fg="#1d1d1f")
     numero.pack(pady=10)
-    grade=tk.Frame(r,bg="#f5f5f7"); grade.pack()
+    grade=tk.Frame(r,bg="#f2f2f7"); grade.pack()
     for i,tecla in enumerate("123456789*0#"):
         b=tk.Button(grade,text=tecla,font=("Noto Sans",20,"bold"),bg="white",fg="#1d1d1f",
                     relief="flat",width=5,height=2,cursor="hand2",bd=0,
@@ -467,9 +465,9 @@ def app_telefone():
         b.grid(row=i//3,column=i%3,padx=8,pady=8)
     aviso=tk.Label(r,text="Este computador não tem chip de celular: no UTM SE do iPad "
                    "não dá pra fazer ligação de telefone comum.\nUse as chamadas pela internet abaixo:",
-                   font=("Noto Sans",12),bg="#f5f5f7",fg="#6e6e73",wraplength=480,justify="center")
+                   font=("Noto Sans",12),bg="#f2f2f7",fg="#6e6e73",wraplength=480,justify="center")
     aviso.pack(pady=16)
-    bar=tk.Frame(r,bg="#f5f5f7"); bar.pack(pady=(0,20))
+    bar=tk.Frame(r,bg="#f2f2f7"); bar.pack(pady=(0,20))
     botao(bar,"WhatsApp",lambda: sh(web("whatsapp","https://web.whatsapp.com/")),"#25d366").pack(side="left",padx=5)
     botao(bar,"Telegram",lambda: sh(web("telegram","https://web.telegram.org/")),"#229ed9").pack(side="left",padx=5)
     botao(bar,"Apagar",lambda: numero.config(text=numero.cget("text")[:-1]),"#e8e8ed","#1d1d1f").pack(side="left",padx=5)
@@ -500,20 +498,31 @@ def app_biblioteca():
     os recentes. Substitui a antiga aba de apps (Launchpad)."""
     import tkinter as tk
     r = janela("Biblioteca de Aplicativos", 1060, 700)
-    r.configure(bg="#101828")
+    r.configure(bg="#0d1626")
     tk.Label(r, text="Biblioteca de Aplicativos", font=("Noto Sans", 26, "bold"),
-             bg="#101828", fg="white").pack(pady=(22, 10))
-    busca = tk.Entry(r, font=("Noto Sans", 14), relief="flat", bg="#1f2b42",
-                     fg="white", insertbackground="white",
-                     highlightthickness=1, highlightbackground="#33415e")
-    busca.pack(fill="x", padx=120, ipady=9)
+             bg="#0d1626", fg="white").pack(pady=(22, 10))
+    busca_fundo = tk.Canvas(r, height=46, bg="#0d1626",
+                            highlightthickness=0, bd=0)
+    busca_fundo.pack(fill="x", padx=120)
+    def _pilula_busca(e):
+        from liquid import _rr
+        busca_fundo.delete("pilula")
+        _rr(busca_fundo, 1, 1, e.width - 1, 45, 22, fill="#1c2a44",
+            outline="#3a4f78", tags="pilula")
+        _rr(busca_fundo, 8, 3, e.width - 8, 18, 8, fill="#26365a",
+            outline="", tags="pilula")
+    busca_fundo.bind("<Configure>", _pilula_busca)
+    busca = tk.Entry(busca_fundo, font=("Noto Sans", 14), relief="flat",
+                     bg="#1c2a44", fg="white", insertbackground="white",
+                     bd=0, highlightthickness=0)
+    busca_fundo.create_window(26, 23, window=busca, anchor="w", width=760)
     busca.insert(0, "🔍  Buscar na biblioteca")
     busca.bind("<FocusIn>", lambda e: busca.delete(0, "end")
                if busca.get().startswith("🔍") else None)
     busca.focus_set()
-    tela = tk.Canvas(r, bg="#101828", highlightthickness=0)
+    tela = tk.Canvas(r, bg="#0d1626", highlightthickness=0)
     barra = tk.Scrollbar(r, orient="vertical", command=tela.yview)
-    corpo = tk.Frame(tela, bg="#101828")
+    corpo = tk.Frame(tela, bg="#0d1626")
     corpo.bind("<Configure>",
                lambda e: tela.configure(scrollregion=tela.bbox("all")))
     tela.create_window((0, 0), window=corpo, anchor="nw", width=1000)
@@ -524,22 +533,22 @@ def app_biblioteca():
 
     def celula(pai, chave, linha, coluna):
         nome, _c, cmd, _t = APP_BY_KEY[chave]
-        f = tk.Frame(pai, bg="#1a2740", highlightbackground="#2b3a5c",
+        f = tk.Frame(pai, bg="#16233c", highlightbackground="#2e4468",
                      highlightthickness=1)
         f.grid(row=linha, column=coluna, sticky="nsew", padx=6, pady=6)
         ph = icone_app(chave, 56)
         if ph:
             refs.append(ph)
-            tk.Button(f, image=ph, relief="flat", bg="#1a2740", bd=0,
+            tk.Button(f, image=ph, relief="flat", bg="#16233c", bd=0,
                       cursor="hand2", highlightthickness=0,
-                      activebackground="#1a2740",
+                      activebackground="#16233c",
                       command=lambda c=chave: (abrir_app(c), r.destroy())).pack(pady=(12, 2))
         else:
             tk.Button(f, text=nome[0], font=("Noto Sans", 26, "bold"),
-                      relief="flat", bg="#1a2740", fg="white", bd=0,
+                      relief="flat", bg="#16233c", fg="white", bd=0,
                       cursor="hand2",
                       command=lambda c=chave: (abrir_app(c), r.destroy())).pack(pady=(12, 2))
-        tk.Label(f, text=nome, font=("Noto Sans", 10, "bold"), bg="#1a2740",
+        tk.Label(f, text=nome, font=("Noto Sans", 10, "bold"), bg="#16233c",
                  fg="white").pack(pady=(0, 10))
 
     def desenhar(*_):
@@ -555,7 +564,7 @@ def app_biblioteca():
             grupos = [("Resultados", achados)] if achados else []
             if not achados:
                 tk.Label(corpo, text="Nenhum aplicativo encontrado.",
-                         font=("Noto Sans", 13), bg="#101828",
+                         font=("Noto Sans", 13), bg="#0d1626",
                          fg="#aebad0").pack(pady=40)
         else:
             sugestoes = recentes() or ["spotify", "canva", "notas",
@@ -564,9 +573,9 @@ def app_biblioteca():
                      [(g, c) for g, c in CATEGORIAS if c]
         for grupo, chaves in grupos:
             tk.Label(corpo, text=grupo, font=("Noto Sans", 16, "bold"),
-                     bg="#101828", fg="white").pack(anchor="w", padx=8,
+                     bg="#0d1626", fg="white").pack(anchor="w", padx=8,
                                                      pady=(14, 2))
-            grade = tk.Frame(corpo, bg="#101828")
+            grade = tk.Frame(corpo, bg="#0d1626")
             grade.pack(fill="x", padx=2)
             for col in range(6):
                 grade.columnconfigure(col, weight=1, minsize=150)
@@ -752,7 +761,7 @@ def app_spotlight():
     largura = 680
     x = (r.winfo_screenwidth() - largura) // 2
     r.geometry(f"{largura}x120+{x}+90")
-    FUNDO, LINHA, TEXTO, SUB, SEL = "#2b2b30", "#45454d", "#f5f5f7", "#aeaeb2", "#0a5cff"
+    FUNDO, LINHA, TEXTO, SUB, SEL = "#f2f2f7", "#dcdce6", "#1d1d1f", "#6e6e73", "#0a84ff"
     r.configure(bg=FUNDO)
     topo = tk.Frame(r, bg=FUNDO); topo.pack(fill="x", padx=22, pady=(18, 8))
     tk.Label(topo, text="🔍", font=("Noto Sans", 20), bg=FUNDO,
@@ -874,6 +883,10 @@ def app_spotlight():
             cor = SEL if i == sel[0] else FUNDO
             for w in linha._pecas:
                 w.configure(bg=cor)
+            linha._pecas[3].configure(
+                fg="white" if i == sel[0] else TEXTO)
+            linha._pecas[4].configure(
+                fg="#d6e9ff" if i == sel[0] else SUB)
 
     def selecionar(i):
         if itens:
@@ -920,12 +933,12 @@ def app_muse(modo_inicial="spotlight"):
 def muse_setup(pai=None):
     import tkinter as tk
     r=tk.Toplevel(pai) if pai else janela("Configurar Muse",720,640)
-    r.title("Configurar Muse"); r.geometry("720x640"); r.configure(bg="#f5f5f7")
+    r.title("Configurar Muse"); r.geometry("720x640"); r.configure(bg="#f2f2f7")
     cfg=muse_config()
     tk.Label(r,text="Configurar o Muse",font=("Noto Sans",24,"bold"),
-             bg="#f5f5f7",fg="#1d1d1f").pack(pady=(22,4))
+             bg="#f2f2f7",fg="#1d1d1f").pack(pady=(22,4))
     tk.Label(r,text="Escolha como o agente pensa. Dá pra trocar quando quiser.",
-             font=("Noto Sans",12),bg="#f5f5f7",fg="#6e6e73").pack()
+             font=("Noto Sans",12),bg="#f2f2f7",fg="#6e6e73").pack()
     modo=tk.StringVar(value=cfg.get("modo","offline"))
     opcoes=[("offline","Offline (já funciona)","Abre apps, calcula, pesquisa, lembretes. Sem chave, sem download."),
             ("nuvem","Nuvem grátis (recomendado)","Groq, Gemini ou OpenRouter com sua chave grátis. Conversa de verdade."),
@@ -937,24 +950,24 @@ def muse_setup(pai=None):
                        bg="white",fg="#1d1d1f",activebackground="white").pack(anchor="w",padx=14,pady=(10,0))
         tk.Label(f,text=desc,font=("Noto Sans",11),bg="white",fg="#6e6e73").pack(anchor="w",padx=36,pady=(0,10))
     prov=tk.StringVar(value=cfg.get("provedor","groq"))
-    bar=tk.Frame(r,bg="#f5f5f7"); bar.pack(fill="x",padx=30,pady=8)
-    tk.Label(bar,text="Nuvem:",font=("Noto Sans",12,"bold"),bg="#f5f5f7").pack(side="left")
+    bar=tk.Frame(r,bg="#f2f2f7"); bar.pack(fill="x",padx=30,pady=8)
+    tk.Label(bar,text="Nuvem:",font=("Noto Sans",12,"bold"),bg="#f2f2f7").pack(side="left")
     for p in ["groq","gemini","openrouter"]:
-        tk.Radiobutton(bar,text=p.capitalize(),variable=prov,value=p,bg="#f5f5f7",
-                       font=("Noto Sans",12),activebackground="#f5f5f7").pack(side="left",padx=6)
+        tk.Radiobutton(bar,text=p.capitalize(),variable=prov,value=p,bg="#f2f2f7",
+                       font=("Noto Sans",12),activebackground="#f2f2f7").pack(side="left",padx=6)
     chave=tk.Entry(r,font=("Noto Sans",12),relief="flat",bg="white",show="•",
                    highlightthickness=1,highlightbackground="#d2d2d7")
     chave.pack(fill="x",padx=30,ipady=9)
     if cfg.get("chave"): chave.insert(0,cfg["chave"])
     tk.Label(r,text="Cole sua chave grátis aqui. Ela fica salva só neste computador.",
-             font=("Noto Sans",11),bg="#f5f5f7",fg="#6e6e73").pack(pady=6)
-    status=tk.Label(r,text="",font=("Noto Sans",12,"bold"),bg="#f5f5f7",fg="#248a3d")
+             font=("Noto Sans",11),bg="#f2f2f7",fg="#6e6e73").pack(pady=6)
+    status=tk.Label(r,text="",font=("Noto Sans",12,"bold"),bg="#f2f2f7",fg="#248a3d")
     status.pack()
     def salvar():
         novo={"modo":modo.get(),"provedor":prov.get(),"chave":chave.get().strip(),
               "modelo_local":cfg.get("modelo_local","llama3.2:1b")}
         muse_salvar(novo); status.config(text="Salvo! O Muse já usa essa configuração. ✅")
-    bar2=tk.Frame(r,bg="#f5f5f7"); bar2.pack(pady=14)
+    bar2=tk.Frame(r,bg="#f2f2f7"); bar2.pack(pady=14)
     botao(bar2,"Salvar",salvar).pack(side="left",padx=5)
     botao(bar2,"Instalar modelo local",lambda: sh(
         f'xfce4-terminal --hold -e bash "{PROJ}/instalar-muse-local.sh"'),

@@ -241,7 +241,9 @@ escolha de memoria virtual e modo desempenho/visual/game.
   Multitarefa e Gestos, Busca/Spotlight, Memória Virtual até
   16 GB, modos Desempenho/Visual/Game, Atualizações pelo GitHub);
   o que não existe aqui (Celular, Apple Pencil, Face ID, iCloud,
-  Carteira/Apple Pay, Siri) aparece como indisponível.
+  Carteira/Apple Pay, Siri, saúde da bateria) nem aparece no menu
+  desde a v9.3 — Ajustes só mostra o que funciona de verdade, com
+  sliders/switches/segmentados em Liquid Glass.
 - Instalação padrão mais leve: sem navegador/calculadora/tema
   duplicados; pesados ficam no `instalar-pesados.sh`.
 - UTM SE: use `computador-retro-utm-se-v7.zip` (máquina

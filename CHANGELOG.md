@@ -1,5 +1,29 @@
 # Novidades do Computador Retrô
 
+## v9.3 — 2026-12-15
+
+- **Menos Linux, mais delicado**: Ajustes todo arredondado, com
+  **sliders em Liquid Glass** (trilho de vidro, preenchimento azul
+  com brilho, bolinha redonda com sombra que cresce ao arrastar),
+  **switches estilo iOS** que deslizam animados, **controles
+  segmentados** com a pílula branca deslizando, cartões arredondados
+  com sombra suave, sidebar com pílula de seleção e busca em pílula.
+- **Fora o que não existe aqui**: **Apple Pencil**, Celular, Acesso
+  Pessoal, Modo Avião, Siri e Inteligência, iCloud, Carteira e
+  Apple Pay, App Store, Tempo de Uso, Senhas do iCloud e **saúde da
+  bateria** sumiram dos Ajustes. O UTM não entrega a bateria do
+  iPad pra máquina, então não há de onde tirar esse número — a
+  seção Bateria só aparece se o aparelho tiver bateria de verdade.
+- Ajustes só com o que funciona: Wi-Fi e Bluetooth mostram o estado
+  real (sem botão falso), **Código de Bloqueio** sem Face ID falso,
+  Privacidade sem permissões falsas, Central de Controle só com
+  atalhos reais.
+- Biblioteca de Aplicativos com busca em pílula de vidro, Spotlight
+  claro estilo Apple, botões em pílula e cartões de vidro nos apps
+  (Notas, Calculadora com brilho nos botões, etc.).
+- Ícones originais, dock escondida (mouse bem embaixo), ponteiro
+  MacBook e wallpaper aurora continuam.
+
 ## v9.2 — 2026-12-15
 
 - **Biblioteca de Aplicativos** no lugar da aba de apps/Launchpad,

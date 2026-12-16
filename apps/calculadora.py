@@ -41,7 +41,10 @@ class Calculadora(tk.Tk):
                 cor = {"num": NUM, "zero": NUM, "func": FUNC, "op": OP}[tipo]
                 cor_txt = {"num": NUM_TXT, "zero": NUM_TXT,
                            "func": FUNC_TXT, "op": OP_TXT}[tipo]
+                canvas.create_oval(2, 4, largura - 2, 54, fill="#101012", outline="")
                 canvas.create_oval(2, 2, largura - 2, 52, fill=cor, outline="")
+                canvas.create_oval(10, 5, largura - 22, 20, fill=cor,
+                                   outline="")  # brilho de vidro
                 if tipo == "zero":
                     canvas.create_rectangle(36, 2, largura - 36, 52, fill=cor, outline="")
                     canvas.create_text(36, 27, text=texto, fill=cor_txt,
