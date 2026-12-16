@@ -102,3 +102,16 @@ Telefone são apps do próprio sistema. O Firefox é o oficial.
 "me lembra de imprimir o chaveiro". Em **Configurar Muse** você
 escolhe offline (já funciona), nuvem grátis com a sua chave
 (Groq/Gemini/OpenRouter) ou modelo local leve.
+
+
+## v10: Ilha Dinâmica e AirDrop
+
+- **Ilha Dinâmica**: pílula preta no topo da tela que expande para
+  notificação, música, timer, atualização, Muse pensando e
+  progresso do AirDrop. Para **desativar** ou mudar tamanho/posição:
+  **Ajustes > Ilha Dinâmica**.
+- **AirDrop**: o AirDrop nativo da Apple é fechado e não conversa
+  com Linux/UTM. Aqui ele funciona pelo **LocalSend** (gratuito na
+  App Store): mesmo Wi-Fi, abra o app AirDrop aqui e o LocalSend no
+  iPhone/iPad, escolha o arquivo e envie — ou receba, os arquivos
+  chegam em `Downloads/AirDrop`.

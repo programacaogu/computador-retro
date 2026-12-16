@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v9.3: apps padrao estilo MacBook, Biblioteca de Aplicativos no
+"""v10: apps padrao estilo MacBook, Biblioteca de Aplicativos no
 lugar da aba de apps, dock que so aparece com o mouse bem embaixo,
 ponteiro estilo MacBook, Spotlight igual ao da Apple com o Muse.
 Uso: aplicar-visual-macbook-v9.py [HOME]"""
@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(PROJ, "apps"))
 from apps_v9 import APPS  # registro oficial dos apps
 
 DOCK = ["biblioteca","arquivos","firefox","notas","spotify","youtube","gmail",
-        "maps","chatgpt","canva","galeria","jogos","calculadora","ajustes","muse"]
+        "maps","chatgpt","canva","airdrop","galeria","jogos","calculadora","ajustes","muse"]
 NOMES_EXTRA = {"biblioteca": ("Biblioteca", f'python3 "{PROJ}/apps/apps_v9.py" biblioteca'),
                "spotlight": ("Spotlight", f'python3 "{PROJ}/apps/apps_v9.py" spotlight')}
 
@@ -93,7 +93,12 @@ def main():
               f"Exec=sh -c 'test -f ~/.config/computador-retro/muse.json || "
               f"python3 \"{PROJ}/apps/apps_v9.py\" configurar-muse'\n"
               "X-GNOME-Autostart-enabled=true\n")
-    print("v9.3 aplicado: Biblioteca de Aplicativos, dock escondida "
+    # Ilha Dinamica (v10): pílula no topo, desativável nos Ajustes
+    write(".config/autostart/ilha-dinamica.desktop",
+          "[Desktop Entry]\nType=Application\nName=Ilha Dinâmica\n"
+          f"Exec=python3 \"{PROJ}/apps/ilha.py\"\n"
+          "X-GNOME-Autostart-enabled=true\n")
+    print("v10 aplicado: Biblioteca de Aplicativos, dock escondida "
           "(mouse embaixo), ponteiro MacBook, Spotlight com o Muse")
 
 if __name__ == "__main__":

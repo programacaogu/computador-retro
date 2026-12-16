@@ -50,6 +50,7 @@ APPS = [
  ("Terminal","terminal","xfce4-terminal","nativo"),
  ("Unity","unity",py("unity"),"instalador"),
  ("Canva","canva",f'"{PROJ}/abrir-canva"',"web"),
+ ("AirDrop","airdrop",f'python3 "{PROJ}/apps/airdrop.py"',"nativo"),
  ("Muse","muse",py("muse"),"agente"),
 ]
 APP_BY_KEY = {a[1]: a for a in APPS}
@@ -61,7 +62,7 @@ CATEGORIAS = [
                     "gmail", "atalhos", "ajustes"]),
  ("Criatividade", ["canva", "galeria", "camera", "unity"]),
  ("Entretenimento", ["spotify", "youtube", "jogos"]),
- ("Social", ["telefone", "gmail", "chatgpt"]),
+ ("Social", ["telefone", "gmail", "chatgpt", "airdrop"]),
  ("Utilitários", ["calculadora", "relogio", "clima", "traduzir",
                   "maps", "terminal", "firefox", "muse"]),
 ]
@@ -616,7 +617,8 @@ SINONIMOS = {"ajustes":"ajustes","configuracoes":"ajustes","configurações":"aj
  "camera":"camera","câmera":"camera","telefone":"telefone","terminal":"terminal",
  "unity":"unity","chatgpt":"chatgpt","chat":"chatgpt","spotify":"spotify",
  "youtube":"youtube","gmail":"gmail","canva":"canva","firefox":"firefox",
- "atalhos":"atalhos","notas":"notas","galeria":"galeria","muse":"muse"}
+ "atalhos":"atalhos","notas":"notas","galeria":"galeria","muse":"muse",
+ "airdrop":"airdrop","localsend":"airdrop","arquivo pelo wifi":"airdrop"}
 
 def agente_offline(texto):
     """Agente basico que funciona sem chave e sem download. Retorna resposta."""
@@ -982,7 +984,8 @@ def main():
              "unity":app_unity,"launchpad":app_biblioteca,
              "biblioteca":app_biblioteca,"spotlight":app_spotlight,
              "muse":lambda: app_muse(sys.argv[2] if len(sys.argv)>2 else "spotlight"),
-             "configurar-muse":lambda: app_muse("configurar")}
+             "configurar-muse":lambda: app_muse("configurar"),
+             "airdrop":lambda: sh(f'python3 "{PROJ}/apps/airdrop.py"')}
     if app in funcoes: funcoes[app]()
     elif app in APP_BY_KEY: abrir_app(app)
     else: print("App desconhecido:",app); sys.exit(1)

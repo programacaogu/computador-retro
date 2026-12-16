@@ -1,15 +1,14 @@
 {
  "branch": "main",
  "canal": "estavel",
- "data": "2026-12-15",
- "nome": "v9.3",
+ "data": "2026-12-16",
+ "nome": "v10",
  "novidades": [
-  "Menos Linux, mais delicado: Ajustes arredondados com sliders, switches e segmentados em Liquid Glass de verdade (trilho de vidro, bolinha com sombra, pilula que desliza)",
-  "Fora o que nao existe neste sistema: Apple Pencil, Celular, Acesso Pessoal, Siri, iCloud, Carteira/Apple Pay, App Store, Tempo de Uso e saude da bateria (o UTM nao entrega a bateria do iPad) sumiram dos Ajustes",
-  "Ajustes so com o que funciona: Wi-Fi/Bluetooth mostram o estado real, Bateria so aparece se o aparelho tiver bateria, Codigo de Bloqueio sem Face ID falso, Privacidade sem permissoes falsas",
-  "Biblioteca de Aplicativos com busca em pilula de vidro, Spotlight claro estilo Apple, botoes em pilula e cartoes arredondados com sombra suave nos apps",
-  "Icones originais, dock escondida (mouse bem embaixo), ponteiro MacBook e wallpaper aurora continuam"
+  "Visual igual ao macOS moderno: menu e dock de vidro, janelas arredondadas com semaforo, sliders e switches Liquid Glass, Biblioteca de Aplicativos, Spotlight da Apple, icones originais, aurora e ponteiro Mac",
+  "Ilha Dinamica no topo da tela: expande para notificacao, musica, timer, atualizacao, Muse pensando e progresso do AirDrop; da para desativar e mudar tamanho/posicao em Ajustes > Ilha Dinamica",
+  "AirDrop de verdade pelo LocalSend (gratuito e codigo aberto): enviar e receber arquivos pelo Wi-Fi com iPhone/iPad usando o app LocalSend; o AirDrop nativo da Apple e fechado (AWDL) e nao conversa com Linux/UTM",
+  "Sem ajustes falsos: so o que funciona neste sistema"
  ],
  "repositorio": "programacaogu/computador-retro",
- "versao": "9.3.0"
+ "versao": "10.0.0"
 }

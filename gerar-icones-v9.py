@@ -23,7 +23,8 @@ MARCA = ["spotify", "canva", "maps", "chatgpt", "youtube", "gmail",
 SISTEMA = ["notas", "lembretes", "atalhos", "ajustes", "arquivos",
            "calculadora", "calendario", "camera", "galeria", "jogos",
            "relogio", "clima", "telefone", "traduzir", "terminal",
-           "muse", "launchpad", "biblioteca", "navegador", "fotos", "musica"]
+           "muse", "launchpad", "biblioteca", "navegador", "fotos", "musica",
+           "airdrop"]
 
 def fonte(s, bold=True):
     for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
@@ -162,6 +163,13 @@ def sistema(chave, s=512):
         w = max(4, s//56)
         d.ellipse([s*.30, s*.10, s*.70, s*.90], outline=W, width=w)
         d.line([(s*.10, c), (s*.90, c)], fill=W, width=w)
+    elif chave == "airdrop":  # arcos azuis + triangulo, estilo AirDrop
+        d.rounded_rectangle([s*.08, s*.08, s*.92, s*.92], radius=s//5, fill=W)
+        azul = (10, 132, 255, 255)
+        for raio in (.36, .26, .16):
+            d.arc([c-s*raio, c-s*raio, c+s*raio, c+s*raio], start=200, end=340,
+                  fill=azul, width=max(8, s//26))
+        d.polygon([(c-s*.13, s*.78), (c+s*.13, s*.78), (c, s*.52)], fill=azul)
     elif chave == "musica":  # circulo rosa, nota branca
         d.ellipse([s*.08, s*.08, s*.92, s*.92], fill=(250, 45, 85, 255))
         d.text((c, c), "♪", font=fonte(int(s*.56)), fill=W, anchor="mm")

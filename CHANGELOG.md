@@ -1,5 +1,34 @@
 # Novidades do Computador Retrô
 
+## v10 — 2026-12-16
+
+- **Visual igual ao macOS moderno** (o "macOS 27" que o Gustavo
+  pediu): dock de vidro que só aparece com o mouse bem embaixo,
+  janelas arredondadas com semáforo, sliders/switches/segmentados
+  em Liquid Glass, Biblioteca de Aplicativos, Spotlight igual ao da
+  Apple com o Muse, ícones originais, wallpaper aurora e ponteiro
+  estilo MacBook. Nada de ajuste falso.
+- **Ilha Dinâmica** (`apps/ilha.py`): pílula preta no topo-centro
+  que expande suave para **notificação, música tocando, timer,
+  atualização, Muse pensando e progresso do AirDrop**, e volta a
+  encolher sozinha. **Dá pra desativar** em
+  **Ajustes > Ilha Dinâmica**, onde também muda o **tamanho**
+  (pequena/normal/grande) e a **posição** (topo/embaixo), com
+  botões de teste.
+- **AirDrop de verdade** (`apps/airdrop.py`, ícone na dock e na
+  Biblioteca, seção em Ajustes): o AirDrop nativo da Apple usa um
+  protocolo fechado (AWDL) que **não conversa com Linux nem com
+  máquina virtual** — nenhum sistema fora da Apple consegue usar
+  ele. O jeito real é o **LocalSend**, app gratuito e de código
+  aberto: instale no iPhone/iPad, abra os dois no mesmo Wi-Fi e
+  eles se enxergam para **enviar e receber arquivos de verdade**
+  (descoberta multicast + transferência pelo protocolo aberto do
+  LocalSend v2, progresso na Ilha Dinâmica, recebidos em
+  `Downloads/AirDrop`). Testado enviando um arquivo entre duas
+  instâncias e conferindo o arquivo recebido byte a byte.
+- Quem importar o pacote UTM v9 já recebe a v10 pelo atualizador
+  do GitHub na primeira entrada.
+
 ## v9.3 — 2026-12-15
 
 - **Menos Linux, mais delicado**: Ajustes todo arredondado, com

@@ -267,3 +267,16 @@ grátis com a sua chave (Groq/Gemini/OpenRouter) ou modelo local
 leve via Ollama. Telefone não tem chip no UTM SE (chamadas pela
 internet), a câmera não é passada pra VM e o Unity Hub instala sob
 pedido por ser grande.
+
+
+## v10: Ilha Dinâmica e AirDrop
+
+- **Ilha Dinâmica**: pílula preta no topo da tela que expande para
+  notificação, música, timer, atualização, Muse pensando e
+  progresso do AirDrop. Para **desativar** ou mudar tamanho/posição:
+  **Ajustes > Ilha Dinâmica**.
+- **AirDrop**: o AirDrop nativo da Apple é fechado e não conversa
+  com Linux/UTM. Aqui ele funciona pelo **LocalSend** (gratuito na
+  App Store): mesmo Wi-Fi, abra o app AirDrop aqui e o LocalSend no
+  iPhone/iPad, escolha o arquivo e envie — ou receba, os arquivos
+  chegam em `Downloads/AirDrop`.

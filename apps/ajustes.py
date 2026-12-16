@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ajustes v9.3 do Computador Retro, em portugues.
+"""Ajustes v10 do Computador Retro, em portugues.
 
 Visual delicado e arredondado, Liquid Glass de verdade (sliders,
 switches e segmentados de vidro), menos cara de Linux. A barra
@@ -18,7 +18,9 @@ CONFIG_DIR = os.path.expanduser("~/.config/computador-retro")
 CONFIG = os.path.join(CONFIG_DIR, "config.json")
 PADRAO = {"memoria_virtual_gb": 4, "modo": "visual", "configurado": False,
           "atualizacoes_automaticas": True, "aparencia": "claro",
-          "liquid_glass": "transparente", "tamanho_texto": 12}
+          "liquid_glass": "transparente", "tamanho_texto": 12,
+          "ilha_dinamica": True, "ilha_tamanho": "normal",
+          "ilha_posicao": "topo"}
 
 def ler_config():
     dados = dict(PADRAO)
@@ -123,6 +125,8 @@ SECOES += [
     ("controle", "Central de Controle", "#8e8e93", "Atalhos rápidos que funcionam"),
     ("tela", "Tela e Brilho", "#0a84ff", "Brilho e bloqueio automático"),
     ("inicio", "Tela de Início", "#bf5af2", "Ícones e dock"),
+    ("ilha", "Ilha Dinâmica", "#1d1d1f", "Pílula de avisos no topo da tela"),
+    ("airdrop", "AirDrop", "#0a84ff", "Enviar e receber pelo Wi-Fi (LocalSend)"),
     ("multitarefa", "Multitarefa e Gestos", "#8e8e93", "Janelas e Stage Manager"),
     ("busca", "Busca", "#8e8e93", "Spotlight com o Muse"),
     ("papel", "Papel de Parede", "#64d2ff", "Fundo da área de trabalho"),
@@ -498,6 +502,61 @@ class Ajustes(tk.Tk):
         self._toggle(c, "dock_visivel", "Mostrar Dock", "Dock Liquid Glass embaixo.", True)
         self._toggle(c, "biblioteca_apps", "Biblioteca de Apps",
                      "Apps organizados por categoria, estilo App Library.", True)
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+
+
+    def _sec_ilha(self, corpo):
+        c = self._cartao(corpo, "Ilha Dinâmica")
+        self._toggle(c, "ilha_dinamica", "Ilha Dinâmica",
+                     "Pílula preta no topo que expande para notificações, "
+                     "música, timer, atualização, Muse e progresso do "
+                     "AirDrop. Desligue aqui se não quiser.", True,
+                     ao_mudar=self._aplicar_ilha)
+        self._radio(c, "ilha_tamanho",
+                    [("pequena", "Pequena"), ("normal", "Normal"),
+                     ("grande", "Grande")], lambda _v: self._aplicar_ilha(True))
+        self._radio(c, "ilha_posicao",
+                    [("topo", "No topo"), ("baixo", "Embaixo")],
+                    lambda _v: self._aplicar_ilha(True))
+        tk.Frame(c, bg=self.CARD, height=6).pack()
+        c2 = self._cartao(corpo, "Testar")
+        self._botao(c2, "Testar notificação", lambda: self._ilha_evento(
+            "notificar", "Lembrete", "Hora de testar a Ilha Dinâmica"))
+        self._botao(c2, "Testar música", lambda: self._ilha_evento(
+            "musica", "Tocando agora", "Sua música favorita"))
+        self._botao(c2, "Testar AirDrop", lambda: self._ilha_evento(
+            "airdrop", "65", "foto.jpg"))
+        tk.Frame(c2, bg=self.CARD, height=6).pack()
+
+    def _aplicar_ilha(self, ligado):
+        # reinicia a ilha com a nova configuracao (ou desliga de vez)
+        subprocess.run(["pkill", "-f", "apps/ilha.py"], capture_output=True)
+        if ligado and self.cfg.get("ilha_dinamica", True):
+            subprocess.Popen(["python3", os.path.join(
+                self._proj(), "apps", "ilha.py")],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True)
+
+    def _ilha_evento(self, *args):
+        if self.cfg.get("ilha_dinamica", True):
+            subprocess.Popen(["python3", os.path.join(
+                self._proj(), "apps", "ilha.py")] + list(args))
+
+    def _sec_airdrop(self, corpo):
+        c = self._cartao(corpo, "AirDrop pelo Wi-Fi")
+        self._info(c, "Como funciona", "LocalSend (gratuito, código aberto)")
+        self._info(c, "Nome deste aparelho", "Computador Retrô")
+        self._info(c, "Recebidos em", "Downloads/AirDrop")
+        self._texto(c, "O AirDrop nativo da Apple usa um protocolo fechado "
+                       "que não conversa com Linux nem com máquina virtual "
+                       "— nenhum sistema fora da Apple consegue usar ele. "
+                       "O jeito de verdade é o LocalSend: instale o app "
+                       "gratuito no iPhone/iPad, abra os dois no mesmo "
+                       "Wi-Fi e eles se enxergam para enviar e receber "
+                       "arquivos, com o progresso na Ilha Dinâmica.",
+                    tamanho=11)
+        self._botao(c, "Abrir o AirDrop", lambda: subprocess.Popen(
+            ["python3", os.path.join(self._proj(), "apps", "airdrop.py")]))
         tk.Frame(c, bg=self.CARD, height=6).pack()
 
     def _sec_multitarefa(self, corpo):
