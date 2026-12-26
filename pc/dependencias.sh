@@ -32,12 +32,22 @@ DPKG_BIN="${RETRO_DPKG_BIN:-dpkg-query}"
 CONFIG_DIR="$HOME/.config/computador-retro"
 
 # Grupos separados por espaço; alternativas por | (nome muda entre
-# Mint 21/22: libfuse2 x libfuse2t64 etc). Grupo sem candidato
-# nesta distro é pulado com registro, nunca derruba o conjunto.
-GRUPOS="python3 python3-tk python3-pil python3-pil.imagetk python3-numpy
-scrot xclip xsel xdotool wmctrl x11-utils libnotify-bin
-plank fonts-noto papirus-icon-theme materia-gtk-theme curl xdg-utils
-librsvg2-common dconf-cli thunar mousepad xfce4-terminal eog
+# Mint 21/Ubuntu 22.04 e Mint 22/Ubuntu 24.04 t64: libfuse2 x
+# libfuse2t64, libgtk-3-0 x libgtk-3-0t64, webkit 4.0 x 4.1,
+# soup 2.4 x 3.0 etc -- os dois nomes mapeados em cada grupo).
+# Grupo sem candidato nesta distro é pulado em silêncio (só
+# registro), nunca derruba o conjunto e nunca vira erro pro
+# Gustavo: relato 2026-12-26 19:55, "matéria hífen GTK hífen...
+# sem pacote nesta distro, e aí, o que eu faço?" -- era o
+# materia-gtk-theme, nome único sem alternativa, que no Mint
+# dele não tem candidato; a conferência final contava ele como
+# falta e o instalador terminava em ERRO mesmo com tudo o resto
+# instalado. Tema/ícone/fonte e apps de reserva são OPCIONAIS:
+# instalam numa transação separada, depois dos essenciais, e
+# faltar um deles não bloqueia nem reprova o conjunto.
+GRUPOS_ESSENCIAIS="python3 python3-tk python3-pil python3-pil.imagetk
+python3-numpy scrot xclip xsel xdotool wmctrl x11-utils libnotify-bin
+curl xdg-utils librsvg2-common dconf-cli
 libfuse2t64|libfuse2 libwebkit2gtk-4.1-0|libwebkit2gtk-4.0-37
 libsoup-3.0-0|libsoup2.4-1 libgtk-3-0t64|libgtk-3-0 libegl1 libgl1
 libcurl4t64|libcurl4 libssl3t64|libssl3 libgstreamer1.0-0
@@ -45,7 +55,11 @@ libgstreamer-plugins-base1.0-0 libasound2t64|libasound2 libxkbcommon0
 libdbus-1-3 libfontconfig1 libfreetype6 libpng16-16t64|libpng16-16
 libjpeg-turbo8 libtiff6|libtiff5 libwebp7|libwebp6 libsecret-1-0
 libnotify4 libayatana-appindicator3-1|libappindicator3-1 libusb-1.0-0
-libudev1 flatpak packagekit mintinstall icoutils aapt wine wine64 wine32:i386"
+libudev1 wine wine64 wine32:i386"
+GRUPOS_OPCIONAIS="plank fonts-noto papirus-icon-theme|mint-x-icons|mint-y-icons
+materia-gtk-theme|mint-themes thunar mousepad xfce4-terminal eog
+flatpak packagekit mintinstall icoutils aapt"
+GRUPOS="$GRUPOS_ESSENCIAIS $GRUPOS_OPCIONAIS"
 
 instalado() {
   "$DPKG_BIN" -W -f='${Status}' "$1" 2>/dev/null \
@@ -67,11 +81,37 @@ faltantes() {
   # comando não existe (o instalador adiciona o repo oficial).
   command -v waydroid >/dev/null 2>&1 || echo "waydroid"
 }
+# Nome que existe nesta distro, ou vazio se nenhum candidato.
+# Consultado ANTES de montar a transação: nome inexistente
+# nunca entra no apt, então nunca derruba a instalação.
+candidato() {
+  local pacote
+  for pacote in $(echo "$1" | tr '|' ' '); do
+    if "$APTCACHE_BIN" policy "$pacote" 2>/dev/null \
+         | grep -qiE 'Candidate: [^(]|Candidato: [^(]'; then
+      echo "$pacote"; return 0
+    fi
+  done
+  return 1
+}
+eh_opcional() {
+  case " $GRUPOS_OPCIONAIS " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
 
 case "$MODO" in
   --conferir)
-    FALTA="$(faltantes)"
-    [ -n "$FALTA" ] && printf '%s\n' "$FALTA"
+    # Só conta o que dá pra instalar nesta distro: grupo sem
+    # candidato (ex.: materia-gtk-theme no Mint dele) não é
+    # "falta" -- senão toda atualização pediria senha de novo
+    # por um pacote que nem existe aqui.
+    FALTA=""
+    for grupo in $(faltantes); do
+      if [ "$grupo" = "waydroid" ] || candidato "$grupo" >/dev/null; then
+        FALTA="$FALTA$grupo
+"
+      fi
+    done
+    [ -n "$FALTA" ] && printf '%s' "$FALTA"
     [ -z "$FALTA" ]
     exit $?
     ;;
@@ -132,7 +172,11 @@ def trabalhador(senha_txt):
     if proc.returncode == 0:
         fila.put(("sucesso", "Tudo instalado e conferido. Bambu, .exe e .apk já abrem direto."))
     else:
-        fila.put(("erro", "Não consegui instalar tudo. Últimas linhas:\n" + "\n".join(ultimas[-5:])))
+        fila.put(("erro", "Não consegui instalar tudo agora. "
+                  "Você não precisa fazer nada: o sistema segue "
+                  "funcionando, e na próxima atualização eu tento "
+                  "de novo. Se algum app não abrir, me manda foto "
+                  "desta janela.\n" + "\n".join(ultimas[-5:])))
 def instalar():
     txt = senha.get()
     if not txt:
@@ -205,23 +249,23 @@ echo "Atualizando a lista de pacotes..."
 $SUDO env DEBIAN_FRONTEND=noninteractive "$APT_BIN" update \
   || echo "AVISO: apt update falhou; tentando com a lista atual."
 
-ESCOLHIDOS=""; SEM_NOME=""
+ESCOLHIDOS=""; ESCOLHIDOS_OPCIONAIS=""; SEM_NOME=""
 for grupo in $FALTA; do
   [ "$grupo" = "waydroid" ] && continue
-  achado=""
-  for pacote in $(echo "$grupo" | tr '|' ' '); do
-    if "$APTCACHE_BIN" policy "$pacote" 2>/dev/null \
-         | grep -qiE 'Candidate: [^(]|Candidato: [^(]'; then
-      achado="$pacote"; break
-    fi
-  done
+  achado="$(candidato "$grupo" || true)"
   if [ -n "$achado" ]; then
-    ESCOLHIDOS="$ESCOLHIDOS $achado"
+    if eh_opcional "$grupo"; then
+      ESCOLHIDOS_OPCIONAIS="$ESCOLHIDOS_OPCIONAIS $achado"
+    else
+      ESCOLHIDOS="$ESCOLHIDOS $achado"
+    fi
   else
+    # Sem candidato nesta distro: pula em silêncio, só registro
+    # no log. Nunca vira erro, nunca pede ação dele.
     SEM_NOME="$SEM_NOME $grupo"
-    echo "Sem pacote nesta distro (pulando, sem derrubar o resto): $grupo"
   fi
 done
+[ -n "$SEM_NOME" ] && echo "Registro: sem pacote nesta versão do Mint, pulei sem problema:$SEM_NOME. Você não precisa fazer nada."
 
 FALHOU=0
 if [ -n "$ESCOLHIDOS" ]; then
@@ -230,6 +274,15 @@ if [ -n "$ESCOLHIDOS" ]; then
   $SUDO env DEBIAN_FRONTEND=noninteractive \
     "$APT_BIN" install -y --no-install-recommends $ESCOLHIDOS \
     || FALHOU=1
+fi
+# Opcionais depois, transação separada: tema/ícone que falhar
+# ou não existir nunca bloqueia o essencial.
+if [ -n "$ESCOLHIDOS_OPCIONAIS" ]; then
+  echo "Instalando os opcionais (temas, ícones, loja):$ESCOLHIDOS_OPCIONAIS"
+  # shellcheck disable=SC2086
+  $SUDO env DEBIAN_FRONTEND=noninteractive \
+    "$APT_BIN" install -y --no-install-recommends $ESCOLHIDOS_OPCIONAIS \
+    || echo "Registro: algum opcional não instalou; o sistema segue sem ele, sem problema."
 fi
 
 # Android/.apk: Waydroid pelo repositório oficial + imagem GAPPS
@@ -268,12 +321,24 @@ if command -v waydroid >/dev/null 2>&1; then
   fi
 fi
 
-# Conferência real: o que continua faltando depois da transação
-RESTA="$(faltantes | grep -v '^waydroid$' || true)"
+# Conferência real: só reprova essencial que tinha candidato
+# e mesmo assim não instalou. Opcional e grupo sem pacote
+# nesta distro nunca viram erro (era o beco sem saída do
+# materia-gtk-theme, 2026-12-26 19:55).
+RESTA=""
+for grupo in $(faltantes); do
+  [ "$grupo" = "waydroid" ] && continue
+  eh_opcional "$grupo" && continue
+  case " $SEM_NOME " in *" $grupo "*) continue ;; esac
+  RESTA="$RESTA$grupo
+"
+done
 if [ -n "$RESTA" ]; then
-  echo "ERRO: ainda falta depois de instalar:"
-  printf '%s\n' "$RESTA" | sed 's/^/  /'
-  [ -n "$SEM_NOME" ] && echo "(sem pacote nesta distro:$SEM_NOME)"
+  echo "Não consegui instalar tudo agora. Você não precisa fazer"
+  echo "nada: o sistema segue funcionando e na próxima atualização"
+  echo "eu tento de novo. Enquanto isso, algum app (Bambu, .exe ou"
+  echo ".apk) pode não abrir. Faltou:"
+  printf '%s' "$RESTA" | sed 's/^/  /'
   exit 1
 fi
 [ "$FALHOU" = 1 ] && echo "AVISO: alguma etapa falhou (veja acima), mas os pacotes conferiram."

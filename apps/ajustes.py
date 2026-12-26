@@ -6521,6 +6521,67 @@ class Ajustes(tk.Tk):
         except Exception:
             return "Ainda não houve verificação nesta instalação."
 
+    def _pedir_senha_atualizacao(self, resultado):
+        """Senha uma vez só, na própria janela de atualização:
+        as dependências (Bambu, .exe, .apk) instalam durante a
+        atualização, não numa janela separada depois (relato
+        2026-12-26 19:55). A senha fica só na memória."""
+        dialogo = tk.Toplevel(self)
+        dialogo.title("Senha para instalar tudo")
+        dialogo.configure(bg=self.CARD)
+        dialogo.attributes("-topmost", True)
+        dialogo.transient(self)
+        tk.Label(dialogo,
+                 text="Instalar tudo durante a atualização",
+                 font=("Noto Sans", 14, "bold"), bg=self.CARD,
+                 fg=self.TXT).pack(anchor="w", padx=20,
+                                     pady=(16, 4))
+        tk.Label(dialogo,
+                 text="Faltam dependências do sistema (Bambu "
+                      "Studio, programas .exe e Android .apk). "
+                      "Instalo tudo agora, durante esta mesma "
+                      "atualização, com uma senha só — nada de "
+                      "janela depois. Pode demorar e baixar "
+                      "bastante na primeira vez.",
+                 font=("Noto Sans", 11), wraplength=460,
+                 justify="left", bg=self.CARD,
+                 fg=self.TXT).pack(anchor="w", padx=20, pady=4)
+        tk.Label(dialogo, text="Sua senha do PC (fica só na "
+                               "memória):",
+                 font=("Noto Sans", 11), bg=self.CARD,
+                 fg=self.TXT).pack(anchor="w", padx=20,
+                                     pady=(10, 2))
+        campo = tk.Entry(dialogo, show="\u2022",
+                         font=("Noto Sans", 12), width=32)
+        campo.pack(anchor="w", padx=20)
+        campo.focus_set()
+        botoes = tk.Frame(dialogo, bg=self.CARD)
+        botoes.pack(anchor="e", padx=20, pady=(14, 16))
+
+        def responder(valor):
+            resultado["senha"] = valor
+            dialogo.destroy()
+
+        tk.Button(botoes, text="Agora não",
+                  command=lambda: responder("")).pack(
+                      side="left", padx=4)
+        tk.Button(botoes, text="Instalar tudo",
+                  command=lambda: responder(campo.get()),
+                  bg=self.AZUL, fg="white",
+                  font=("Noto Sans", 11, "bold")).pack(
+                      side="left", padx=4)
+        campo.bind("<Return>",
+                   lambda _e: responder(campo.get()))
+        dialogo.protocol("WM_DELETE_WINDOW",
+                         lambda: responder(""))
+        dialogo.update_idletasks()
+        x = max(0, (dialogo.winfo_screenwidth()
+                    - dialogo.winfo_reqwidth()) // 2)
+        y = max(0, (dialogo.winfo_screenheight()
+                    - dialogo.winfo_reqheight()) // 3)
+        dialogo.geometry("+%d+%d" % (x, y))
+        dialogo.grab_set()
+
     def _verificar(self):
         # Bug real 2026-12-26 16:38 (video do Gustavo): o botao
         # so verificava (--check), achava a 10.13.0, e clicar de
@@ -6563,17 +6624,42 @@ class Ajustes(tk.Tk):
                 return
             linhas = []
             try:
+                # Dependencias instalam DURANTE a atualizacao
+                # (relato 2026-12-26 19:55): o atualizador pede
+                # a senha uma vez so, nesta mesma janela, pelo
+                # marcador RETRO_PEDE_SENHA; a senha volta por
+                # uma linha no stdin e fica so na memoria.
+                ambiente = dict(os.environ)
+                ambiente["RETRO_ATUALIZACAO_INTERATIVA"] = "1"
                 proc = subprocess.Popen(
-                    ["bash", script], stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT, text=True, bufsize=1)
+                    ["bash", script], stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, text=True, bufsize=1,
+                    env=ambiente)
                 # download do pacote pode levar minutos em
                 # internet lenta (o script aceita 600s); teto
                 # folgado aqui, sem travar a janela esperando
-                vigia = threading.Timer(900, proc.kill)
+                vigia = threading.Timer(3600, proc.kill)
                 vigia.daemon = True
                 vigia.start()
                 try:
                     for linha in proc.stdout:
+                        if linha.strip() == "RETRO_PEDE_SENHA":
+                            resultado["pede_senha"] = True
+                            resultado["progresso"] = (
+                                "Preciso da sua senha uma vez só "
+                                "pra instalar tudo durante a "
+                                "atualização…")
+                            while "senha" not in resultado:
+                                time.sleep(0.15)
+                            try:
+                                proc.stdin.write(
+                                    resultado.pop("senha") + "\n")
+                                proc.stdin.flush()
+                            except Exception:
+                                pass
+                            resultado.pop("pede_senha", None)
+                            continue
                         linha = limpar(linha)
                         if linha:
                             linhas.append(linha)
@@ -6602,9 +6688,9 @@ class Ajustes(tk.Tk):
             atual = versao_atual()
             if feito == "atualizado-agora":
                 resultado["texto"] = (
-                    f"Atualizado para a versão {remota or atual}. "
-                    "Feche e abra os apps — ou reinicie o PC — "
-                    "pra tudo entrar.")
+                    f"Atualizado para a versão {remota or atual}, "
+                    "com as dependências instaladas durante a "
+                    "própria atualização. Não precisa reiniciar.")
                 resultado["cor"] = "#30d158"
                 resultado["reconstruir"] = True
             elif feito == "atualizado":
@@ -6612,6 +6698,12 @@ class Ajustes(tk.Tk):
                     f"Você já está na versão mais recente "
                     f"({atual}). Nada pra instalar.")
                 resultado["cor"] = "#30d158"
+            elif feito in ("atualizado-com-aviso", "conferencia"):
+                resultado["texto"] = (
+                    estado.get("aviso") or ultima
+                    or "Atualizado, com um aviso no registro.")
+                resultado["cor"] = "#ff9f0a"
+                resultado["reconstruir"] = True
             elif feito == "sem-conexao-ou-repositorio":
                 resultado["texto"] = (
                     "Não consegui pesquisar o GitHub (sem "
@@ -6671,6 +6763,10 @@ class Ajustes(tk.Tk):
                     botao.configure(cursor="hand2")
                     botao.definir_texto("Verificar agora")
                 return
+            if (resultado.get("pede_senha")
+                    and not resultado.get("dialogo_senha")):
+                resultado["dialogo_senha"] = True
+                self._pedir_senha_atualizacao(resultado)
             progresso = resultado.get("progresso", "")
             if progresso.startswith("Baixando a versão"):
                 if not instalando[0] and botao.winfo_exists():

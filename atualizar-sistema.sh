@@ -208,6 +208,81 @@ reiniciar_superficies_rodando() {
   done
   registrar "Superficies reiniciadas pra valer o visual novo:$rodando"
 }
+# Dependências DURANTE a atualização (relato 2026-12-26 19:55:
+# "por que não instala esse trem enquanto está atualizando e tem
+# que ficar depois?"). Antes o autoconserto abria uma janela
+# separada DEPOIS de atualizar, e um pacote sem nome nesta
+# distro (materia-gtk-theme) virava erro sem saída. Agora a
+# instalação é parte do mesmo fluxo: progresso nas mesmas
+# linhas que os Ajustes mostram, senha uma vez só pedida na
+# própria janela de atualização (marcador RETRO_PEDE_SENHA na
+# saída; a senha volta por uma linha no stdin e fica só na
+# memória), e a atualização só termina quando tudo instalou ou
+# o que faltou foi dito em português, sem beco sem saída.
+# $1 = caminho do dependencias.sh (o da versão nova, quando
+# chamado antes de aplicar; o instalado, na conferência).
+DEPS_TENTOU=""
+instalar_dependencias_durante() {
+  # uma tentativa por atualizacao: senha pedida uma vez so,
+  # mesmo com a conferencia rodando de novo depois de aplicar
+  [ -n "$DEPS_TENTOU" ] && return 0
+  DEPS_TENTOU=1
+  local script_deps="$1" faltando_deps=""
+  [ -f "$script_deps" ] || return 0
+  faltando_deps="$(bash "$script_deps" --conferir 2>/dev/null || true)"
+  [ -n "$faltando_deps" ] || return 0
+  registrar "Dependências faltando, instalando durante a atualização (tudo de uma vez): $(printf '%s' "$faltando_deps" | tr '\n' ' ')"
+  if [ -n "${COMPUTADOR_RETRO_SEM_APT:-}" ]; then
+    registrar "Instalação de dependências pulada (COMPUTADOR_RETRO_SEM_APT)."
+    AVISO_REPARO="Faltam dependências do sistema; a instalação automática está desligada neste ambiente. Você não precisa fazer nada."
+    export AVISO_REPARO
+    return 0
+  fi
+  if ! command -v apt-get >/dev/null 2>&1; then
+    AVISO_REPARO="Não achei o instalador de pacotes deste PC, então as dependências (Bambu, .exe, .apk) não instalaram. Você não precisa fazer nada; o sistema segue funcionando e eu tento de novo na próxima atualização."
+    export AVISO_REPARO
+    registrar "$AVISO_REPARO"
+    return 0
+  fi
+  if ! sudo -n true 2>/dev/null; then
+    if [ -n "${RETRO_ATUALIZACAO_INTERATIVA:-}" ]; then
+      # senha na própria janela de atualização, uma vez só
+      echo "RETRO_PEDE_SENHA"
+      local senha=""
+      IFS= read -r senha || senha=""
+      if [ -z "$senha" ]; then
+        AVISO_REPARO="Atualizei o sistema, mas sem a senha não instalei as dependências (Bambu, .exe, .apk). Você não precisa fazer nada agora: na próxima vez que clicar em Verificar agora, peço a senha uma vez e instalo tudo durante a própria atualização."
+        export AVISO_REPARO
+        registrar "$AVISO_REPARO"
+        return 0
+      fi
+      if ! printf '%s\n' "$senha" | sudo -S -v 2>/dev/null; then
+        AVISO_REPARO="A senha não foi aceita, então as dependências (Bambu, .exe, .apk) não instalaram. O sistema atualizou e segue funcionando; na próxima vez que clicar em Verificar agora, tento de novo com a senha certa."
+        export AVISO_REPARO
+        registrar "$AVISO_REPARO"
+        return 0
+      fi
+      senha=""
+    else
+      # boot/sem janela: nada de janela depois; aviso nos
+      # Ajustes e instala no próximo clique, durante.
+      AVISO_REPARO="Faltam dependências do sistema (Bambu, .exe, .apk, App Store). Você não precisa fazer nada agora: na próxima vez que clicar em Verificar agora, peço a senha uma vez e instalo tudo durante a própria atualização."
+      export AVISO_REPARO
+      registrar "$AVISO_REPARO"
+      return 0
+    fi
+  fi
+  registrar "Instalando as dependências agora, durante a atualização..."
+  timeout 3600 bash "$script_deps" --instalar 2>&1 | tee -a "$LOG"
+  if [ "${PIPESTATUS[0]}" -eq 0 ]; then
+    registrar "Dependências instaladas e conferidas durante a atualização."
+  else
+    AVISO_REPARO="Não consegui instalar todas as dependências agora. Você não precisa fazer nada: o sistema segue funcionando, algum app (Bambu, .exe ou .apk) pode não abrir, e na próxima atualização eu tento de novo."
+    export AVISO_REPARO
+    registrar "$AVISO_REPARO"
+  fi
+  return 0
+}
 conferir_e_consertar() {
   local consertos=0 auto="$HOME/.config/autostart" f nome
   mkdir -p "$auto" "$CONFIG_DIR"
@@ -332,48 +407,11 @@ EOF
     fi
   fi
 
-  # Dependencias: JA VEM INSTALADO (relatos 2026-12-26
-  # 19:40/19:42: nada de biblioteca por biblioteca, nada de
-  # surpresa no clique do Bambu/.exe/.apk). Lista unica em
-  # pc/dependencias.sh (Retro + Bambu + Wine + Waydroid/GAPPS +
-  # App Store). Se faltar algo: sudo em cache instala tudo de
-  # uma vez em segundo plano; sem senha em cache, abre a janela
-  # nativa de UMA senha (no maximo uma vez por conjunto faltante
-  # a cada 7 dias se ele disser "agora nao") e o aviso fica nos
-  # Ajustes ate resolver. Nunca terminal, nunca uma por uma.
-  local faltando_deps=""
-  faltando_deps="$(bash "$SCRIPT_DIR/pc/dependencias.sh" --conferir 2>/dev/null || true)"
-  if [ -n "$faltando_deps" ]; then
-    registrar "Autoconserto: dependencias faltando (todas de uma vez): $(printf '%s' "$faltando_deps" | tr '\n' ' ')"
-    if [ -n "${COMPUTADOR_RETRO_SEM_APT:-}" ]; then
-      registrar "Autoconserto: instalacao de dependencias pulada (COMPUTADOR_RETRO_SEM_APT)."
-      AVISO_REPARO="Faltam dependencias do sistema; a instalacao automatica esta desligada neste ambiente."
-      export AVISO_REPARO
-    elif command -v apt-get >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-      if timeout 1800 bash "$SCRIPT_DIR/pc/dependencias.sh" --instalar >>"$LOG" 2>&1; then
-        registrar "Autoconserto: dependencias instaladas todas de uma vez."
-        consertos=$((consertos+1))
-        faltando_deps=""
-      else
-        registrar "Autoconserto: dependencias nao instalaram inteiras (veja o log)."
-      fi
-    fi
-    if [ -n "$faltando_deps" ] && [ -z "${COMPUTADOR_RETRO_SEM_APT:-}" ]; then
-      AVISO_REPARO="Falta instalar dependências do sistema (Bambu, .exe, .apk, App Store). Clique em Instalar tudo que falta: uma senha só, tudo de uma vez."
-      export AVISO_REPARO
-      registrar "Autoconserto: $AVISO_REPARO"
-      local carimbo="$CONFIG_DIR/deps-janela-$(printf '%s' "$faltando_deps" | md5sum | cut -c1-12)"
-      local agora_epoch carimbo_epoch
-      agora_epoch="$(date +%s)"
-      carimbo_epoch=0
-      [ -f "$carimbo" ] && carimbo_epoch="$(stat -c%Y "$carimbo" 2>/dev/null || echo 0)"
-      if [ -n "${DISPLAY:-}" ] && [ $((agora_epoch - carimbo_epoch)) -gt 604800 ]; then
-        : > "$carimbo" 2>/dev/null || true
-        (bash "$SCRIPT_DIR/pc/dependencias.sh" --janela >>"$LOG" 2>&1 &)
-        registrar "Autoconserto: janela Instalar tudo que falta aberta (uma senha so)."
-      fi
-    fi
-  fi
+  # Dependencias: JA VEM INSTALADO e DURANTE a atualizacao
+  # (relatos 2026-12-26 19:40/19:42/19:55). Lista unica em
+  # pc/dependencias.sh; instala no mesmo fluxo, senha uma vez
+  # na propria janela de atualizacao, nada de janela depois.
+  instalar_dependencias_durante "$SCRIPT_DIR/pc/dependencias.sh"
 
   # associacoes .exe/.msi/.bat + jogo/android/ios (relato
   # 2026-12-26 18:22: sistema ja era pra abrir EXE nativo; a
@@ -543,6 +581,13 @@ if [ "$VERSAO_PACOTE" != "$VERSAO_REMOTA" ]; then
   gravar_status "versao-nao-bate" "$VERSAO_REMOTA"
   sair 1
 fi
+
+# Dependências da versão nova DURANTE a atualização, antes de
+# aplicar: senha uma vez só, na própria janela de atualização,
+# progresso nas mesmas linhas. Se algo não instalar, o aviso
+# fica em AVISO_REPARO e o sucesso final diz isso em português
+# (nada de janela depois, nada de erro cru como beco).
+instalar_dependencias_durante "$TMP_DIR/extraido/pc/dependencias.sh"
 
 # backup da versao atual (sem os jogos, que nunca sao tocados).
 # Anti-bug 2026-12-26 noite: backup/aplicar nao conferiam erro --

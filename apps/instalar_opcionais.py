@@ -52,12 +52,23 @@ def main():
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
     subprocess.run(["sudo", "apt-get", "update",
                     "-o", "Acquire::Languages=none"], env=env)
+    # Nome sem candidato nesta distro (ex.: materia-gtk-theme
+    # no Mint do Gustavo, 2026-12-26 19:55) nunca entra na
+    # transacao: um nome inexistente derruba todos os extras.
+    pacotes = []
+    for pacote in PACOTES_OPCIONAIS:
+        r = subprocess.run(["apt-cache", "policy", pacote],
+                           capture_output=True, text=True)
+        if any(linha.strip().startswith(("Candidate:", "Candidato:"))
+               and "(none)" not in linha and "(nenhum)" not in linha
+               for linha in r.stdout.splitlines()):
+            pacotes.append(pacote)
     estado(8, "Baixando os extras",
-           f"{len(PACOTES_OPCIONAIS)} pacotes (emuladores, temas...)")
+           f"{len(pacotes)} pacotes (emuladores, temas...)")
     r_fd, w_fd = os.pipe()
     proc = subprocess.Popen(
         ["sudo", "apt-get", "install", "-y", "--no-install-recommends",
-         "-o", "APT::Status-Fd=3"] + PACOTES_OPCIONAIS,
+         "-o", "APT::Status-Fd=3"] + pacotes,
         env=env, pass_fds=(w_fd,),
         preexec_fn=lambda: os.dup2(w_fd, 3))
     os.close(w_fd)

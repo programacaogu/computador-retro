@@ -1,5 +1,45 @@
 # Novidades do Computador Retrô
 
+## v10.13.7 — publicado no GitHub em 2026-12-26 (relato do Gustavo 19:55)
+
+- **Dependências DURANTE a atualização**: nada de janela
+  separada depois. O atualizador instala o conjunto completo
+  (Retrô + Bambu + Wine/.exe + Android/.apk + App Store) dentro
+  do mesmo fluxo, antes de aplicar a versão nova, com progresso
+  nas mesmas linhas dos Ajustes e senha uma vez só pedida na
+  própria janela de atualização (marcador RETRO_PEDE_SENHA;
+  senha só na memória). Já estando na versão mais recente, o
+  mesmo clique em Verificar agora instala o que falta durante a
+  conferência. No boot, sem janela: aviso nos Ajustes e instala
+  no próximo clique. A atualização só termina quando tudo
+  instalou ou o que faltou foi dito em português.
+- **Pacote inexistente nunca é erro**: a causa do "matéria
+  hífen GTK hífen... sem pacote nesta distro, e aí, o que eu
+  faço?" era o `materia-gtk-theme`, nome único sem alternativa,
+  sem candidato no Mint dele; a conferência final contava ele
+  como falta e o instalador terminava em ERRO com tudo o resto
+  instalado. Agora cada grupo é resolvido por `apt-cache
+  policy` ANTES da transação (alternativas Mint 21/22 mapeadas:
+  gtk 3-0/3-0t64, webkit 4.0/4.1, soup 2.4/3.0, fuse2/fuse2t64,
+  materia/mint-themes, papirus/mint-x-icons...), grupo sem
+  candidato é pulado em silêncio (só registro no log) e nem
+  conta como falta na conferência — nenhuma atualização pede
+  senha de novo por pacote que nem existe. Opcionais (temas,
+  ícones, loja, apps de reserva) instalam em transação separada
+  depois dos essenciais e nunca bloqueiam o conjunto. Mesmo
+  filtro nos extras de `apps/instalar_opcionais.py`.
+- **Sem beco sem saída**: se algo essencial realmente não
+  instalar (senha recusada, apt falhando), a mensagem diz em
+  português o que ele faz — nada: o sistema segue funcionando,
+  algum app pode não abrir, a próxima atualização tenta de
+  novo. Nunca erro cru de apt como resposta final.
+- Teste Xvfb 1920x1080 sem compositor, apt/sudo/curl dublês
+  simulando o Mint dele (materia sem candidato, wine faltando):
+  clique em Verificar agora, senha no diálogo da própria
+  atualização, wine instalado durante, materia nunca pedido ao
+  apt, status atualizado-agora, conferência depois limpa.
+  Fotos hidden_files/deps-durante-{antes,senha,depois}.png.
+
 ## v10.13.6 — publicado no GitHub em 2026-12-26 (relatos do Gustavo 19:40/19:42/19:43)
 
 - **Já vem instalado, tudo de uma vez**: lista única
