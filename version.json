@@ -1,14 +1,1 @@
-{
- "branch": "main",
- "canal": "estavel",
- "data": "2026-12-26",
- "nome": "v10.13.1",
- "novidades": [
-  "v10.13.1: a Dock volta de verdade no PC real",
-  "Atualizar agora reinicia a camada visual: a Dock antiga nao fica rodando o codigo velho depois da atualizacao, e a Dock renasce sozinha quando a versao muda",
-  "Mouse encostando embaixo levanta a Dock por cima de janela maximizada, com faixa de deteccao maior pra TV com overscan",
-  "Botao Verificar agora baixa e instala no mesmo clique, mostrando o progresso"
- ],
- "repositorio": "programacaogu/computador-retro",
- "versao": "10.13.1"
-}
+{"branch":"main","canal":"estavel","data":"2026-12-26","nome":"v10.13.2","novidades":["v10.13.2: Dock que se autocura, sem flash azul, icones novos de verdade e camada leve em repouso","A Dock nao some mais: captura de fundo com teto de tempo, vigia que confere se ela esta visivel de verdade e renasce sozinha se travar, log com o motivo de cada mostrar/esconder","Biblioteca abre pronta sobre a aurora, sem a tela azul solida antes dos icones","Icones padrao Apple sem borda branca aparecem na Tela de Inicio e no Spotlight; a atualizacao regenera os icones e nao anuncia sucesso se a geracao falhar","Camada parada usa quase metade da CPU de antes: nada de reler arquivo em loop nem acordar a toa; diagnostico em pc/diagnostico.sh"],"repositorio":"programacaogu/computador-retro","versao":"10.13.2"}
