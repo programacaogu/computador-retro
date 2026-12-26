@@ -12,15 +12,15 @@ inicial; agora há, de verdade:
 - arrastar um ícone da Biblioteca de Aplicativos até embaixo
   põe ele aqui (a Biblioteca chama adicionar() daqui);
 - soltar um ícone sobre a Dock cria o atalho na Dock (Plank),
-  valendo ao reabrir a Dock/próximo login;
+  aparecendo na Dock na hora;
 - botão direito num ícone: Abrir / Remover da Tela de Início.
 
 Uso: tela_inicial.py   (camada da área de trabalho, fica atrás
 das janelas, da barra de menus, da Ilha e da Dock)
 """
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from macbook import MenuVidro
+from macbook import MenuVidro, tamanho_tela_atual
 
 HOME = os.path.expanduser("~")
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -136,7 +136,9 @@ def abrir(chave):
 
 def por_na_dock(item):
     """Soltar sobre a Dock: cria .desktop + item do Plank (igual ao
-    Launcher). Vale ao reabrir a Dock/próximo login."""
+    Launcher) e registra no DockItems — a Dock aberta percebe e
+    o ícone aparece na hora (antes o arquivo ficava órfão fora
+    do settings e nunca aparecia, anti-bug 2026-12-26 noite)."""
     chave = item["chave"].replace(":", "-")
     pasta_apps = os.path.join(HOME, ".local/share/applications")
     os.makedirs(pasta_apps, exist_ok=True)
@@ -160,16 +162,95 @@ def por_na_dock(item):
                 "Categories=Utility;\nTerminal=false\n")
     pasta = os.path.join(HOME, ".config/plank/dock1/launchers")
     os.makedirs(pasta, exist_ok=True)
-    nome = f"{len(os.listdir(pasta)):02d}-inicio-{chave}.dockitem"
-    if not any(chave in n for n in os.listdir(pasta)):
+    existentes = sorted(os.listdir(pasta))
+    nome = next((n for n in existentes
+                 if n.endswith(f"-inicio-{chave}.dockitem")), None)
+    if nome is None:
+        numeros = [int(n.split("-", 1)[0]) for n in existentes
+                   if n.split("-", 1)[0].isdigit()]
+        nome = (f"{(max(numeros) + 1) if numeros else 0:02d}"
+                f"-inicio-{chave}.dockitem")
         with open(os.path.join(pasta, nome), "w", encoding="utf-8") as f:
             f.write("[PlankDockItemPreferences]\nLauncher=file://"
                     + desktop + "\n")
+    try:
+        import dock_vidro
+        dock_vidro.registrar_na_dock(nome)
+    except Exception:
+        pass
     return nome
 
 
 # ------------------------------------------------------------------ UI
+_trava_tela = None
+
+
+def _instancia_unica():
+    """Uma Tela de Início só, venha o lançamento de onde vier.
+
+    Anti-bug 2026-12-26 (noite, PC real): era a única camada
+    sem trava própria (barra/Ilha ganharam flock às 05:08, a
+    Dock já tinha). Lançada direto (primeiro boot do UTM: o
+    .xinitrc roda `python3 apps/tela_inicial.py &`) e depois
+    pelo caminho normal (autostart,
+    pc/abrir-computador-retro.sh via abrir_app.py), abria uma
+    SEGUNDA tela cheia idêntica por cima — invisível na foto,
+    mas com a aurora HQ decodificada em dobro (medido: RSS
+    55 -> 113 MB), vigia de papel/posições em dobro e o
+    arrastar de ícone brigando entre as duas cópias no
+    Core 2 Duo. Trava flock segurada pelo processo (morreu,
+    soltou; pid reusado não barra ninguém), com espera curta
+    pra quem mata e relança no mesmo instante. Na troca de
+    resolução o execv fecha o descritor (não-herdável) e a
+    nova encarnação pega a trava de novo. Importar o módulo
+    (Biblioteca chama adicionar()/remover()) não passa aqui:
+    a trava é só do main()."""
+    global _trava_tela
+    if _trava_tela is not None:
+        return True
+    import fcntl, time
+    pasta = os.path.join(HOME, ".config/computador-retro")
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        fd = open(os.path.join(pasta, "tela-inicial.lock"), "w")
+    except Exception:
+        return True    # sem trava, melhor abrir do que sumir
+    for _ in range(15):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fd.write(str(os.getpid()))
+            fd.flush()
+            _trava_tela = fd
+            return True
+        except OSError:
+            time.sleep(0.1)
+    fd.close()
+    return False
+
+
+def _sinal_entrada(nome, gravar=True):
+    """Sinais da entrada pro iniciar_autostart.py: apaga o
+    "aurora pronta" velho ao nascer e grava quando a aurora
+    já está pintada — barra/Ilha/Dock só sobem depois disso,
+    sobre a aurora, nunca sobre o desktop do Mint."""
+    pasta = os.path.join(HOME, ".config/computador-retro")
+    caminho = os.path.join(pasta, nome)
+    try:
+        if gravar:
+            os.makedirs(pasta, exist_ok=True)
+            with open(caminho, "w", encoding="utf-8") as f:
+                f.write(f"{time.time():.3f}\n")
+        else:
+            os.remove(caminho)
+    except OSError:
+        pass
+
+
 def main():
+    if not _instancia_unica():
+        return    # já tem uma Tela de Início na tela
+    _sinal_entrada("entrada-iniciada")
+    _sinal_entrada("entrada-aurora-pronta", gravar=False)
     import tkinter as tk
     from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
     sys.path.insert(0, os.path.join(PROJ, "apps"))
@@ -223,10 +304,17 @@ def main():
                     caminho = json.load(f).get("papel_parede") or ""
                 caminho = os.path.expanduser(caminho)
                 if caminho and os.path.isfile(caminho):
+                    if "papel-de-parede-aurora" in \
+                            os.path.basename(caminho):
+                        from configuracoes import aurora_hq
+                        return aurora_hq()
                     return caminho
             except Exception:
                 pass
-        return os.path.join(PROJ, "assets/papel-de-parede-aurora.jpg")
+        # padrao em HQ: a aurora comum (630x360) esticada na tela
+        # toda era o borrao do relato 'parecendo 144p' (2026-12-26)
+        from configuracoes import aurora_hq
+        return aurora_hq()
 
     def _fundo():
         caminho = _papel()
@@ -502,35 +590,53 @@ def main():
         _cache_dica[texto] = ph
         return ph
 
-    def desenhar(aviso=""):
-        refs.clear()
+    _geracao = {"n": 0}
+
+    def desenhar(aviso="", so_fundo=False):
+        # Sem apagar a tela: a geração nova nasce POR CIMA da
+        # antiga (mesma aurora) e a antiga só sai no fim.
+        # Antes era delete("all") + redesenhar: sem compositor
+        # isso é um frame vazio azul-marinho no meio — a tela
+        # "apagava e aparecia outra" a cada expose/troca de
+        # papel (relato 2026-12-26 16:07).
+        _geracao["n"] += 1
+        gen = f"gen{_geracao['n']}"
+        antigas = [t for t in tela.find_all()
+                   if any(x.startswith("gen")
+                          for x in tela.gettags(t))]
         estado["hover"] = None
-        tela.delete("all")
         for bx, by, bloco in _fundo():
             refs.append(bloco)
-            tela.create_image(bx, by, anchor="nw", image=bloco)
-        for i, item in enumerate(estado["dados"]["itens"]):
-            tag = f"item{i}"
-            # placa de hover escondida atras do icone+nome
-            placa = tela.create_image(
-                item["x"], item["y"] + 14, image=_placa_hover(),
-                tags=(tag, f"placa{i}"), state="hidden")
-            refs.append(_placa_hover())
-            tela.create_image(item["x"], item["y"],
-                              image=_icone(item["chave"]),
-                              tags=(tag, f"icone{i}"))
-            tela.create_image(item["x"], item["y"] + 68,
-                              image=_rotulo(item["nome"]),
-                              tags=(tag, f"rotulo{i}"))
-        texto = aviso or ("Arraste os ícones pra organizar · "
-                          "clique abre o app · solte sobre a Dock "
-                          "pra fixar lá")
-        # encostada na Dock: nao cobre o nome de icone que
-        # esteja na ultima fileira (antes cobria o da Galeria)
-        tela.create_image(w // 2, h - 154,
-                          image=_pilula_dica(texto),
-                          tags="dica")
-        refs.append(_pilula_dica(texto))
+            tela.create_image(bx, by, anchor="nw", image=bloco,
+                              tags=(gen,))
+        if not so_fundo:
+            for i, item in enumerate(estado["dados"]["itens"]):
+                tag = f"item{i}"
+                # placa de hover escondida atras do icone+nome
+                tela.create_image(
+                    item["x"], item["y"] + 14,
+                    image=_placa_hover(),
+                    tags=(gen, tag, f"placa{i}"), state="hidden")
+                refs.append(_placa_hover())
+                tela.create_image(item["x"], item["y"],
+                                  image=_icone(item["chave"]),
+                                  tags=(gen, tag, f"icone{i}"))
+                tela.create_image(item["x"], item["y"] + 68,
+                                  image=_rotulo(item["nome"]),
+                                  tags=(gen, tag, f"rotulo{i}"))
+            texto = aviso or ("Arraste os ícones pra organizar · "
+                              "clique abre o app · solte sobre a "
+                              "Dock pra fixar lá")
+            # encostada na Dock: nao cobre o nome de icone que
+            # esteja na ultima fileira (antes cobria o da Galeria)
+            tela.create_image(w // 2, h - 154,
+                              image=_pilula_dica(texto),
+                              tags=(gen, "dica"))
+            refs.append(_pilula_dica(texto))
+        for item_id in antigas:
+            tela.delete(item_id)
+        # refs guarda as PhotoImage vivas; poda o excesso
+        del refs[:-400]
 
     def _item_em(x, y):
         for i in range(len(estado["dados"]["itens"]) - 1, -1, -1):
@@ -581,8 +687,7 @@ def main():
             por_na_dock(item)
             item["y"] = h - 260
             salvar(estado["dados"])
-            desenhar(f"{item['nome']} fixado na Dock "
-                     "(aparece ao reabrir a Dock)")
+            desenhar(f"{item['nome']} fixado na Dock")
             return
         item["y"] = min(item["y"], h - 240)
         salvar(estado["dados"])
@@ -634,6 +739,11 @@ def main():
     # area de trabalho quando uma regiao e exposta (debounce).
     _expose = {"id": None}
     def _exposto(_e=None):
+        # expose pequeno (canto de janela arredondada) não
+        # redesenha a tela toda; só região grande de verdade
+        if _e is not None and getattr(_e, "width", 0) \
+                and _e.width < 240 and _e.height < 200:
+            return
         if _expose["id"]:
             r.after_cancel(_expose["id"])
         def _redesenhar():
@@ -658,16 +768,63 @@ def main():
             estado["mtime"] = mtime
             estado["dados"] = ler()
             desenhar()
-        r.lower()
+        # Sem r.lower() periódico: medido no Xvfb sem
+        # compositor (2026-12-26 16:07) ele enterrava a
+        # aurora+ícones embaixo do desktop do Mint 700 ms
+        # depois de ela aparecer — some e volta conforme o
+        # WM reempilha. Quem mantém esta camada atrás dos
+        # apps é o tipo "desktop" da janela; barra/Ilha/Dock
+        # são janelas próprias acima dela.
         r.after(700, vigiar)
 
-    desenhar()
+    # Primeiro frame = só a aurora, já cobrindo o Mint; ícones
+    # e dica entram logo depois sobre a MESMA aurora. Antes a
+    # janela só aparecia depois de decodificar aurora HQ +
+    # todos os ícones/rótulos, e barra/Ilha/Dock já tinham
+    # nascido sobre o desktop do Mint nesse meio-tempo.
+    desenhar(so_fundo=True)
+    r.update()
+    _sinal_entrada("entrada-aurora-pronta")
     estado["papel"] = _papel()
     try:
         estado["mtime"] = os.path.getmtime(CONF)
     except Exception:
         pass
+    r.after(30, desenhar)
     r.after(700, vigiar)
+
+    # Resolução da TV mudou depois do login: ajusta NO LUGAR
+    # (janela/canvas/fundo novos sobre a aurora atual), sem
+    # matar o processo. O vigiar_resolucao do macbook.py faz
+    # execv: a janela some, o Mint aparece, e a tela renasce
+    # segundos depois — exatamente o "apaga e aparece outra
+    # coisa" do relato. Confirma o tamanho novo em duas
+    # olhadas seguidas pra não reagir no meio da troca de
+    # modo da TV; nunca no meio de um arrasto.
+    _res = {"visto": None}
+
+    def _vigiar_resolucao():
+        nonlocal w, h
+        try:
+            atual = tamanho_tela_atual()
+            if atual and atual != (w, h) \
+                    and not estado["arrasto"]:
+                if _res["visto"] == atual:
+                    w, h = atual
+                    _res["visto"] = None
+                    r.geometry(f"{w}x{h}+0+0")
+                    tela.configure(width=w, height=h)
+                    _cache_fundo.clear()
+                    desenhar()
+                else:
+                    _res["visto"] = atual
+            else:
+                _res["visto"] = None
+        except Exception:
+            pass
+        r.after(1500, _vigiar_resolucao)
+
+    r.after(1500, _vigiar_resolucao)
     r.mainloop()
 
 

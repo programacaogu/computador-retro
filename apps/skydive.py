@@ -151,6 +151,7 @@ class Skydive:
             self.r.update_idletasks()
             macbook.aplicar_cantos_arredondados(
                 self.r, largura, altura, RAIO)
+            macbook.marcar_pid_x(self.r)
             self.r.deiconify()
         except Exception:
             pass

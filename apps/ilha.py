@@ -38,7 +38,7 @@ direito tirava a musica em silencio, sem aviso nenhum.
 """
 import json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from macbook import MenuVidro
+from macbook import MenuVidro, vigiar_resolucao
 
 HOME = os.path.expanduser("~")
 CONF = os.path.join(HOME, ".config/computador-retro/config.json")
@@ -87,18 +87,15 @@ def _gravar_config(chave, valor, caminho=None):
     (mesmo arquivo que os Ajustes leem), de forma atomica."""
     caminho = caminho or CONF
     try:
-        with open(caminho, encoding="utf-8") as f:
-            cfg = json.load(f)
+        from configuracoes import (ler_json_seguro,
+                                   salvar_json_atomico)
+        cfg = ler_json_seguro(caminho, {})
         if not isinstance(cfg, dict):
             cfg = {}
+        cfg[chave] = valor
+        salvar_json_atomico(caminho, cfg, indent=1)
     except Exception:
-        cfg = {}
-    cfg[chave] = valor
-    os.makedirs(os.path.dirname(caminho), exist_ok=True)
-    tmp = caminho + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, caminho)
+        cfg = {chave: valor}
     return cfg
 
 def _itens_menu(expandido, musica, compacto, foco, tem_evento):
@@ -332,61 +329,175 @@ def _largura_fechada(timer_ev, musica_ev, foco_modo, w0):
     return 154  # musica + equalizador ou musica + Foco
 
 
-def _aplicar_forma(janela, w, h, raio=None):
-    """Recorta a janela de verdade (XShape), sem cantos quadrados
-    pretos. Fechada e pilula (raio = metade da altura); expandida
-    o raio e menor que a metade (squircle igual a Ilha do iPhone,
-    nao uma capsula comprida). Se nao der, o desenho continua."""
+_X_FORMA = {}
+
+def _conexao_forma():
+    """Conexao X propria e reaproveitada so pro recorte
+    (XShape). Antes cada aplicacao abria e fechava uma
+    conexao nova; alem de custar no PC fraco, o erro era
+    engolido em silencio e ninguem sabia se tinha recortado."""
+    if "disp" in _X_FORMA:
+        return _X_FORMA
+    import ctypes
+    x11 = ctypes.CDLL("libX11.so.6")
+    xext = ctypes.CDLL("libXext.so.6")
+    VP, UL, IN = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int
+    x11.XOpenDisplay.restype = VP
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XDefaultScreen.restype = IN
+    x11.XDefaultScreen.argtypes = [VP]
+    x11.XRootWindow.restype = UL
+    x11.XRootWindow.argtypes = [VP, IN]
+    x11.XCreatePixmap.restype = UL
+    x11.XCreatePixmap.argtypes = [VP, UL, IN, IN, IN]
+    x11.XCreateGC.restype = VP
+    x11.XCreateGC.argtypes = [VP, UL, UL, VP]
+    x11.XSetForeground.argtypes = [VP, VP, UL]
+    x11.XFillRectangle.argtypes = [VP, UL, VP, IN, IN, IN, IN]
+    x11.XFillArc.argtypes = [VP, UL, VP, IN, IN, IN, IN, IN, IN]
+    x11.XQueryTree.restype = IN
+    x11.XQueryTree.argtypes = [VP, UL, ctypes.POINTER(UL),
+                               ctypes.POINTER(UL),
+                               ctypes.POINTER(ctypes.POINTER(UL)),
+                               ctypes.POINTER(ctypes.c_uint)]
+    x11.XFree.argtypes = [VP]
+    x11.XFreePixmap.argtypes = [VP, UL]
+    x11.XFreeGC.argtypes = [VP, VP]
+    x11.XFlush.argtypes = [VP]
+    x11.XSync.argtypes = [VP, IN]
+    xext.XShapeCombineMask.argtypes = [VP, UL, IN, IN, IN, UL, IN]
+    xext.XShapeQueryExtents.restype = IN
+    xext.XShapeQueryExtents.argtypes = [VP, UL] + \
+        [ctypes.POINTER(IN)] * 10
+    disp = x11.XOpenDisplay(None)
+    if not disp:
+        raise OSError("sem display pro XShape")
+    _X_FORMA.update(disp=disp, x11=x11, xext=xext,
+                     raiz=x11.XRootWindow(
+                         disp, x11.XDefaultScreen(disp)))
+    return _X_FORMA
+
+
+def _cadeia_janelas(conexao, win):
+    """A janela do Tk e todas as maes ate a filha da raiz.
+
+    O winfo_id() do Tk e a janela INTERNA; quem aparece na
+    tela e a externa (wrapper, com o titulo). Recortar so a
+    interna deixava a externa retangular: no Xvfb parado o
+    fundo vazava pelos cantos e a foto saia redondinha, mas
+    no PC real (Mint/xfwm4 sem compositor) a externa e
+    pintada de preto e a Ilha virava um retangulo preto
+    largo e chapado (Gustavo, 2026-12-26 16:04; medido na
+    arvore X: externa 94x30 boundingShaped=0, interna=1).
+    A mascara vai em todas da cadeia, sem depender de alfa
+    nem de compositor."""
+    import ctypes
+    x11, disp, raiz = conexao["x11"], conexao["disp"], \
+        conexao["raiz"]
+    cadeia = [win]
+    atual = win
+    for _ in range(4):
+        r_, pai = ctypes.c_ulong(), ctypes.c_ulong()
+        filhos = ctypes.POINTER(ctypes.c_ulong)()
+        n = ctypes.c_uint()
+        if not x11.XQueryTree(disp, atual, ctypes.byref(r_),
+                              ctypes.byref(pai),
+                              ctypes.byref(filhos),
+                              ctypes.byref(n)):
+            break
+        if filhos:
+            x11.XFree(filhos)
+        if not pai.value or pai.value == raiz:
+            break
+        cadeia.append(pai.value)
+        atual = pai.value
+    return cadeia
+
+
+def _forma_aplicada(janela):
+    """True se a janela externa esta recortada de verdade
+    (XShapeQueryExtents), False se voltou a retangulo,
+    None se nem deu pra perguntar. O vigia confere de vez
+    em quando: se o gerenciador de janelas remapear a Ilha
+    e o recorte cair, ele reaplica em vez de ficar o
+    retangulo preto pra sempre."""
     try:
         import ctypes
-        x11 = ctypes.CDLL("libX11.so.6"); xext = ctypes.CDLL("libXext.so.6")
-        VP, UL, IN = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int
-        x11.XOpenDisplay.restype = VP
-        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
-        x11.XDefaultScreen.restype = IN; x11.XDefaultScreen.argtypes = [VP]
-        x11.XRootWindow.restype = UL; x11.XRootWindow.argtypes = [VP, IN]
-        x11.XCreatePixmap.restype = UL
-        x11.XCreatePixmap.argtypes = [VP, UL, IN, IN, IN]
-        x11.XCreateGC.restype = VP; x11.XCreateGC.argtypes = [VP, UL, UL, VP]
-        x11.XSetForeground.argtypes = [VP, VP, UL]
-        x11.XFillRectangle.argtypes = [VP, UL, VP, IN, IN, IN, IN]
-        x11.XFillArc.argtypes = [VP, UL, VP, IN, IN, IN, IN, IN, IN]
-        xext.XShapeCombineMask.argtypes = [VP, UL, IN, IN, IN, UL, IN]
-        x11.XFreePixmap.argtypes = [VP, UL]
-        x11.XFreeGC.argtypes = [VP, VP]
-        x11.XFlush.argtypes = [VP]; x11.XCloseDisplay.argtypes = [VP]
-        disp = x11.XOpenDisplay(None)
-        if not disp:
-            return
-        win = janela.winfo_id()
-        tela = x11.XDefaultScreen(disp)
-        raiz = x11.XRootWindow(disp, tela)
+        conexao = _conexao_forma()
+        externa = _cadeia_janelas(conexao,
+                                  janela.winfo_id())[-1]
+        vals = [ctypes.c_int() for _ in range(10)]
+        conexao["xext"].XShapeQueryExtents(
+            conexao["disp"], externa,
+            *[ctypes.byref(v) for v in vals])
+        return bool(vals[0].value)
+    except Exception:
+        return None
+
+
+def _aplicar_forma(janela, w, h, raio=None):
+    """Recorta a janela de verdade (XShape), sem cantos
+    quadrados pretos e sem depender de alfa/compositor.
+    Fechada e pilula (raio = metade da altura); expandida
+    o raio e menor que a metade (squircle igual a Ilha do
+    iPhone, nao uma capsula comprida). A janela ja nasce
+    exatamente do tamanho da pilula (94x30 no normal); a
+    mascara so tira os cantos. Devolve True so com o
+    recorte confirmado na janela externa."""
+    try:
+        w, h = max(1, int(w)), max(1, int(h))
+        conexao = _conexao_forma()
+        x11, xext = conexao["x11"], conexao["xext"]
+        disp, raiz = conexao["disp"], conexao["raiz"]
+        cadeia = _cadeia_janelas(conexao, janela.winfo_id())
         pix = x11.XCreatePixmap(disp, raiz, w, h, 1)
         gc = x11.XCreateGC(disp, pix, 0, None)
-        x11.XSetForeground(disp, gc, 0)
-        x11.XFillRectangle(disp, pix, gc, 0, 0, w, h)
-        x11.XSetForeground(disp, gc, 1)
-        # retangulo bem arredondado: miolo em cruz + circulo em
-        # cada canto. Com raio = metade da altura vira a pilula
-        # fechada; expandida o raio menor da o squircle da Apple.
-        r = h // 2 if raio is None else int(raio)
-        r = max(0, min(r, h // 2, w // 2))
-        if r == 0:
+        try:
+            x11.XSetForeground(disp, gc, 0)
             x11.XFillRectangle(disp, pix, gc, 0, 0, w, h)
-        else:
-            x11.XFillRectangle(disp, pix, gc, r, 0, max(1, w - 2 * r), h)
-            x11.XFillRectangle(disp, pix, gc, 0, r, w, max(1, h - 2 * r))
-            for cx, cy in ((0, 0), (w - 2 * r, 0),
-                           (0, h - 2 * r), (w - 2 * r, h - 2 * r)):
-                x11.XFillArc(disp, pix, gc, cx, cy, 2 * r, 2 * r,
-                             0, 360 * 64)
-        xext.XShapeCombineMask(disp, win, 0, 0, 0, pix, 0)
-        x11.XFreePixmap(disp, pix)
-        x11.XFreeGC(disp, gc)
-        x11.XFlush(disp)
-        x11.XCloseDisplay(disp)
-    except Exception:
-        pass
+            x11.XSetForeground(disp, gc, 1)
+            # retangulo bem arredondado: miolo em cruz +
+            # circulo em cada canto. Com raio = metade da
+            # altura vira a pilula fechada; expandida o
+            # raio menor da o squircle da Apple.
+            r = h // 2 if raio is None else int(raio)
+            r = max(0, min(r, h // 2, w // 2))
+            if r == 0:
+                x11.XFillRectangle(disp, pix, gc, 0, 0, w, h)
+            else:
+                x11.XFillRectangle(disp, pix, gc, r, 0,
+                                   max(1, w - 2 * r), h)
+                x11.XFillRectangle(disp, pix, gc, 0, r, w,
+                                   max(1, h - 2 * r))
+                for cx, cy in ((0, 0), (w - 2 * r, 0),
+                               (0, h - 2 * r),
+                               (w - 2 * r, h - 2 * r)):
+                    x11.XFillArc(disp, pix, gc, cx, cy,
+                                 2 * r, 2 * r, 0, 360 * 64)
+            # Interna E externa (wrapper): so a interna
+            # era o retangulo preto do PC real.
+            for win in cadeia:
+                xext.XShapeCombineMask(disp, win, 0, 0, 0,
+                                       pix, 0)
+            x11.XSync(disp, 0)
+        finally:
+            x11.XFreePixmap(disp, pix)
+            x11.XFreeGC(disp, gc)
+            x11.XFlush(disp)
+        if _forma_aplicada(janela):
+            return True
+        if not _X_FORMA.get("avisou"):
+            _X_FORMA["avisou"] = True
+            print("ilha: XShape nao pegou na janela externa",
+                  file=sys.stderr)
+        return False
+    except Exception as erro:
+        if not _X_FORMA.get("avisou"):
+            _X_FORMA["avisou"] = True
+            print(f"ilha: recorte XShape falhou: {erro}",
+                  file=sys.stderr)
+        return False
+
 
 def _desenhar_icone_foco(canvas, cx, cy, icone, cor, corte, tam=34):
     """Icone do modo de Foco desenhado (sem emoji), igual aos
@@ -1544,7 +1655,54 @@ def _img_ilha(w, h, raio, expandido, ev, foco_modo,
     return foto
 
 
+_trava_ilha = None
+
+def _instancia_unica():
+    """Uma Ilha só, venha o lançamento de onde vier.
+
+    Anti-bug 2026-12-26 (noite, PC real): a Ilha não tinha
+    trava própria — quem segurava a segunda cópia era só o
+    abrir_app.py, e só quando a primeira também tinha vindo
+    por ele. Os Ajustes relançam a Ilha direto
+    (python3 ilha.py) e o primeiro boot do UTM também; o
+    lançamento seguinte pelo caminho normal (autostart,
+    pc/abrir-computador-retro.sh) abria uma SEGUNDA pílula
+    por cima — vigia de área de transferência, animações e
+    eventos em dobro no Core 2 Duo (medido: 2 processos).
+    Trava flock segurada pelo daemon (morreu, soltou; pid
+    reusado não barra ninguém), com espera curta porque
+    quem relança mata a antiga e sobe a nova no mesmo
+    instante (Ajustes): a antiga ainda está soltando.
+    Comandos (notificar, musica, --demo...) não passam
+    aqui: só o daemon. Na troca de resolução o execv fecha
+    o descritor (não-herdável) e a nova encarnação pega a
+    trava de novo."""
+    global _trava_ilha
+    if _trava_ilha is not None:
+        return True
+    import fcntl
+    pasta = os.path.join(HOME, ".config/computador-retro")
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        fd = open(os.path.join(pasta, "ilha.lock"), "w")
+    except Exception:
+        return True    # sem trava, melhor abrir do que sumir
+    for _ in range(15):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fd.write(str(os.getpid()))
+            fd.flush()
+            _trava_ilha = fd
+            return True
+        except OSError:
+            time.sleep(0.1)
+    fd.close()
+    return False
+
+
 def daemon():  # evento velho (>60s) e ignorado ao ligar
+    if not _instancia_unica():
+        return    # já tem uma Ilha na tela
     import tkinter as tk
     cfg = ler_config()
     if cfg.get("ilha_dinamica", True) is False:
@@ -1593,7 +1751,11 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
         estado["alvo_h"] = h0 if not esq or \
             (esq == "foco" and not dir_) else h0 + 4
         despertar()
-    canvas = tk.Canvas(r, bg="black", highlightthickness=0, bd=0)
+    # Tamanho pedido = o da pilula fechada (o padrao do
+    # Canvas do Tk e 378x284: sem isto, qualquer geometria
+    # que escapasse nasceria uma faixa larga).
+    canvas = tk.Canvas(r, width=w0, height=h0, bg="black",
+                       highlightthickness=0, bd=0)
     canvas.pack(fill="both", expand=True)
     # Fontes (so pra MEDIR o texto) criadas UMA vez e reutilizadas:
     # criar fonte nova a cada redesenho, ou desenhar o texto com o
@@ -1623,6 +1785,26 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
         return min(estado["h"] / 2,
                    (estado["h"] / 2) * (1 - p)
                    + min(32, h1 // 2) * p)
+
+    def forma_alvo():
+        # Mascara no maior tamanho (atual ou alvo): trocar a
+        # mascara a cada quadro da expansao deixava a uniao
+        # pontilhada das mascaras intermediarias no canto
+        # superior esquerdo por ~2 s sem compositor (serie de
+        # fotos 03:27). Expandindo ela ja nasce no tamanho
+        # final; recolhendo acompanha o tamanho atual.
+        # Assentada, o remapeamento aplica a forma exata.
+        raio = raio_atual()
+        if estado["alvo_h"] > int(estado["h"]):
+            p_alvo = max(0.0, min(1.0,
+                         (estado["alvo_h"] - h0)
+                         / max(1, h1 - h0)))
+            raio = min(estado["alvo_h"] / 2,
+                       (estado["alvo_h"] / 2) * (1 - p_alvo)
+                       + min(32, h1 // 2) * p_alvo)
+        return (max(int(estado["w"]), estado["alvo_w"]),
+                max(int(estado["h"]), estado["alvo_h"]),
+                int(raio))
 
     def desenhar():
         w, h = int(estado["w"]), int(estado["h"])
@@ -1699,29 +1881,10 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
         if mudou or assinatura != estado.get("assinatura"):
             estado["assinatura"] = assinatura
             pos(int(estado["w"]), int(estado["h"]))
-            raio = raio_atual()
-            # Mascara no maior tamanho (atual ou alvo):
-            # trocar a mascara a cada quadro da expansao
-            # deixava a uniao pontilhada das mascaras
-            # intermediarias no canto superior esquerdo por
-            # ~2 s sem compositor (serie de fotos 03:27).
-            # Expandindo ela ja nasce no tamanho final (o
-            # canto desenhado acompanha o raio); recolhendo
-            # acompanha o tamanho atual. Assentada, o
-            # remapeamento aplica a forma exata.
-            if estado["alvo_h"] > int(estado["h"]):
-                p_alvo = max(0.0, min(1.0,
-                             (estado["alvo_h"] - h0)
-                             / max(1, h1 - h0)))
-                raio = min(estado["alvo_h"] / 2,
-                           (estado["alvo_h"] / 2) * (1 - p_alvo)
-                           + min(32, h1 // 2) * p_alvo)
-            forma = (max(int(estado["w"]), estado["alvo_w"]),
-                     max(int(estado["h"]), estado["alvo_h"]),
-                     int(raio))
+            forma = forma_alvo()
             if forma != estado.get("forma"):
                 estado["forma"] = forma
-                _aplicar_forma(r, forma[0], forma[1], raio)
+                _aplicar_forma(r, forma[0], forma[1], forma[2])
             desenhar()
         # Ritmo adaptativo (2026-12-24, medido): parado, acordar
         # 30x/s custava ~1% de um nucleo nesta maquina rapida so
@@ -1760,6 +1923,17 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
             r.lift()  # acima da barra de menus, mesmo fechada
         except Exception:
             pass
+        # Recorte ainda de pe? Se o xfwm4 remapear a Ilha e
+        # a mascara cair da janela externa, ela volta a ser
+        # o retangulo preto largo (2026-12-26 16:04) sem
+        # ninguem perceber no codigo. Conferir a cada ~5 s
+        # custa uma pergunta ao servidor X; caiu, reaplica.
+        if time.time() - estado.get("forma_cheque", 0) > 5:
+            estado["forma_cheque"] = time.time()
+            if _forma_aplicada(r) is False:
+                forma = forma_alvo()
+                estado["forma"] = forma
+                _aplicar_forma(r, forma[0], forma[1], forma[2])
         try:
             import foco as _foco
             _dados_foco = _ler_json_cache(_foco.CONF)
@@ -2157,12 +2331,30 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
 
     canvas.bind("<Button-1>", clicar)
     canvas.bind("<Button-3>", clique_direito)
+
+    def _ao_mapear(evento):
+        # Mapeou (nascimento ou remapeamento pos-expansao):
+        # reaplica o recorte na janela que esta na tela
+        # agora. Se o Tk/xfwm4 trocar a janela externa no
+        # remapeamento, a mascara antiga ia junto e sobrava
+        # o retangulo preto ate a proxima mudanca de tamanho.
+        if evento.widget is r:
+            forma = forma_alvo()
+            estado["forma"] = forma
+            _aplicar_forma(r, forma[0], forma[1], forma[2])
+    r.bind("<Map>", _ao_mapear)
     pos(w0, h0)
     r.update_idletasks()
     _aplicar_forma(r, w0, h0)  # antes de mapear: ponta redonda de verdade
     desenhar()
     r.deiconify()
     animar(); vigiar(); vigiar_copiados()
+    # resolucao da TV mudou depois do login: Ilha nasce de novo
+    # centrada na tela nova (senao fica fora do centro/da barra)
+    try:
+        vigiar_resolucao(r, tela_w, tela_h)
+    except Exception:
+        pass
     r.mainloop()
 
 def main():
@@ -2170,7 +2362,22 @@ def main():
     if not args:
         daemon(); return
     cmd = args[0]
-    if cmd == "--teste":
+    if cmd == "--demo":
+        # Menu Exibir > Ilha Dinâmica da barra chama assim
+        # desde sempre, mas o comando não existia: morria
+        # rc 1 sem mostrar nada (medido 2026-12-26). Agora
+        # expande a Ilha que já está na tela por alguns
+        # segundos; se nenhuma estiver rodando, sobe o
+        # daemon, que pega o evento recém-gravado.
+        try:
+            duracao = max(1.0, min(30.0, float(args[1])))
+        except Exception:
+            duracao = 6.0
+        enviar("notificacao", "Ilha Dinâmica",
+               "Expande para notificações, música e timer",
+               duracao=duracao)
+        daemon()
+    elif cmd == "--teste":
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             caminho = os.path.join(td, "config.json")

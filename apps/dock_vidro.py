@@ -113,18 +113,300 @@ def _icone_padrao(chave):
     return None
 
 
+def _base_dock():
+    return os.path.join(HOME, ".config/plank/dock1")
+
+
+def assinatura_itens():
+    """Assinatura barata da configuracao da Dock (settings +
+    launchers): a Dock aberta percebe item fixado/removido e
+    nasce de novo com a lista nova, sem esperar login."""
+    partes = []
+    base = _base_dock()
+    for caminho in [os.path.join(base, "settings")]:
+        try:
+            st = os.stat(caminho)
+            partes.append(("settings", st.st_size, st.st_mtime_ns))
+        except Exception:
+            partes.append(("settings", -1, -1))
+    try:
+        for nome in sorted(os.listdir(os.path.join(base, "launchers"))):
+            if not nome.endswith(".dockitem"):
+                continue
+            try:
+                st = os.stat(os.path.join(base, "launchers", nome))
+                partes.append((nome, st.st_size, st.st_mtime_ns))
+            except Exception:
+                partes.append((nome, -1, -1))
+    except Exception:
+        pass
+    return tuple(partes)
+
+
+def registrar_na_dock(nome_arquivo):
+    """Poe o .dockitem na lista DockItems do settings (antes da
+    Lixeira, igual ao Mac). Anti-bug 2026-12-26 noite: "Fixar na
+    Dock" so criava o arquivo em launchers/ e nunca entrava no
+    DockItems, e a Dock so lia o settings — o app fixado nao
+    aparecia nem no proximo login. Idempotente."""
+    base = _base_dock()
+    caminho = os.path.join(base, "settings")
+    try:
+        os.makedirs(os.path.join(base, "launchers"), exist_ok=True)
+        try:
+            with open(caminho, encoding="utf-8") as f:
+                texto = f.read()
+        except Exception:
+            texto = "[PlankDockPreferences]\n"
+        m = re.search(r"DockItems=\[(.*?)\]", texto, re.S)
+        nomes = re.findall(r"'([^']+\.dockitem)'",
+                           m.group(1)) if m else []
+        if nome_arquivo in nomes:
+            return True
+        pos = next((i for i, n in enumerate(nomes)
+                    if "lixeira" in n.lower()), len(nomes))
+        nomes.insert(pos, nome_arquivo)
+        linha = "DockItems=[" + ", ".join(
+            f"'{n}'" for n in nomes) + "]"
+        if m:
+            texto = texto[:m.start()] + linha + texto[m.end():]
+        else:
+            texto = texto.rstrip("\n") + "\n" + linha + "\n"
+        tmp = caminho + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(texto)
+        os.replace(tmp, caminho)
+        return True
+    except Exception:
+        return False
+
+
+def _limpar_exec(execu):
+    """Tira os codigos de campo do Exec (.desktop) sem tocar no
+    que esta entre aspas. Anti-bug 2026-12-26 noite: o Bambu
+    Studio que o instalar-bambu.sh poe na Dock tem
+    Exec="<abridor>" %F ("%F" = arquivos a abrir, no padrao
+    .desktop) e a Dock rodava o texto cru no shell -- o clique
+    mandava "%F" como se fosse um arquivo pro Bambu, e o
+    argumento fantasma ainda derrotava o "acordar o Bambu
+    comprimido" do abridor ($# != 0), lancando segunda copia
+    pesada no Core 2 Duo. O Spotlight ja tirava esses codigos
+    dos apps do sistema; a Dock nao. Codigo solto (%f/%F/%u/%U/
+    %d/%D/%n/%N/%i/%c/%k/%v/%m) sai, %% vira %; dentro de aspas
+    (sh -c '...') fica intacto, que ali e texto do comando."""
+    saida = []
+    aspas = None
+    i = 0
+    while i < len(execu):
+        c = execu[i]
+        if aspas:
+            saida.append(c)
+            if c == aspas:
+                aspas = None
+            i += 1
+            continue
+        if c in ("'", '"'):
+            aspas = c
+            saida.append(c)
+            i += 1
+            continue
+        if c == "%" and i + 1 < len(execu):
+            prox = execu[i + 1]
+            if prox == "%":
+                saida.append("%")
+                i += 2
+                continue
+            if prox in "fFuUdDnNickvm":
+                # solto ("app %F") ou embutido ("--file=%f"):
+                # fora de aspas e codigo de campo, nunca texto
+                i += 2
+                # nao deixar espaco dobrado onde o codigo saiu
+                if saida and saida[-1] in " \t" \
+                        and i < len(execu) and execu[i] in " \t":
+                    i += 1
+                continue
+        saida.append(c)
+        i += 1
+    return "".join(saida).strip()
+
+
+def _ler_desktop(caminho):
+    """Le um .desktop do jeito certo pra Dock: so a secao
+    [Desktop Entry] (antes a leitura ingenua deixava um
+    [Desktop Action] -- ex.: "nova janela privativa" do
+    Firefox -- sobrescrever Exec/Name, e o clique abria a
+    acao em vez do app), nome em pt_BR quando houver, Exec
+    sem codigo de campo (ver _limpar_exec) e Terminal=true
+    abrindo no terminal (senao o clique nao mostrava nada).
+    Devolve dict com Name/Exec/Icon prontos, ou {}."""
+    dados = {}
+    secao = None
+    try:
+        with open(caminho, encoding="utf-8", errors="ignore") as f:
+            for linha in f:
+                linha = linha.strip()
+                if linha.startswith("["):
+                    secao = linha
+                    continue
+                if secao != "[Desktop Entry]" or "=" not in linha:
+                    continue
+                chave, _, valor = linha.partition("=")
+                dados.setdefault(chave.strip(), valor.strip())
+    except Exception:
+        return {}
+    nome = (dados.get("Name[pt_BR]") or dados.get("Name[pt]")
+            or dados.get("Name", "")).strip()
+    execu = _limpar_exec(dados.get("Exec", ""))
+    if execu and dados.get("Terminal", "").lower() == "true":
+        import shlex
+        import shutil
+        if shutil.which("x-terminal-emulator"):
+            execu = "x-terminal-emulator -e " + execu
+        elif shutil.which("xfce4-terminal"):
+            execu = ("xfce4-terminal --command="
+                     + shlex.quote(execu))
+    return {"Name": nome, "Exec": execu,
+            "Icon": dados.get("Icon", "")}
+
+
+def remover_da_dock(nome, comando, itens_atuais=None):
+    """Tira o item da Dock de verdade (settings + .dockitem).
+
+    Anti-bug 2026-12-26 noite: a Dock nao tinha menu de botao
+    direito — fixar funcionava, desfixar era impossivel, a Dock
+    so crescia. Remove TODOS os .dockitem do mesmo app (nome ou
+    comando iguais, incluindo duplicados antigos). Sem
+    configuracao do plank (lista padrao de reserva), grava a
+    lista atual sem o item, senao ele voltava no proximo login.
+    A Lixeira nao sai (igual ao Mac)."""
+    if (nome or "").strip().lower().startswith("lixeira"):
+        return False
+    base = _base_dock()
+    pasta = os.path.join(base, "launchers")
+    caminho = os.path.join(base, "settings")
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        try:
+            with open(caminho, encoding="utf-8") as f:
+                texto = f.read()
+        except Exception:
+            texto = ""
+        m = re.search(r"DockItems=\[(.*?)\]", texto, re.S)
+        nomes = re.findall(r"'([^']+\.dockitem)'",
+                           m.group(1)) if m else []
+        alvo_nome = (nome or "").strip().lower()
+        remover = []
+        for arquivo in sorted(os.listdir(pasta)):
+            if not arquivo.endswith(".dockitem"):
+                continue
+            try:
+                with open(os.path.join(pasta, arquivo),
+                          encoding="utf-8") as f:
+                    lanc = f.read()
+            except Exception:
+                continue
+            m2 = re.search(r"Launcher=file://(.+)", lanc)
+            if not m2:
+                continue
+            desktop = m2.group(1).strip()
+            if not os.path.exists(desktop):
+                alt = os.path.join(
+                    HOME, ".local/share/applications",
+                    os.path.basename(desktop))
+                desktop = alt if os.path.exists(alt) else desktop
+            # mesma leitura da Dock (_ler_desktop): secao certa,
+            # nome pt_BR e Exec sem %F -- senao remover pelo
+            # botao direito nao casava com o item mostrado
+            dados = _ler_desktop(desktop)
+            if not dados:
+                continue
+            if dados.get("Name", "").strip().lower() == alvo_nome \
+                    or (comando and dados.get("Exec") == comando):
+                remover.append(arquivo)
+        if not remover and not nomes and itens_atuais:
+            # lista padrao de reserva: materializa os que ficam
+            pasta_apps = os.path.join(
+                HOME, ".local/share/applications")
+            os.makedirs(pasta_apps, exist_ok=True)
+            restantes = [i for i in itens_atuais
+                         if i[0].strip().lower() != alvo_nome
+                         and i[2] != comando]
+            for i, (nome_i, icone_i, cmd_i) in enumerate(restantes):
+                chave = os.path.basename(icone_i or "").rsplit(
+                    ".", 1)[0] or re.sub(
+                        r"[^a-z0-9]+", "-", nome_i.lower()).strip("-")
+                desktop = os.path.join(
+                    pasta_apps, f"inicio-{chave}.desktop")
+                with open(desktop, "w", encoding="utf-8") as f:
+                    f.write("[Desktop Entry]\nType=Application\n"
+                            f"Name={nome_i}\nExec={cmd_i}\n"
+                            f"Icon={icone_i}\n"
+                            "Categories=Utility;\nTerminal=false\n")
+                arquivo = f"{i:02d}-{chave}.dockitem"
+                with open(os.path.join(pasta, arquivo), "w",
+                          encoding="utf-8") as f:
+                    f.write("[PlankDockItemPreferences]\n"
+                            f"Launcher=file://{desktop}\n")
+                nomes.append(arquivo)
+            remover = []
+        elif not remover:
+            return False
+        nomes = [n for n in nomes if n not in remover]
+        for arquivo in remover:
+            try:
+                os.remove(os.path.join(pasta, arquivo))
+            except Exception:
+                pass
+        linha = "DockItems=[" + ", ".join(
+            f"'{n}'" for n in nomes) + "]"
+        if m:
+            texto = texto[:m.start()] + linha + texto[m.end():]
+        else:
+            texto = (texto.rstrip("\n") + "\n" + linha + "\n"
+                     if texto else
+                     "[PlankDockPreferences]\n" + linha + "\n")
+        tmp = caminho + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(texto)
+        os.replace(tmp, caminho)
+        return True
+    except Exception:
+        return False
+
+
 def ler_itens():
     """Itens da Dock: (nome, caminho_do_icone, comando).
 
     Le a configuracao que ja existia (plank/dock1) pra nao perder
     o que o Gustavo pos na Dock; se nao houver, lista padrao."""
-    base = os.path.join(HOME, ".config/plank/dock1")
+    base = _base_dock()
     itens = []
+    tinha_config = False
     try:
         with open(os.path.join(base, "settings"), encoding="utf-8") as f:
             texto = f.read()
         m = re.search(r"DockItems=\[(.*?)\]", texto, re.S)
         nomes = re.findall(r"'([^']+\.dockitem)'", m.group(1)) if m else []
+        # Fixado antes da correcao do DockItems (arquivo em
+        # launchers/ fora do settings) entra tambem, antes da
+        # Lixeira: era o "fixei e nunca apareceu". Duplicado do
+        # que ja esta na lista cai na deduplicacao abaixo.
+        try:
+            orfaos = [n for n in sorted(os.listdir(
+                os.path.join(base, "launchers")))
+                if n.endswith(".dockitem") and n not in nomes]
+        except Exception:
+            orfaos = []
+        def _numero(n):
+            cabeca = n.split("-", 1)[0]
+            return int(cabeca) if cabeca.isdigit() else 999
+        for orfao in orfaos:
+            # na posicao do numero dele (15-galeria antes dos
+            # fixados novos 17/18), nunca depois da Lixeira
+            pos = next((i for i, n in enumerate(nomes)
+                        if "lixeira" in n.lower()
+                        or _numero(n) > _numero(orfao)), len(nomes))
+            nomes.insert(pos, orfao)
         for nome in nomes:
             try:
                 with open(os.path.join(base, "launchers", nome),
@@ -143,14 +425,8 @@ def ler_itens():
                     HOME, ".local/share/applications",
                     os.path.basename(desktop))
                 desktop = alt if os.path.exists(alt) else desktop
-            dados = {}
-            try:
-                with open(desktop, encoding="utf-8") as f:
-                    for linha in f:
-                        if "=" in linha:
-                            k, _, v = linha.partition("=")
-                            dados[k.strip()] = v.strip()
-            except Exception:
+            dados = _ler_desktop(desktop)
+            if not dados:
                 continue
             icone = dados.get("Icon", "")
             if icone:
@@ -169,8 +445,21 @@ def ler_itens():
             if dados.get("Exec"):
                 itens.append((dados.get("Name", "?"), icone,
                               dados["Exec"]))
+        tinha_config = bool(nomes)
     except Exception:
         itens = []
+    # Sem icone repetido: fixar de novo o que ja esta na Dock (ou
+    # o .dockitem duplicado que o Launcher criava a cada clique)
+    # nao poe dois icones iguais lado a lado. Vale o primeiro.
+    vistos_nome, vistos_cmd, unicos = set(), set(), []
+    for nome_i, icone_i, cmd_i in itens:
+        chave_nome = nome_i.strip().lower()
+        if chave_nome in vistos_nome or cmd_i in vistos_cmd:
+            continue
+        vistos_nome.add(chave_nome)
+        vistos_cmd.add(cmd_i)
+        unicos.append((nome_i, icone_i, cmd_i))
+    itens = unicos
     # Ajustes > Tela de Inicio > Biblioteca de Apps desligado:
     # o icone sai da Dock (vale tambem pra lista do plank, onde
     # ele se reconhece pelo nome/comando/icone). Religar poe de
@@ -186,7 +475,12 @@ def ler_itens():
                  and "apps_v9.py\" biblioteca" not in i[2]
                  and "apps_v9.py biblioteca" not in i[2]
                  and os.path.basename(i[1] or "") != "biblioteca.png"]
-    if len(itens) >= 4:
+    # Configuracao existente manda, mesmo com poucos itens: quem
+    # removeu quase tudo pelo botao direito nao quer a lista
+    # padrao de volta (antes <4 ressuscitava os removidos). A
+    # reserva so entra sem configuracao nenhuma, ou se todos os
+    # .desktop da configuracao quebraram.
+    if itens and (tinha_config or len(itens) >= 4):
         return itens
     return [(_nome_padrao(c), _icone_padrao(c) or "",
              _comando_padrao(c) or "true") for c in PADRAO
@@ -194,11 +488,14 @@ def ler_itens():
 
 
 def ler_config():
+    # cortada/tipo errado: copia boa .bak vale (nunca lista,
+    # que derrubava cfg.get e congelava a Dock no padrao)
     try:
-        with open(CONFIG, encoding="utf-8") as f:
-            return json.load(f)
+        from configuracoes import ler_json_seguro
+        cfg = ler_json_seguro(CONFIG, {})
     except Exception:
-        return {}
+        cfg = {}
+    return cfg if isinstance(cfg, dict) else {}
 
 
 # ---------- vidro liquido (mesma receita do Spotlight) ----------
@@ -240,7 +537,119 @@ def _suavizar_campo(a, raio, passes=2):
     return a
 
 
-def gerar_vidro(fundo, largura, altura):
+def _gerar_vidro_pil(fundo, largura, altura, raio=RAIO_CANTOS):
+    """Vidro sem numpy (2026-12-26 anti-bug da noite): o
+    instalador do PC nao garantia python3-numpy, e sem ele a
+    Dock caia numa laje retangular solida #9db4c8 (foto antes)
+    e o Spotlight nem abria. Reserva so com PIL: fundo real
+    desfocado + tinta + aro claro, sem refracao — continua
+    vidro arredondado e legivel em qualquer Mint limpo."""
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+    M = (fundo.width - largura) // 2
+    centro = fundo.crop((M, M, M + largura, M + altura))
+    borrado = centro.filter(ImageFilter.GaussianBlur(14))
+    borrado = ImageEnhance.Color(borrado).enhance(1.35)
+    borrado = ImageEnhance.Brightness(borrado).enhance(1.07)
+    tingido = Image.blend(borrado, Image.new(
+        "RGB", borrado.size, (196, 214, 234)), 0.36)
+    mascara = Image.new("L", (largura, altura), 0)
+    ImageDraw.Draw(mascara).rounded_rectangle(
+        [0, 0, largura - 1, altura - 1], radius=raio, fill=255)
+    saida = centro.copy()
+    saida.paste(tingido, (0, 0), mascara)
+    d = ImageDraw.Draw(saida, "RGBA")
+    d.rounded_rectangle([1, 1, largura - 2, altura - 2],
+                        radius=raio, outline=(255, 255, 255, 150),
+                        width=2)
+    d.rounded_rectangle([2, 3, largura - 3, altura - 2],
+                        radius=raio, outline=(40, 55, 75, 70),
+                        width=1)
+    return saida
+
+
+def gerar_vidro(fundo, largura, altura, raio=RAIO_CANTOS):
+    try:
+        return _gerar_vidro_numpy(fundo, largura, altura, raio)
+    except Exception:
+        return _gerar_vidro_pil(fundo, largura, altura, raio)
+
+
+_GEOMETRIA_VIDRO = {}
+
+
+def _geometria_vidro(largura, altura, raio, M):
+    """Campos do vidro que so dependem do TAMANHO da Dock
+    (refracao, alfa, reflexos), guardados entre um
+    aparecimento e outro (2026-12-26 anti-bug da noite).
+    Antes eram recalculados em 1758x450 a cada vez que a
+    Dock subia no hover: 402 ms medidos nesta maquina, e no
+    Core 2 Duo a Dock demorava pra aparecer. O fundo continua
+    capturado de novo a cada vez; so a geometria, que nao
+    muda, e reusada — o vidro sai pixel a pixel igual.
+    Campos ja recortados na pilula (altura x largura)."""
+    chave = (largura, altura, raio, M)
+    if chave in _GEOMETRIA_VIDRO:
+        return _GEOMETRIA_VIDRO[chave]
+    import numpy as np
+    alt, larg = altura + 2 * M, largura + 2 * M
+    yy, xx = np.mgrid[0:alt, 0:larg].astype("float32")
+    dist, nx, ny = _sdf_arredondado(
+        (alt, larg), M, M, M + largura - 1, M + altura - 1,
+        raio)
+    nx_s = _suavizar_campo(nx, 14)
+    ny_s = _suavizar_campo(ny, 14)
+    # distorcao forte na borda, igual ao Spotlight (16x): o fundo
+    # entorta bem no aro e o deslocamento some pra dentro
+    desloc = 120.0 * np.exp(-np.maximum(dist, 0) / 19.0)
+    sx = np.clip(xx + nx_s * desloc, 0, larg - 1).astype(int)
+    sy = np.clip(yy + ny_s * desloc, 0, alt - 1).astype(int)
+    t = np.clip(np.maximum(dist, 0) / 52.0, 0, 1)
+    alfa = (0.5 + 0.5 * np.cos(np.pi * t))[..., None]
+    # reflexo MEDIO (20:31: tirar o reflexo foi demais): faixa
+    # diagonal larga e suave, gradiente continuo sem linha dura
+    faixa = np.exp(-(((xx - M - 0.30 * largura) +
+                      (yy - M) * 0.85) / 260.0) ** 2)
+    # filete claro do aro, mais forte em cima (reflexo medio;
+    # 2026-12-25 polimento: a faixa de cima estourava branca e
+    # reta na foto, baixou um pouco sem tirar o vidro)
+    aro = np.exp(-np.maximum(dist, 0) / 5.0)
+    cima = np.clip(-ny_s, 0, 1)
+    # fio de contorno de 1 px na borda exata: claro em cima,
+    # escuro embaixo/lados — define a pilula sobre fundo claro
+    # sem sombra-laje (sem compositor alpha vira bloco, licao
+    # dos menus/janelas)
+    fio = np.exp(-np.maximum(dist, 0) / 1.1)
+    # sombra interna bem leve embaixo: espessura do vidro sem
+    # pesar (2026-12-17 22:53 "Deixa menos sombra", mesma
+    # delicadeza das capsulas do Notas)
+    baixo = np.clip(ny_s, 0, 1)
+    # fio de luz no topo do vidro (2026-12-26, pedido do Gustavo
+    # "vai trabalhando o visual da Dock"): linha clara fina logo
+    # abaixo do aro superior, caindo em gradiente — espessura de
+    # vidro igual a Ilha, sem gloss velho nem faixa dura
+    fio_topo = np.exp(-((np.maximum(dist, 0) - 3.0) / 2.2) ** 2)
+    # parcelas somadas na mesma ordem de antes, pra o vidro
+    # sair identico ao de antes da guarda
+    parcelas = [
+        (faixa * 30.0)[..., None],
+        (aro * (26 + 44 * cima))[..., None],
+        (fio * (30 * cima - 22 * (1 - cima)))[..., None],
+        -(np.exp(-np.maximum(dist, 0) / 9.0) *
+          baixo * 10.0)[..., None],
+        (fio_topo * cima * 34.0)[..., None],
+    ]
+    recorte = (slice(M, M + altura), slice(M, M + largura))
+    geo = (sx[recorte].copy(), sy[recorte].copy(),
+           alfa[recorte].copy(),
+           (dist >= 0)[recorte].copy(),
+           [p[recorte].copy() for p in parcelas])
+    if len(_GEOMETRIA_VIDRO) >= 4:
+        _GEOMETRIA_VIDRO.clear()
+    _GEOMETRIA_VIDRO[chave] = geo
+    return geo
+
+
+def _gerar_vidro_numpy(fundo, largura, altura, raio=RAIO_CANTOS):
     """Imagem da pilula sobre o fundo real capturado (com margem
     ao redor pra refracao buscar pixel de fora da Dock).
 
@@ -253,69 +662,37 @@ def gerar_vidro(fundo, largura, altura):
     borrado = fundo.filter(ImageFilter.GaussianBlur(14))
     borrado = ImageEnhance.Color(borrado).enhance(1.35)
     borrado = ImageEnhance.Brightness(borrado).enhance(1.07)
-    base = np.asarray(borrado).astype("float32")
+    base = np.asarray(borrado).astype("float32")[
+        M:M + altura, M:M + largura]
     fonte_img = fundo.filter(ImageFilter.GaussianBlur(10))
     fonte_img = ImageEnhance.Color(fonte_img).enhance(1.45)
     fonte_img = ImageEnhance.Brightness(fonte_img).enhance(1.09)
     fonte = np.asarray(fonte_img).astype("float32")
-    alt, larg = fonte.shape[:2]
-    yy, xx = np.mgrid[0:alt, 0:larg].astype("float32")
-    dist, nx, ny = _sdf_arredondado(
-        (alt, larg), M, M, M + largura - 1, M + altura - 1,
-        RAIO_CANTOS)
-    dentro = dist >= 0
-    nx_s = _suavizar_campo(nx, 14)
-    ny_s = _suavizar_campo(ny, 14)
-    # distorcao forte na borda, igual ao Spotlight (16x): o fundo
-    # entorta bem no aro e o deslocamento some pra dentro
-    desloc = 120.0 * np.exp(-np.maximum(dist, 0) / 19.0)
-    sx = np.clip(xx + nx_s * desloc, 0, larg - 1).astype(int)
-    sy = np.clip(yy + ny_s * desloc, 0, alt - 1).astype(int)
+    sx, sy, alfa, dentro, parcelas = _geometria_vidro(
+        largura, altura, raio, M)
     refratado = fonte[sy, sx]
     tinta = np.array((196, 214, 234), dtype="float32")
     forca = 0.36
     ting_refr = refratado * (1 - forca) + tinta * forca
     ting_base = base * (1 - forca) + tinta * forca
-    t = np.clip(np.maximum(dist, 0) / 52.0, 0, 1)
-    alfa = (0.5 + 0.5 * np.cos(np.pi * t))[..., None]
     tingido = ting_base * (1 - alfa) + ting_refr * alfa
-    # reflexo MEDIO (20:31: tirar o reflexo foi demais): faixa
-    # diagonal larga e suave, gradiente continuo sem linha dura
-    faixa = np.exp(-(((xx - M - 0.30 * largura) +
-                      (yy - M) * 0.85) / 260.0) ** 2)
-    tingido += (faixa * 30.0)[..., None]
-    # filete claro do aro, mais forte em cima (reflexo medio;
-    # 2026-12-25 polimento: a faixa de cima estourava branca e
-    # reta na foto, baixou um pouco sem tirar o vidro)
-    aro = np.exp(-np.maximum(dist, 0) / 5.0)
-    cima = np.clip(-ny_s, 0, 1)
-    tingido += (aro * (26 + 44 * cima))[..., None]
-    # fio de contorno de 1 px na borda exata: claro em cima,
-    # escuro embaixo/lados — define a pilula sobre fundo claro
-    # sem sombra-laje (sem compositor alpha vira bloco, licao
-    # dos menus/janelas)
-    fio = np.exp(-np.maximum(dist, 0) / 1.1)
-    tingido += (fio * (30 * cima - 22 * (1 - cima)))[..., None]
-    # sombra interna bem leve embaixo: espessura do vidro sem
-    # pesar (2026-12-17 22:53 "Deixa menos sombra", mesma
-    # delicadeza das capsulas do Notas)
-    baixo = np.clip(ny_s, 0, 1)
-    tingido -= (np.exp(-np.maximum(dist, 0) / 9.0) *
-                baixo * 10.0)[..., None]
-    # fio de luz no topo do vidro (2026-12-26, pedido do Gustavo
-    # "vai trabalhando o visual da Dock"): linha clara fina logo
-    # abaixo do aro superior, caindo em gradiente — espessura de
-    # vidro igual a Ilha, sem gloss velho nem faixa dura
-    fio_topo = np.exp(-((np.maximum(dist, 0) - 3.0) / 2.2) ** 2)
-    tingido += (fio_topo * cima * 34.0)[..., None]
-    saida = np.asarray(fundo).astype("float32").copy()
+    for parcela in parcelas:
+        tingido += parcela
+    saida = np.asarray(fundo).astype("float32")[
+        M:M + altura, M:M + largura].copy()
     saida[dentro] = tingido[dentro]
-    imagem = Image.fromarray(np.clip(saida, 0, 255).astype("uint8"))
-    return imagem.crop((M, M, M + largura, M + altura))
+    return Image.fromarray(
+        np.clip(saida, 0, 255).astype("uint8"))
 
 
-def forma_arredondada(janela, largura, altura, raio):
-    """Recorta a janela (XShape) num retangulo bem arredondado."""
+def forma_arredondada(janela, largura, altura, raio, desloc_y=0,
+                      coluna=None):
+    """Recorta a janela (XShape) num retangulo bem arredondado.
+    desloc_y: a pilula comeca desloc_y px abaixo do topo da
+    janela (faixa do pulo do icone, 2026-12-26 noite); coluna
+    (x1, x2) abre so aquela coluna da faixa, pro icone que
+    esta pulando subir inteiro pra fora da pilula igual ao
+    Mac, sem a faixa toda bloquear clique no app atras."""
     try:
         import ctypes
         x11 = ctypes.CDLL("libX11.so.6")
@@ -345,21 +722,30 @@ def forma_arredondada(janela, largura, altura, raio):
         janela.update_idletasks()
         win = janela.winfo_id()
         raiz = x11.XRootWindow(disp, x11.XDefaultScreen(disp))
-        pix = x11.XCreatePixmap(disp, raiz, largura, altura, 1)
+        pix = x11.XCreatePixmap(disp, raiz, largura,
+                                altura + desloc_y, 1)
         gc = x11.XCreateGC(disp, pix, 0, None)
         x11.XSetForeground(disp, gc, 0)
-        x11.XFillRectangle(disp, pix, gc, 0, 0, largura, altura)
+        x11.XFillRectangle(disp, pix, gc, 0, 0, largura,
+                           altura + desloc_y)
         x11.XSetForeground(disp, gc, 1)
         raio = max(0, min(raio, largura // 2, altura // 2))
-        x11.XFillRectangle(disp, pix, gc, raio, 0,
+        x11.XFillRectangle(disp, pix, gc, raio, desloc_y,
                            largura - 2 * raio, altura)
-        x11.XFillRectangle(disp, pix, gc, 0, raio,
+        x11.XFillRectangle(disp, pix, gc, 0, desloc_y + raio,
                            largura, altura - 2 * raio)
-        for cx, cy in ((0, 0), (largura - 2 * raio, 0),
-                       (0, altura - 2 * raio),
-                       (largura - 2 * raio, altura - 2 * raio)):
+        for cx, cy in ((0, desloc_y), (largura - 2 * raio, desloc_y),
+                       (0, desloc_y + altura - 2 * raio),
+                       (largura - 2 * raio,
+                        desloc_y + altura - 2 * raio)):
             x11.XFillArc(disp, pix, gc, cx, cy, 2 * raio, 2 * raio,
                          0, 360 * 64)
+        if coluna is not None and desloc_y > 0:
+            cx1 = max(0, int(coluna[0]))
+            cx2 = min(largura, int(coluna[1]))
+            if cx2 > cx1:
+                x11.XFillRectangle(disp, pix, gc, cx1, 4,
+                                   cx2 - cx1, desloc_y + raio - 4)
         xext.XShapeCombineMask(disp, win, 0, 0, 0, pix, 0)
         x11.XFreePixmap(disp, pix)
         x11.XFreeGC(disp, gc)
@@ -369,30 +755,210 @@ def forma_arredondada(janela, largura, altura, raio):
         pass
 
 
+_trava_fd = None
+
 def instancia_unica():
-    try:
-        with open(TRAVA, encoding="utf-8") as f:
-            pid = int(f.read().strip())
-        os.kill(pid, 0)
-        # pid velho reusado por outro programa nao pode barrar a
-        # Dock pra sempre (visto 2026-12-25: trava copiada com pid
-        # vivo de outra coisa e a Dock nem abria): so barra se o
-        # processo for outra Dock de verdade
-        try:
-            with open(f"/proc/{pid}/cmdline", "rb") as f:
-                if b"dock_vidro.py" in f.read():
-                    return False
-        except Exception:
-            return False
-    except Exception:
-        pass
+    """Uma Dock so, venha o lancamento de onde vier.
+
+    Anti-bug 2026-12-26 (noite, PC real): a trava antiga era
+    ler o pidfile e depois escrever -- dois lancamentos juntos
+    (autostart + abrir-computador-retro.sh/Ajustes, HD lento)
+    passavam os dois e nasciam duas Docks empilhadas (medido:
+    2 de 4 simultaneas). Agora e flock segurado a vida toda,
+    igual Ilha/barra/guardião: quem perde sai em silencio, o
+    kernel solta se a Dock morrer (kill -9/queda de energia),
+    pid velho reusado nao barra ninguem e o pidfile vira so
+    informacao. Espera curta porque quem relanca mata a
+    antiga e sobe a nova no mesmo instante. No execv
+    (Biblioteca/resolucao) o descritor fecha sozinho
+    (nao-herdavel) e a nova encarnacao pega a trava de novo --
+    por isso o arquivo da trava NAO pode ser apagado antes do
+    execv: apagado, outro processo travaria um arquivo novo
+    enquanto a Dock velha ainda segura o antigo."""
+    global _trava_fd
+    if _trava_fd is not None:
+        return True
+    import fcntl
     try:
         os.makedirs(os.path.dirname(TRAVA), exist_ok=True)
-        with open(TRAVA, "w", encoding="utf-8") as f:
-            f.write(str(os.getpid()))
+        fd = open(TRAVA, "a+")
+    except Exception:
+        return True    # sem trava, melhor abrir do que sumir
+    for _ in range(15):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fd.seek(0)
+            fd.truncate()
+            fd.write(str(os.getpid()))
+            fd.flush()
+            _trava_fd = fd
+            return True
+        except OSError:
+            time.sleep(0.1)
+    fd.close()
+    return False
+
+
+def reserva_baixo(tela_w, tela_h):
+    """Quantos px da borda inferior ja estao ocupados (painel
+    do Mint, 2026-12-26 16:06 "cade a Dock?").
+
+    A Dock nascia com margem de 18 px da borda, ou seja ATRAS
+    do painel do Mint (~40 px, visivel embaixo em todas as
+    fotos do PC real), e a zona de hover eram os ultimos
+    4 px da tela -- embaixo do painel e, com overscan da TV,
+    fora da area que ele ve. Resultado: processo rodando
+    ("ja esta aberto") e Dock nunca vista. Agora a Dock
+    flutua ACIMA do painel e o hover comeca na borda de cima
+    dele. Duas fontes, vale a maior: _NET_WORKAREA (o que o
+    xfwm4 reservou pros struts) e uma janela tipo DOCK larga
+    encostada embaixo (o proprio xfce4-panel, mesmo se o
+    workarea estiver velho). Teto de 90 px: reserva maior e
+    outra coisa (app em tela cheia), nao painel."""
+    forcada = os.environ.get("COMPUTADOR_RETRO_RESERVA_BAIXO")
+    if forcada is not None:
+        try:
+            return max(0, min(90, int(forcada)))
+        except Exception:
+            pass
+    reserva = 0
+    try:
+        import ctypes
+        x11 = ctypes.CDLL("libX11.so.6")
+        VP, UL = ctypes.c_void_p, ctypes.c_ulong
+        x11.XOpenDisplay.restype = VP
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XDefaultRootWindow.restype = UL
+        x11.XDefaultRootWindow.argtypes = [VP]
+        x11.XInternAtom.restype = UL
+        x11.XInternAtom.argtypes = [VP, ctypes.c_char_p,
+                                    ctypes.c_int]
+        x11.XGetAtomName.restype = VP
+        x11.XGetAtomName.argtypes = [VP, UL]
+        x11.XFree.argtypes = [VP]
+        x11.XCloseDisplay.argtypes = [VP]
+        x11.XGetWindowProperty.argtypes = [
+            VP, UL, UL, ctypes.c_long, ctypes.c_long,
+            ctypes.c_int, UL, ctypes.POINTER(UL),
+            ctypes.POINTER(ctypes.c_int), ctypes.POINTER(UL),
+            ctypes.POINTER(UL), ctypes.POINTER(VP)]
+        x11.XQueryTree.argtypes = [
+            VP, UL, ctypes.POINTER(UL), ctypes.POINTER(UL),
+            ctypes.POINTER(ctypes.POINTER(UL)),
+            ctypes.POINTER(ctypes.c_uint)]
+        x11.XGetGeometry.argtypes = [
+            VP, UL, ctypes.POINTER(UL),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_uint),
+            ctypes.POINTER(ctypes.c_uint),
+            ctypes.POINTER(ctypes.c_uint),
+            ctypes.POINTER(ctypes.c_uint)]
+        disp = x11.XOpenDisplay(None)
+        if not disp:
+            return 0
+        # janela que fecha no meio da varredura nao derruba
+        tratador = ctypes.CFUNCTYPE(ctypes.c_int, VP, VP)
+        x11._tratador_dock = tratador(lambda d, e: 0)
+        x11.XSetErrorHandler(x11._tratador_dock)
+        raiz = x11.XDefaultRootWindow(disp)
+
+        def prop(janela, nome):
+            atomo = x11.XInternAtom(disp, nome.encode(), 0)
+            tipo = UL(); formato = ctypes.c_int()
+            n = UL(); resto = UL(); dados = VP()
+            r = x11.XGetWindowProperty(
+                disp, janela, atomo, 0, 64, 0, 0,
+                ctypes.byref(tipo), ctypes.byref(formato),
+                ctypes.byref(n), ctypes.byref(resto),
+                ctypes.byref(dados))
+            if r != 0 or not dados.value:
+                return None
+            try:
+                item = (ctypes.sizeof(UL) if formato.value == 32
+                        else max(1, formato.value // 8))
+                return formato.value, ctypes.string_at(
+                    dados.value, n.value * item)
+            finally:
+                x11.XFree(dados)
+
+        def longs(bruto):
+            return [int.from_bytes(bruto[i:i + 8], "little",
+                                   signed=True)
+                    for i in range(0, len(bruto) - 7, 8)]
+
+        # 1) workarea: x, y, largura, altura utilizaveis
+        p = prop(raiz, "_NET_WORKAREA")
+        if p and p[0] == 32:
+            v = longs(p[1])
+            if len(v) >= 4 and v[3] > 0:
+                reserva = max(reserva, tela_h - (v[1] + v[3]))
+        # 2) janela DOCK larga encostada na borda inferior
+        filhos = ctypes.POINTER(UL)()
+        n_filhos = ctypes.c_uint()
+        pai = UL()
+        if x11.XQueryTree(disp, raiz, ctypes.byref(pai),
+                          ctypes.byref(pai),
+                          ctypes.byref(filhos),
+                          ctypes.byref(n_filhos)):
+            for i in range(n_filhos.value):
+                jan = filhos[i]
+                p = prop(jan, "_NET_WM_WINDOW_TYPE")
+                if not p or p[0] != 32:
+                    continue
+                tipos = []
+                for atomo in longs(p[1]):
+                    if atomo:
+                        ptr = x11.XGetAtomName(disp, atomo)
+                        if ptr:
+                            tipos.append(ctypes.cast(
+                                ptr, ctypes.c_char_p).value
+                                .decode("utf-8", "replace"))
+                            x11.XFree(ptr)
+                if "_NET_WM_WINDOW_TYPE_DOCK" not in tipos:
+                    continue
+                # titulo "Dock" e a nossa (versoes antigas)
+                p = prop(jan, "_NET_WM_NAME")
+                if p and p[1].split(b"\x00")[0] == b"Dock":
+                    continue
+                geo = [ctypes.c_int(), ctypes.c_int(),
+                       ctypes.c_uint(), ctypes.c_uint(),
+                       ctypes.c_uint(), ctypes.c_uint()]
+                raiz_ret = UL()
+                if not x11.XGetGeometry(
+                        disp, jan, ctypes.byref(raiz_ret),
+                        *[ctypes.byref(g) for g in geo]):
+                    continue
+                gx, gy = geo[0].value, geo[1].value
+                gw, gh = geo[2].value, geo[3].value
+                if gw >= tela_w // 2 and 16 <= gh <= 90 \
+                        and gy + gh >= tela_h - 2:
+                    reserva = max(reserva, tela_h - gy)
+            if filhos:
+                x11.XFree(filhos)
+        x11.XCloseDisplay(disp)
     except Exception:
         pass
-    return True
+    return max(0, min(90, reserva))
+
+
+def _log_dock(texto):
+    """Registro curto da Dock (transicoes), pra proxima vez
+    que ela sumir no PC real dar pra ler o que ela decidiu
+    em vez de adivinhar pela foto."""
+    try:
+        pasta = os.path.join(HOME, ".local/share/computador-retro")
+        os.makedirs(pasta, exist_ok=True)
+        caminho = os.path.join(pasta, "dock.log")
+        try:
+            if os.path.getsize(caminho) > 65536:
+                os.remove(caminho)
+        except Exception:
+            pass
+        with open(caminho, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%d/%m %H:%M:%S ") + texto + "\n")
+    except Exception:
+        pass
 
 
 def main():
@@ -405,43 +971,76 @@ def main():
     n = len(itens)
     # separador antes da Lixeira (ultimo item, igual ao Mac)
     tem_sep = bool(itens) and itens[-1][0].lower().startswith("lixeira")
-    largura = (PAD_X * 2 + n * ICONE + (n - 1) * ESPACO +
-               (SEP_EXTRA if tem_sep else 0))
 
     r = tk.Tk()
     r.withdraw()
     r.title("Dock")
-    try:
-        r.attributes("-type", "dock")
-    except Exception:
-        r.overrideredirect(True)
+    # overrideredirect + topmost, igual a Ilha (2026-12-26
+    # 16:06, PC real): a Ilha, assim, APARECE nas fotos dele;
+    # a Dock era a unica superficie com tipo "dock" e nunca
+    # apareceu -- janela tipo dock entra na camada do painel
+    # do xfwm4, atras do painel do Mint que ocupa a borda, e
+    # lift/topmost nao tira ela de la. Sem tipo dock ela e
+    # uma janela comum por cima de tudo, como a Ilha.
+    r.overrideredirect(True)
     r.attributes("-topmost", True)
     tela_w, tela_h = r.winfo_screenwidth(), r.winfo_screenheight()
-    if largura > tela_w - 24:  # tela estreita: icones menores
-        fator = (tela_w - 24) / largura
-        largura = int(largura * fator)
+    # Tela menor (1280x720/1366x768 do PC real, ou muitos itens
+    # na Dock): escala a Dock INTEIRA na mesma proporcao.
+    # Antes so a largura encolhia e os centros eram apertados,
+    # mas icone/altura/raio continuavam os de tela grande:
+    # icones espremidos um no outro, sombra cortada nas pontas
+    # e ampliacao do hover cobrindo os vizinhos (foto
+    # 2026-12-26 02:46, 17 itens em 1280x720). Em tela grande
+    # a escala e 1 e nada muda do tamanho que ele aprovou.
+    largura_original = (PAD_X * 2 + n * ICONE + (n - 1) * ESPACO +
+                        (SEP_EXTRA if tem_sep else 0))
+    escala = min(1.0, (tela_w - 24) / max(1, largura_original))
+    icone_t = max(28, round(ICONE * escala))
+    espaco = max(4, round(ESPACO * escala))
+    pad_x = max(10, round(PAD_X * escala))
+    altura = max(52, round(ALTURA * escala))
+    raio_cantos = max(14, round(RAIO_CANTOS * escala))
+    margem_baixo = max(8, round(MARGEM_BAIXO * escala))
+    sep_extra = max(8, round(SEP_EXTRA * escala))
+    largura = (pad_x * 2 + n * icone_t + (n - 1) * espaco +
+               (sep_extra if tem_sep else 0))
     x0 = (tela_w - largura) // 2
-    y0 = tela_h - ALTURA - MARGEM_BAIXO
-    r.geometry(f"{largura}x{ALTURA}+{x0}+{y0}")
+    # flutua ACIMA do painel do Mint (reserva_baixo), nao atras
+    # dele; pos muda se o painel aparecer depois do login
+    # (autostart da Dock antes do painel mapear) -- o vigia
+    # confere e move a Dock pra cima do painel na hora.
+    pos = {"reserva": reserva_baixo(tela_w, tela_h)}
+    pos["y0"] = tela_h - pos["reserva"] - altura - margem_baixo
+    y0 = pos["y0"]
+    _log_dock(f"nasceu tela={tela_w}x{tela_h} "
+              f"reserva_baixo={pos['reserva']} "
+              f"dock={largura}x{altura}+{x0}+{y0} itens={n}")
+    # faixa acima da pilula pro pulo do icone (2026-12-26
+    # noite): a janela era so a pilula, entao icone ampliado
+    # no hover + pulo cortava reto no topo da Dock (foto:
+    # fundinho grudado na borda, 311 px brancos na faixa de
+    # cima). A janela ganha a faixa, mas o recorte XShape so
+    # abre a coluna do icone que pula; o resto da faixa nao
+    # existe pra clique/hover. A faixa e pintada com a foto
+    # do fundo capturado, entao nao vira laje sem compositor.
+    folga_pulo = max(18, round(30 * escala))
+    r.geometry(f"{largura}x{altura + folga_pulo}+{x0}"
+               f"+{y0 - folga_pulo}")
     r.configure(bg="#9db4c8", highlightthickness=0)
 
-    tela = tk.Canvas(r, width=largura, height=ALTURA, bg="#9db4c8",
-                     highlightthickness=0, bd=0)
+    tela = tk.Canvas(r, width=largura, height=altura + folga_pulo,
+                     bg="#9db4c8", highlightthickness=0, bd=0)
     tela.pack(fill="both", expand=True)
 
     # centros dos icones (com o respiro do separador)
     centros = []
-    cx = PAD_X + ICONE / 2
+    cx = pad_x + icone_t / 2
     for i in range(n):
         if tem_sep and i == n - 1:
-            cx += SEP_EXTRA
+            cx += sep_extra
         centros.append(cx)
-        cx += ICONE + ESPACO
-    if centros and largura != PAD_X * 2 + n * ICONE + \
-            (n - 1) * ESPACO + (SEP_EXTRA if tem_sep else 0):
-        escala = largura / (PAD_X * 2 + n * ICONE + (n - 1) * ESPACO +
-                            (SEP_EXTRA if tem_sep else 0))
-        centros = [c * escala for c in centros]
+        cx += icone_t + espaco
 
     def _com_fundinho(img):
         """Fundinho branco igual ao do iPad (2026-12-24) pra icone
@@ -459,6 +1058,12 @@ def main():
                min(img.getpixel(pt)[:3]) > 245 for pt in pontos):
             return img
         caixa = img.getchannel("A").getbbox()
+        # icone original completo (App Store/Bambu, 2026-12-26):
+        # ja e squircle pronto ocupando o tile, passa reto sem
+        # ganhar a borda branca do fundinho
+        if caixa and caixa[2] - caixa[0] >= w * 0.92 and \
+                caixa[3] - caixa[1] >= h * 0.92:
+            return img
         glifo = img.crop(caixa) if caixa else img
         lado = max(w, h)
         dentro = int(lado * 0.80)
@@ -562,7 +1167,9 @@ def main():
         return _cache[chave]
 
     estado = {"visivel": False, "mouse_x": None, "pulando": None,
-              "vidro": None, "assinatura": None, "abertos": set()}
+              "vidro": None, "assinatura": None, "abertos": set(),
+              "assinatura_dock": assinatura_itens(),
+              "assinatura_pendente": None}
     try:
         from biblioteca_ajustes import ligada as _bib_ligada
         estado["biblioteca"] = _bib_ligada()
@@ -571,36 +1178,66 @@ def main():
 
     def capturar_fundo():
         M = 170
-        caixa = (max(0, x0 - M), max(0, y0 - M),
+        caixa = (max(0, x0 - M), max(0, pos["y0"] - M),
                  min(tela_w, x0 + largura + M),
-                 min(tela_h, y0 + ALTURA + M))
+                 min(tela_h, pos["y0"] + altura + M))
         fundo = None
         try:
             from PIL import ImageGrab
             fundo = ImageGrab.grab(bbox=caixa).convert("RGB")
         except Exception:
-            try:
-                import tempfile
-                with tempfile.NamedTemporaryFile(suffix=".png") as tmp:
-                    subprocess.run(["scrot", "-z", "-o", tmp.name],
-                                   check=True, timeout=5)
-                    fundo = Image.open(tmp.name).convert(
-                        "RGB").crop(caixa)
-            except Exception:
-                fundo = None
+            # scrot nao vem no Mint limpo; o xfce4-screenshooter
+            # vem. Sem nenhum dos dois (e sem XCB no Pillow), o
+            # fundo-reserva aurora HQ entra abaixo. O scrot
+            # captura SO a faixa da Dock (-a): antes era a tela
+            # inteira em PNG no HD lento a cada subida da Dock,
+            # pra recortar a faixa depois (2026-12-26 noite).
+            regiao = "%d,%d,%d,%d" % (
+                caixa[0], caixa[1],
+                caixa[2] - caixa[0], caixa[3] - caixa[1])
+            for cmd, recortar in (
+                    (["scrot", "-z", "-a", regiao, "-o"], False),
+                    (["xfce4-screenshooter", "-f", "-s"], True)):
+                try:
+                    import tempfile
+                    with tempfile.NamedTemporaryFile(
+                            suffix=".png") as tmp:
+                        subprocess.run(cmd + [tmp.name],
+                                       check=True, timeout=8)
+                        fundo = Image.open(tmp.name).convert("RGB")
+                        if recortar:
+                            fundo = fundo.crop(caixa)
+                    break
+                except Exception:
+                    fundo = None
         if fundo is None:
-            papel = os.path.join(PROJ, "assets",
-                                 "papel-de-parede-aurora.jpg")
-            fundo = Image.open(papel).convert("RGB").resize(
-                (tela_w, tela_h)).crop(caixa)
+            # reserva sem captura: aurora HQ cobrindo a tela
+            # (cover + LANCZOS). Antes: 630x360 esticada sem
+            # filtro (NEAREST) = vidro pixelado tipo 144p.
+            # Decodifica/redimensiona uma vez so e guarda: a
+            # reserva e sempre a mesma aurora, e refazer isso
+            # a cada subida custava 187 ms medidos aqui.
+            if estado.get("aurora_reserva") is None:
+                from configuracoes import aurora_hq
+                img = Image.open(aurora_hq()).convert("RGB")
+                esc = max(tela_w / img.width,
+                          tela_h / img.height)
+                img = img.resize((round(img.width * esc),
+                                  round(img.height * esc)),
+                                 Image.LANCZOS)
+                x = (img.width - tela_w) // 2
+                y = (img.height - tela_h) // 2
+                estado["aurora_reserva"] = img.crop(
+                    (x, y, x + tela_w, y + tela_h))
+            fundo = estado["aurora_reserva"].crop(caixa)
         # completa as margens que faltarem (borda da tela) espelhando
-        esperado = (largura + 2 * M, ALTURA + 2 * M)
+        esperado = (largura + 2 * M, altura + 2 * M)
         if fundo.size != esperado:
             from PIL import ImageOps
             falta_x = esperado[0] - fundo.width
             falta_y = esperado[1] - fundo.height
             esq = M - (x0 - caixa[0])
-            topo = M - (y0 - caixa[1])
+            topo = M - (pos["y0"] - caixa[1])
             fundo = ImageOps.expand(
                 fundo, border=(esq, topo, falta_x - esq,
                                falta_y - topo))
@@ -630,28 +1267,38 @@ def main():
 
     def desenhar():
         tela.delete("all")
+        # faixa do pulo pintada com o fundo real capturado
+        # (recortada fora pelo XShape, menos a coluna do icone
+        # pulando): sem isso a faixa viraria retangulo solido
+        if estado.get("fundo_topo") is not None:
+            tela.create_image(0, 0, image=estado["fundo_topo"],
+                              anchor="nw")
         if estado["vidro"] is not None:
-            tela.create_image(0, 0, image=estado["vidro"], anchor="nw")
+            tela.create_image(0, folga_pulo, image=estado["vidro"],
+                              anchor="nw")
         if tem_sep and n >= 2:
             # separador na altura dos icones, pontas redondas,
             # claro com fio escuro atras (antes: duas linhas
             # duras de ponta a ponta, mais altas que os icones)
             sx = (centros[-2] + centros[-1]) / 2
-            tela.create_line(sx, 27, sx, ALTURA - 27,
+            tela.create_line(sx, folga_pulo + round(27 * escala), sx,
+                             folga_pulo + altura - round(27 * escala),
                              fill="#54687c", width=2,
                              capstyle="round")
-            tela.create_line(sx - 1, 26, sx - 1, ALTURA - 28,
+            tela.create_line(sx - 1, folga_pulo + round(26 * escala),
+                             sx - 1,
+                             folga_pulo + altura - round(28 * escala),
                              fill="#e8f1f9", width=2,
                              capstyle="round")
         mx = estado["mouse_x"]
         for i in range(n):
-            tamanho = ICONE
+            tamanho = icone_t
             if mx is not None:
-                d = (mx - centros[i]) / 98.0
+                d = (mx - centros[i]) / (98.0 * escala)
                 # teto 90: com 0.42 o icone ia a 97 ancorado na
                 # base e o topo cortava reto na borda da Dock
                 # (foto 2026-12-25); 0.32 amplia igual sem cortar
-                tamanho = int(ICONE * (1 + 0.32 * math.exp(-d * d)))
+                tamanho = int(icone_t * (1 + 0.32 * math.exp(-d * d)))
             pulo = 0
             if estado["pulando"] is not None and \
                     estado["pulando"][0] == i:
@@ -659,13 +1306,15 @@ def main():
                 if fase >= 1:
                     estado["pulando"] = None
                 else:
-                    pulo = int(25 * abs(math.sin(fase * math.pi * 2)) *
+                    pulo = int(25 * escala *
+                               abs(math.sin(fase * math.pi * 2)) *
                                (1 - fase))
             ph = icone_ph(i, tamanho)
             # centro vertical fixo no meio da Dock (respiro 21 em
             # cima e embaixo no tamanho normal; antes 23/19) e a
             # ampliacao cresce pros dois lados sem sair da pilula
-            tela.create_image(centros[i], ALTURA / 2 - pulo,
+            tela.create_image(centros[i],
+                              folga_pulo + altura / 2 - pulo,
                               image=ph, anchor="center")
             if i in estado["abertos"]:
                 # pontinho de app aberto embaixo do icone, igual
@@ -673,7 +1322,7 @@ def main():
                 # na foto nao tinha sinal nenhum na Dock. Branco
                 # com fio escuro atras pra ler sobre vidro claro
                 # e escuro; nao amplia nem pula junto do icone
-                dy = ALTURA - 9
+                dy = folga_pulo + altura - max(6, round(9 * escala))
                 tela.create_oval(centros[i] - 4, dy - 4,
                                  centros[i] + 4, dy + 4,
                                  fill="#3a4a5c", outline="")
@@ -726,7 +1375,7 @@ def main():
         h = 36
         rx = int(x0 + centros[i] - w / 2)
         rx = max(8, min(rx, tela_w - w - 8))
-        ry = y0 - h - 12
+        ry = pos["y0"] - h - 12
         rotulo.geometry(f"{w}x{h}+{rx}+{ry}")
         rot_canvas.configure(width=w, height=h)
         rot_canvas.delete("all")
@@ -746,6 +1395,23 @@ def main():
         estado["rotulo_i"] = None
         rotulo.withdraw()
 
+    def _pular(i):
+        # abre a coluna da faixa acima do icone antes de pular;
+        # animar_pulo fecha a coluna no fim do pulo. O rotulo
+        # fica: o topo do icone no pulo mais alto para ~7 px
+        # abaixo dele (medido), e esconder o rotulo deixava a
+        # fatia de baixo dele sem repintar onde a janela da
+        # Dock sobrepoe (XShape sem compositor, foto 14:31)
+        estado["pulando"] = (i, time.time())
+        estado["coluna_pulo"] = i
+        meia = round(56 * escala)
+        forma_arredondada(r, largura, altura, raio_cantos,
+                          folga_pulo,
+                          (centros[i] - meia, centros[i] + meia))
+        desenhar()
+        if not estado.get("pulo_id"):
+            estado["pulo_id"] = r.after(40, animar_pulo)
+
     def mostrar():
         if estado["visivel"]:
             return
@@ -754,22 +1420,59 @@ def main():
         try:
             fundo = capturar_fundo()
             estado["vidro"] = ImageTk.PhotoImage(
-                gerar_vidro(fundo, largura, ALTURA))
+                gerar_vidro(fundo, largura, altura, raio_cantos))
+            # foto do fundo da faixa do pulo: no fundo capturado
+            # a pilula fica em (170, 170), a faixa logo acima
+            estado["fundo_topo"] = ImageTk.PhotoImage(
+                fundo.crop((170, 170 - folga_pulo,
+                            170 + largura, 170)))
         except Exception:
             estado["vidro"] = None
-        desenhar()
-        r.deiconify()
-        r.lift()
-        forma_arredondada(r, largura, ALTURA, RAIO_CANTOS)
+            estado["fundo_topo"] = None
+        estado["coluna_pulo"] = None
+        # mapeia ANTES de desenhar e marca visivel mesmo se o
+        # desenho falhar (2026-12-26 16:06): antes, uma excecao
+        # no desenhar/captura deixava a janela withdrawn pra
+        # sempre com o processo "rodando" -- "ja esta aberto"
+        # e nada na tela, sem nenhum sinal do erro.
         estado["visivel"] = True
+        try:
+            # geometria reaplicada a cada aparicao: geometry()
+            # com a janela mapeada nao moveu a Dock quando o
+            # painel apareceu depois (medido no Xvfb: log dizia
+            # y0 novo, janela seguia na posicao antiga atras do
+            # painel). Antes de mapear, pega sempre.
+            r.geometry(f"{largura}x{altura + folga_pulo}+{x0}"
+                       f"+{pos['y0'] - folga_pulo}")
+            r.update_idletasks()
+            r.deiconify()
+            r.lift()
+        except Exception:
+            pass
+        try:
+            desenhar()
+        except Exception as e:
+            _log_dock(f"desenhar falhou: {e!r}")
+        forma_arredondada(r, largura, altura, raio_cantos,
+                          folga_pulo)
+        _log_dock(f"mostrou y0={pos['y0']} "
+                  f"reserva={pos['reserva']}")
 
     def esconder():
         if not estado["visivel"]:
             return
-        esconder_rotulo()
-        estado["mouse_x"] = None
-        r.withdraw()
         estado["visivel"] = False
+        try:
+            esconder_rotulo()
+        except Exception:
+            pass
+        estado["mouse_x"] = None
+        estado["coluna_pulo"] = None
+        try:
+            r.withdraw()
+        except Exception:
+            pass
+        _log_dock("escondeu")
 
     def ao_mover(e):
         # quantiza em 4 px: redesenhar a Dock inteira a cada
@@ -780,7 +1483,7 @@ def main():
             estado["mouse_x"] = qx
             desenhar()
         perto = min(range(n), key=lambda i: abs(centros[i] - e.x))
-        if abs(centros[perto] - e.x) <= ICONE * 0.72:
+        if abs(centros[perto] - e.x) <= icone_t * 0.72:
             mostrar_rotulo(perto)
         else:
             esconder_rotulo()
@@ -791,21 +1494,63 @@ def main():
         desenhar()
 
     def ao_clicar(e):
+        if e.y < folga_pulo:
+            return  # faixa do pulo nao e botao
         perto = min(range(n), key=lambda i: abs(centros[i] - e.x))
-        if abs(centros[perto] - e.x) > ICONE * 0.78:
+        if abs(centros[perto] - e.x) > icone_t * 0.78:
             return
-        estado["pulando"] = (perto, time.time())
-        desenhar()
-        if not estado.get("pulo_id"):
-            estado["pulo_id"] = r.after(40, animar_pulo)
+        _pular(perto)
         subprocess.Popen(itens[perto][2], shell=True,
                          stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,
                          start_new_session=True)
 
+    def ao_clicar_direito(e):
+        # Menu do icone igual ao Mac (2026-12-26 noite): antes o
+        # botao direito nao fazia nada — fixar funcionava, mas
+        # desfixar era impossivel e a Dock so crescia. Abrir +
+        # Remover da Dock (Lixeira nao sai); remover grava na
+        # hora e o vigia de assinatura renasce a Dock sem o item.
+        if e.y < folga_pulo:
+            return  # faixa do pulo nao e botao
+        perto = min(range(n), key=lambda i: abs(centros[i] - e.x))
+        if abs(centros[perto] - e.x) > icone_t * 0.78:
+            return
+        esconder_rotulo()
+        nome_i, _icone_i, cmd_i = itens[perto]
+        eh_lixeira = nome_i.strip().lower().startswith("lixeira")
+
+        def _abrir(i=perto):
+            _pular(i)
+            subprocess.Popen(itens[i][2], shell=True,
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+
+        def _remover(nome_i=nome_i, cmd_i=cmd_i):
+            remover_da_dock(nome_i, cmd_i, itens_atuais=itens)
+
+        try:
+            from macbook import MenuVidro
+            menu = MenuVidro(r, bg="#fbfbfd")
+            menu.add_command(label="Abrir", command=_abrir)
+            menu.add_separator()
+            menu.add_command(
+                label="Remover da Dock", command=_remover,
+                state="disabled" if eh_lixeira else "normal")
+            larg_m, alt_m = menu._medir()
+            mx = int(x0 + centros[perto] - larg_m / 2)
+            my = int(pos["y0"] - alt_m - 12)
+            menu.tk_popup(mx, my)
+            estado["menu_dock"] = menu
+        except Exception:
+            pass
+        return "break"
+
     tela.bind("<Motion>", ao_mover)
     tela.bind("<Leave>", ao_sair)
     tela.bind("<Button-1>", ao_clicar)
+    tela.bind("<Button-3>", ao_clicar_direito)
 
     def animar_pulo():
         # So agenda enquanto o icone pula (2026-12-24, medido):
@@ -817,6 +1562,14 @@ def main():
             desenhar()
             if estado["pulando"] is not None:
                 estado["pulo_id"] = r.after(40, animar_pulo)
+        if estado["pulando"] is None and \
+                estado.get("coluna_pulo") is not None:
+            # pulo acabou: fecha a coluna da faixa, volta a ser
+            # so a pilula (clique atravessa a faixa de novo)
+            estado["coluna_pulo"] = None
+            forma_arredondada(r, largura, altura, raio_cantos,
+                              folga_pulo)
+            desenhar()
 
     def _indices_abertos(apps):
         """Quais itens da Dock tem janela aberta (pontinho).
@@ -830,18 +1583,85 @@ def main():
             return "".join(c for c in s
                            if not unicodedata.combining(c)).strip()
 
+        # o mesmo app com dois nomes: na Dock "Configuracoes"
+        # (Name do .desktop), na janela "Ajustes" -- sem o
+        # apelido o pontinho dos Ajustes nunca acendia
+        # (2026-12-26 noite, foto: Calculadora com pontinho,
+        # Ajustes aberto sem). A classe dos apps do Retro vem
+        # "liquid-<chave>" (liquid-ajustes, liquid-calculadora),
+        # entao o prefixo sai antes de comparar com a chave do
+        # icone; app de fora (firefox) continua casando direto.
+        apelidos = {"ajustes": "configuracoes",
+                    "configuracoes": "ajustes"}
         abertos = set()
         for janela in apps or []:
             titulo = norm(janela.get("titulo"))
             classe = norm(janela.get("classe"))
+            if classe.startswith("liquid-"):
+                classe = classe[len("liquid-"):]
             for i, (nome, icone, _cmd) in enumerate(itens):
                 chave = norm(os.path.basename(icone or "")
                              .rsplit(".", 1)[0])
-                if (titulo and (titulo == norm(nome) or
-                                titulo.startswith(norm(nome) + " "))) \
+                nomes = {norm(nome), apelidos.get(norm(nome), "")}
+                if (titulo and any(
+                        titulo == nm or
+                        titulo.startswith(nm + " ")
+                        for nm in nomes if nm)) \
                         or (chave and classe == chave):
                     abertos.add(i)
         return abertos
+
+    def _menu_aberto():
+        # Menu do botao direito aberto segura a Dock (2026-12-26
+        # noite): o menu nasce ACIMA da Dock, entao subir o mouse
+        # pra ele disparava o <Leave>, mouse_x limpava e os
+        # vigias escondiam a Dock embaixo do menu -- menu
+        # flutuando orfao sobre o app (foto: 0 px da Dock com o
+        # menu aberto). Igual ao Mac: menu aberto, Dock fica;
+        # fechou o menu, volta a regra normal na hora.
+        menu = estado.get("menu_dock")
+        return menu is not None and \
+            getattr(menu, "_janela", None) is not None
+
+    def _mouse_embaixo(my):
+        """Mouse na borda de baixo MESMO com painel do Mint
+        (2026-12-26 16:06): a zona comeca 6 px acima do topo
+        do painel (ou nos ultimos 4 px sem painel), nao nos
+        ultimos 4 px da tela, que ficam embaixo do painel e
+        fora da area visivel com overscan da TV."""
+        return my >= tela_h - max(4, pos["reserva"] + 6)
+
+    def _sobre_dock(mx, my):
+        """Mouse sobre a Dock ou no caminho dela pro painel:
+        a faixa entre a pilula e o painel nao pode derrubar a
+        Dock no meio do caminho (Leave limpava mouse_x e ela
+        piscava ao descer pro painel)."""
+        return estado["mouse_x"] is not None \
+            or _menu_aberto() \
+            or (x0 - 12 <= mx <= x0 + largura + 12
+                and my >= pos["y0"] - folga_pulo - 8)
+
+    def _conferir_painel():
+        """Painel do Mint mapeou depois da Dock (autostart) ou
+        mudou de altura: sobe a Dock pra cima dele na hora,
+        recapturando o fundo, em vez de ficar atras dele ate
+        o proximo login."""
+        reserva = reserva_baixo(tela_w, tela_h)
+        if abs(reserva - pos["reserva"]) < 4:
+            return
+        pos["reserva"] = reserva
+        pos["y0"] = tela_h - reserva - altura - margem_baixo
+        r.geometry(f"{largura}x{altura + folga_pulo}+{x0}"
+                   f"+{pos['y0'] - folga_pulo}")
+        _log_dock(f"painel mudou: reserva={reserva} "
+                  f"y0={pos['y0']}")
+        if estado["visivel"]:
+            estado["visivel"] = False
+            try:
+                r.withdraw()
+            except Exception:
+                pass
+            mostrar()
 
     def vigiar():
         """Aberta na tela inicial; com app aberto esconde e volta
@@ -854,48 +1674,143 @@ def main():
             # unica ja e nossa, entao o processo novo assume.
             if (cfg.get("biblioteca_apps", True) is not False) != \
                     estado.get("biblioteca", True):
-                try:
-                    os.remove(TRAVA)
-                except Exception:
-                    pass
+                # trava flock fecha no execv; nao apagar o
+                # arquivo (ver instancia_unica)
                 os.execv(sys.executable,
                          [sys.executable, os.path.abspath(__file__)])
+            # Item fixado/removido com a Dock aberta aparece na
+            # hora (antes: nem no proximo login, ver
+            # registrar_na_dock). Espera a assinatura estabilizar
+            # um ciclo pra nao reiniciar no meio da escrita de
+            # quem esta fixando/aplicando o visual.
+            assinatura = assinatura_itens()
+            if assinatura != estado.get("assinatura_dock"):
+                if assinatura == estado.get("assinatura_pendente"):
+                    os.execv(sys.executable,
+                             [sys.executable,
+                              os.path.abspath(__file__)])
+                estado["assinatura_pendente"] = assinatura
+            else:
+                estado["assinatura_pendente"] = None
+            # estado pro vigia rapido do mouse ANTES de decidir:
+            # sem isto, com a Dock desligada nos Ajustes o vigia
+            # de 120 ms lia o padrao (ligada) e ressuscitava a
+            # Dock que o vigia de 700 ms acabava de esconder.
+            estado["cfg_dock"] = (
+                bool(cfg.get("dock_visivel", True)),
+                bool(cfg.get("dock_tela_inicial", True)))
             if not cfg.get("dock_visivel", True):
                 esconder()
             else:
+                _conferir_painel()
                 try:
-                    _mx, my = r.winfo_pointerxy()
+                    mx, my = r.winfo_pointerxy()
                 except Exception:
-                    my = -1
-                mouse_embaixo = my >= tela_h - 4
-                sobre_dock = estado["mouse_x"] is not None
+                    mx, my = -1, -1
+                mouse_embaixo = _mouse_embaixo(my)
+                sobre_dock = _sobre_dock(mx, my)
                 try:
                     from dock_vigia import janelas_de_app
                     apps = janelas_de_app()
                 except Exception:
                     apps = []
+                # janela-raiz auxiliar do Tk ("tk") nao e app
+                # aberto: contando, ela escondia a Dock da tela
+                # inicial pra sempre (processo rodando, nada na
+                # tela). App de verdade tem titulo proprio.
+                apps = [a for a in apps
+                        if (a.get("titulo") or "").strip()
+                        .lower() not in ("", "tk")]
                 # pontinho de app aberto: redesenha so se mudou
                 abertos = _indices_abertos(apps)
                 if abertos != estado["abertos"]:
                     estado["abertos"] = abertos
                     if estado["visivel"]:
                         desenhar()
+                estado["cfg_dock"] = (
+                    bool(cfg.get("dock_visivel", True)),
+                    bool(cfg.get("dock_tela_inicial", True)))
+                # minimizado continua aberto (pontinho aceso,
+                # _indices_abertos usa a lista toda), mas nao e
+                # app na frente: a Dock fica aberta na tela
+                # inicial igual ao Mac
+                estado["tem_app"] = any(
+                    not a.get("minimizada") for a in apps)
                 if not cfg.get("dock_tela_inicial", True):
                     if mouse_embaixo or sobre_dock:
                         mostrar()
                     else:
                         esconder()
                 else:
-                    if not apps or mouse_embaixo or sobre_dock:
+                    # tem_app, nao `not apps`: com so app
+                    # minimizado aberto, este vigia escondia
+                    # (apps nao-vazia) e o vigia rapido de
+                    # 120 ms mostrava de novo (tem_app falso)
+                    # -- Dock piscando a cada ~700 ms, e cada
+                    # mostrar captura o fundo e regenera o
+                    # vidro, pesado no Core 2 Duo (medido
+                    # 2026-12-26 noite: 14 trocas em 5 s)
+                    if (not estado["tem_app"] or mouse_embaixo
+                            or sobre_dock):
                         mostrar()
                     else:
                         esconder()
+                # cura e empilhamento (2026-12-26 16:06): Dock
+                # "visivel" mas desmapeada (withdrawn pra sempre)
+                # remapeia; visivel de verdade sobe acima das
+                # janelas/painel a cada olhada, sem flicker
+                # (lift de janela ja no topo nao repinta).
+                if estado["visivel"]:
+                    if not r.winfo_viewable():
+                        _log_dock("visivel mas desmapeada: "
+                                  "remapeando")
+                        r.deiconify()
+                        forma_arredondada(
+                            r, largura, altura, raio_cantos,
+                            folga_pulo)
+                    r.lift()
         except Exception:
             pass
         r.after(700, vigiar)
 
+    def vigiar_mouse():
+        """Mouse bem embaixo sobe a Dock na hora (2026-12-26
+        noite): antes so o vigia de 700 ms olhava o mouse, e
+        somado a regerar o vidro a Dock levava 1,6 s medidos
+        pra subir nesta maquina — no Core 2 Duo, mais. Este
+        vigia leve (so a posicao do mouse, 120 ms) usa o
+        estado que o vigia completo ja apurou (config e se
+        tem app aberto); janelas/pontinhos continuam nos
+        700 ms, sem pesar."""
+        try:
+            visivel_cfg, tela_inicial = estado.get(
+                "cfg_dock", (True, True))
+            if visivel_cfg:
+                mx, my = r.winfo_pointerxy()
+                deve = (_mouse_embaixo(my)
+                        or _sobre_dock(mx, my)
+                        or _menu_aberto()
+                        or (tela_inicial
+                            and not estado.get("tem_app")))
+                if deve and not estado["visivel"]:
+                    mostrar()
+                elif not deve and estado["visivel"]:
+                    esconder()
+        except Exception:
+            pass
+        r.after(120, vigiar_mouse)
+
     r.after(250, mostrar)
     r.after(900, vigiar)
+    r.after(1000, vigiar_mouse)
+    # TV ligou / resolucao corrigida depois do login: nasce de
+    # novo no tamanho novo (a trava flock fecha no execv e a
+    # nova encarnacao pega de novo; nao apagar o arquivo)
+    try:
+        from macbook import vigiar_resolucao
+        vigiar_resolucao(r, tela_w, tela_h)
+    except Exception:
+        pass
     r.mainloop()
 
 

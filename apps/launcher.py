@@ -124,17 +124,33 @@ def abrir(item):
 
 
 def por_na_dock(item):
-    """Cria o atalho na Dock (Plank). Vale ao reabrir a Dock/login."""
+    """Cria o atalho na Dock (Plank) e registra no DockItems: a
+    Dock aberta percebe e o ícone aparece na hora. Antes o
+    arquivo ficava órfão fora do settings e nunca aparecia, e
+    cada clique criava outro .dockitem duplicado (anti-bug
+    2026-12-26 noite)."""
     _gerar_desktops(ler())
     pasta = os.path.join(HOME, ".config/plank/dock1/launchers")
     os.makedirs(pasta, exist_ok=True)
     existentes = sorted(os.listdir(pasta))
-    numero = len(existentes)
-    nome = f"{numero:02d}-launcher-{_slug(item['nome'])}.dockitem"
-    with open(os.path.join(pasta, nome), "w", encoding="utf-8") as f:
-        f.write("[PlankDockItemPreferences]\nLauncher=file://" +
-                os.path.join(HOME, ".local/share/applications",
-                             f"launcher-{_slug(item['nome'])}.desktop") + "\n")
+    slug = _slug(item["nome"])
+    nome = next((n for n in existentes
+                 if n.endswith(f"-launcher-{slug}.dockitem")), None)
+    if nome is None:
+        numeros = [int(n.split("-", 1)[0]) for n in existentes
+                   if n.split("-", 1)[0].isdigit()]
+        nome = (f"{(max(numeros) + 1) if numeros else 0:02d}"
+                f"-launcher-{slug}.dockitem")
+        with open(os.path.join(pasta, nome), "w", encoding="utf-8") as f:
+            f.write("[PlankDockItemPreferences]\nLauncher=file://" +
+                    os.path.join(HOME, ".local/share/applications",
+                                 f"launcher-{slug}.desktop") + "\n")
+    try:
+        sys.path.insert(0, os.path.join(PROJ, "apps"))
+        import dock_vidro
+        dock_vidro.registrar_na_dock(nome)
+    except Exception:
+        pass
     return nome
 
 
@@ -707,8 +723,7 @@ def app_launcher():
         item = selecionado()
         if item:
             por_na_dock(item)
-            status.config(text=f"“{item['nome']}” vai aparecer na Dock "
-                               "no próximo login/reabertura da Dock")
+            status.config(text=f"“{item['nome']}” agora está na Dock")
 
     def botao_chevron(sentido, comando):
         # setinha desenhada: o glifo de seta da fonte virava

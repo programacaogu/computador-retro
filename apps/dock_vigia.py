@@ -69,16 +69,24 @@ TIPOS_IGNORADOS = ("_NET_WM_WINDOW_TYPE_DOCK",
 _config_cache = {"marca": None, "cfg": {}}
 
 
+def _ler_config_seguro():
+    # cortada/tipo errado: copia boa .bak vale, nunca lista
+    try:
+        sys.path.insert(0, os.path.dirname(
+            os.path.abspath(__file__)))
+        from configuracoes import ler_json_seguro
+        cfg = ler_json_seguro(CONFIG, {})
+    except Exception:
+        cfg = {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
 def ler_config():
     """Config com cache por data+tamanho: o daemon olha a cada
     0,6 s e nao precisa reler/reinterpretar o JSON se nada mudou
     (mesmo truque da Ilha). Editar o arquivo invalida sozinho."""
     if os.environ.get("COMPUTADOR_RETRO_VIGIA_SEM_CACHE") == "1":
-        try:
-            with open(CONFIG, encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
+        return _ler_config_seguro()
     try:
         st = os.stat(CONFIG)
         marca = (st.st_mtime_ns, st.st_size)
@@ -86,14 +94,23 @@ def ler_config():
         marca = None
     if marca is not None and marca == _config_cache["marca"]:
         return _config_cache["cfg"]
-    try:
-        with open(CONFIG, encoding="utf-8") as f:
-            cfg = json.load(f)
-    except Exception:
-        cfg = {}
+    cfg = _ler_config_seguro()
     _config_cache["marca"] = marca
     _config_cache["cfg"] = cfg
     return cfg
+
+
+def _eh_minimizada(titulo, estados):
+    """Janela minimizada: app de fora o xfwm4 marca
+    _NET_WM_STATE_HIDDEN e desmapeia; app do Retro vira a
+    pilula de restaurar, cujo titulo e "<app> (minimizada)".
+    Minimizado continua aberto (pontinho da Dock aceso, igual
+    ao Mac), mas nao e app na frente: nao esconde a Dock da
+    tela inicial (2026-12-26 noite, PC real: minimizar apagava
+    o pontinho como se o app tivesse fechado)."""
+    return ("_NET_WM_STATE_HIDDEN" in (estados or [])
+            or (titulo or "").strip().lower()
+            .endswith("(minimizada)"))
 
 
 def decidir_modo(janelas_app, cfg):
@@ -102,7 +119,9 @@ def decidir_modo(janelas_app, cfg):
         return "auto"
     if not cfg.get("dock_tela_inicial", True):
         return "auto"
-    return "none" if not janelas_app else "auto"
+    na_frente = [j for j in janelas_app or []
+                 if not j.get("minimizada")]
+    return "none" if not na_frente else "auto"
 
 
 def _rodar(cmd, timeout=3):
@@ -124,24 +143,38 @@ def _tela():
 
 
 def _info_xprop(wid):
-    """(tipo, estados) via xprop; ('', []) se xprop nao existir."""
+    """(tipo, estados, wm_state) via xprop; vazio se nao existir.
+    wm_state e Normal/Iconic/Withdrawn: e o que separa janela
+    minimizada (Iconic, continua aberta) de janela escondida
+    auxiliar (Withdrawn) na busca sem --onlyvisible."""
     saida = _rodar(["xprop", "-id", str(wid),
-                    "_NET_WM_WINDOW_TYPE", "_NET_WM_STATE"])
-    tipo, estados = "", []
+                    "_NET_WM_WINDOW_TYPE", "_NET_WM_STATE",
+                    "WM_STATE"])
+    tipo, estados, wm_state = "", [], ""
     for linha in saida.splitlines():
         if "_NET_WM_WINDOW_TYPE" in linha and "=" in linha:
             tipo = linha.split("=", 1)[1].strip()
-        if "_NET_WM_STATE" in linha and "=" in linha:
+        elif "_NET_WM_STATE" in linha and "=" in linha:
             estados = [e.strip() for e in linha.split("=", 1)[1].split(",")]
-    return tipo, estados
+        elif "window state:" in linha:
+            wm_state = linha.split("window state:", 1)[1].strip()
+    return tipo, estados, wm_state
 
 
 def _janelas_xdotool():
-    """Janelas visiveis de aplicativos (sem painel/Dock/desktop/ilha).
+    """Janelas de aplicativos (sem painel/Dock/desktop/ilha),
+    incluindo minimizada marcada (pontinho da Dock; ver
+    _eh_minimizada). Sem xprop nao da pra separar minimizada de
+    auxiliar escondida, entao volta a busca so-visivel antiga.
 
-    Devolve lista de dicts {id, classe, titulo, maximizada, tela_cheia}.
+    Devolve lista de dicts {id, classe, titulo, maximizada,
+    tela_cheia, minimizada}.
     """
-    ids = _rodar(["xdotool", "search", "--onlyvisible", "--name", "."])
+    import shutil
+    busca = ["xdotool", "search", "--name", "."]
+    if not shutil.which("xprop"):
+        busca.insert(2, "--onlyvisible")
+    ids = _rodar(busca)
     if not ids:
         return []
     tela_w, tela_h = _tela()
@@ -161,12 +194,15 @@ def _janelas_xdotool():
         if classe in CLASSES_IGNORADAS or \
                 titulo.strip().lower() in TITULOS_IGNORADOS:
             continue
-        tipo, estados = _info_xprop(wid)
+        tipo, estados, wm_state = _info_xprop(wid)
         if any(t in tipo for t in TIPOS_IGNORADOS):
             continue
         if "_NET_WM_STATE_SKIP_TASKBAR" in estados and \
                 "_NET_WM_STATE_ABOVE" in estados:
             continue  # ilha dinamica / overlays flutuantes
+        minimizada = _eh_minimizada(titulo, estados)
+        if wm_state and wm_state != "Normal" and not minimizada:
+            continue  # Withdrawn/Iconic sem marca: auxiliar
         geo = _rodar(["xdotool", "getwindowgeometry", "--shell", wid])
         valores = {}
         for linha in geo.splitlines():
@@ -177,7 +213,7 @@ def _janelas_xdotool():
             w, h = int(valores.get("WIDTH", 0)), int(valores.get("HEIGHT", 0))
         except ValueError:
             w = h = 0
-        if w < 40 or h < 40:
+        if (w < 40 or h < 40) and not minimizada:
             continue  # janelinha invisivel/auxiliar
         maximizada = ("_NET_WM_STATE_MAXIMIZED_VERT" in estados and
                       "_NET_WM_STATE_MAXIMIZED_HORZ" in estados)
@@ -187,7 +223,8 @@ def _janelas_xdotool():
             tela_cheia = w >= tela_w * 0.99 and h >= tela_h * 0.99
             maximizada = w >= tela_w * 0.98 and h >= tela_h * 0.88
         apps.append({"id": wid, "classe": classe, "titulo": titulo,
-                     "maximizada": maximizada, "tela_cheia": tela_cheia})
+                     "maximizada": maximizada, "tela_cheia": tela_cheia,
+                     "minimizada": minimizada})
     return apps
 
 
@@ -263,7 +300,14 @@ def _prop_x11(lib, disp, janela, atomo):
     if r != 0 or not dados.value:
         return None
     try:
-        tamanho = n.value * (formato.value // 8)
+        # Formato 32 volta como array de long (8 bytes no
+        # Linux 64-bit), nao 4: com n*4 a leitura cortava
+        # _NET_CLIENT_LIST/_NET_WM_STATE pela metade -- no
+        # xfwm4 do PC real o vigia enxergava so metade das
+        # janelas e nenhum estado (minimizada/maximizada).
+        item = (ctypes.sizeof(ctypes.c_ulong)
+                if formato.value == 32 else formato.value // 8)
+        tamanho = n.value * item
         return tipo.value, formato.value, \
             ctypes.string_at(dados.value, tamanho)
     finally:
@@ -369,8 +413,10 @@ def _janelas_x11():
         if not lib.XGetWindowAttributes(disp, wid,
                                         ctypes.byref(atr)):
             continue
-        if atr.map_state != 2:  # IsViewable (xdotool --onlyvisible)
-            continue
+        # Nao-viewable nao sai ja: minimizada de app de fora e
+        # desmapeada pelo xfwm4, mas continua aberta (pontinho
+        # da Dock). Quem decide e _eh_minimizada, depois de ler
+        # titulo/estados; auxiliar escondida continua fora.
         titulo = ""
         for nome_atomo in ("_NET_WM_NAME", "WM_NAME"):
             prop = _prop_x11(lib, disp, wid, atomos[nome_atomo])
@@ -408,8 +454,11 @@ def _janelas_x11():
         if "_NET_WM_STATE_SKIP_TASKBAR" in estados and \
                 "_NET_WM_STATE_ABOVE" in estados:
             continue  # ilha dinamica / overlays flutuantes
+        minimizada = _eh_minimizada(titulo, estados)
+        if atr.map_state != 2 and not minimizada:
+            continue  # escondida e nao minimizada: auxiliar
         w, h = atr.width, atr.height
-        if w < 40 or h < 40:
+        if (w < 40 or h < 40) and not minimizada:
             continue  # janelinha invisivel/auxiliar
         maximizada = ("_NET_WM_STATE_MAXIMIZED_VERT" in estados and
                       "_NET_WM_STATE_MAXIMIZED_HORZ" in estados)
@@ -419,16 +468,20 @@ def _janelas_x11():
             maximizada = w >= tela_w * 0.98 and h >= tela_h * 0.88
         apps.append({"id": str(wid), "classe": classe,
                      "titulo": titulo, "maximizada": maximizada,
-                     "tela_cheia": tela_cheia})
+                     "tela_cheia": tela_cheia,
+                     "minimizada": minimizada})
     lib.XFlush(disp)
     return apps
 
 
 def janelas_de_app():
-    """Janelas visiveis de aplicativos (sem painel/Dock/desktop/ilha).
+    """Janelas de aplicativos (sem painel/Dock/desktop/ilha),
+    incluindo minimizada com "minimizada": True (aberta pro
+    pontinho da Dock, fora da frente pra nao esconder a Dock).
 
-    Devolve lista de dicts {id, classe, titulo, maximizada, tela_cheia}.
-    libX11 direto; xdotool/xprop so se a lib nao abrir.
+    Devolve lista de dicts {id, classe, titulo, maximizada,
+    tela_cheia, minimizada}. libX11 direto; xdotool/xprop so
+    se a lib nao abrir.
     """
     if os.environ.get("COMPUTADOR_RETRO_VIGIA_XDOTOOL") != "1":
         try:
@@ -480,18 +533,39 @@ def passo():
     return modo, apps, cfg
 
 
+_trava_fd = None
+
 def _instancia_unica():
+    """Um vigia so. Anti-bug 2026-12-26 (noite, PC real): a
+    trava antiga so lia o pidfile e fazia os.kill(pid, 0) --
+    depois de reiniciar, o pid velho reusado por outro
+    programa barrava o vigia pra sempre em silencio, e dois
+    lancamentos juntos passavam os dois. Agora e flock
+    segurado a vida toda, igual Ilha/barra/guardião: quem
+    perde sai, o kernel solta se morrer, pid reusado nao
+    barra ninguem; espera curta pro relancamento imediato."""
+    global _trava_fd
+    if _trava_fd is not None:
+        return True
+    import fcntl
     try:
-        with open(TRAVA, encoding="utf-8") as f:
-            pid = int(f.read().strip())
-        os.kill(pid, 0)
-        return False  # ja tem um vigia rodando
+        os.makedirs(os.path.dirname(TRAVA), exist_ok=True)
+        fd = open(TRAVA, "a+")
     except Exception:
-        pass
-    os.makedirs(os.path.dirname(TRAVA), exist_ok=True)
-    with open(TRAVA, "w", encoding="utf-8") as f:
-        f.write(str(os.getpid()))
-    return True
+        return True    # sem trava, melhor abrir do que sumir
+    for _ in range(15):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fd.seek(0)
+            fd.truncate()
+            fd.write(str(os.getpid()))
+            fd.flush()
+            _trava_fd = fd
+            return True
+        except OSError:
+            time.sleep(0.1)
+    fd.close()
+    return False
 
 
 def main():
@@ -503,7 +577,8 @@ def main():
         for a in apps:
             print(" -", a["classe"] or "?", "|", a["titulo"][:60],
                   "| maximizada" if a["maximizada"] else "",
-                  "| tela cheia" if a["tela_cheia"] else "")
+                  "| tela cheia" if a["tela_cheia"] else "",
+                  "| minimizada" if a.get("minimizada") else "")
         print("hide-mode decidido:", modo,
               "(none = Dock aberta na tela inicial)" if modo == "none"
               else "(auto = escondida, mouse embaixo mostra)")

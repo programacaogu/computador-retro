@@ -31,6 +31,51 @@ BORDA = "#e0e0e8"
 SELECAO = "#dcdce6"
 FONTE = "Noto Sans"      # fonte limpa estilo SF, já vem no sistema
 
+def garantir_imagetk():
+    """ImageTk sem o pacote python3-pil.imagetk nao derruba o app.
+
+    No Mint/Debian o ImageTk e pacote separado do python3-pil:
+    sem ele, `from PIL import ImageTk` levanta ImportError e os
+    Ajustes quebravam ao abrir no semaforo (PC real do Gustavo,
+    2026-12-26 15:47). O instalador agora pede o pacote, mas a
+    blindagem fica: se faltar, registramos um PIL.ImageTk de
+    reserva cujo PhotoImage entrega a imagem PIL pro Tk como
+    PNG em memoria (Tk 8.6 le PNG com alfa), e todo
+    `from PIL import ImageTk` do processo passa a funcionar."""
+    try:
+        from PIL import ImageTk  # noqa: F401
+        return True
+    except Exception:
+        pass
+    try:
+        import io, sys, types
+        import PIL
+
+        class PhotoImage(tk.PhotoImage):
+            def __init__(self, image=None, size=None, **kw):
+                master = kw.pop("master", None)
+                if image is not None and hasattr(image, "save"):
+                    if size:
+                        image = image.resize(size)
+                    buf = io.BytesIO()
+                    image.save(buf, format="PNG")
+                    super().__init__(master=master,
+                                     data=buf.getvalue(), **kw)
+                else:
+                    super().__init__(master=master, **kw)
+
+        mod = types.ModuleType("PIL.ImageTk")
+        mod.PhotoImage = PhotoImage
+        mod._reserva_sem_pacote = True
+        sys.modules["PIL.ImageTk"] = mod
+        PIL.ImageTk = mod
+    except Exception:
+        pass
+    return False
+
+
+garantir_imagetk()
+
 def agora():
     """Hora do sistema; em gravação/demo, COMPUTADOR_RETRO_HORA_DEMO=14:00
     fixa o relógio exibido (barra de menus, bloqueio, Relógio)."""
@@ -43,14 +88,19 @@ def agora():
         return base
 
 def ler_config_sistema():
-    """config.json dos Ajustes ({} se ainda nao existe)."""
+    """config.json dos Ajustes ({} se ainda nao existe).
+
+    Cortada/tipo errado recupera da copia boa .bak: antes a
+    barra de menus quebrava com AttributeError a cada tick
+    se o JSON fosse uma lista."""
+    caminho = os.path.expanduser(
+        "~/.config/computador-retro/config.json")
     try:
-        with open(os.path.expanduser(
-                "~/.config/computador-retro/config.json"),
-                encoding="utf-8") as arq:
-            return json.load(arq)
+        from configuracoes import ler_json_seguro
+        cfg = ler_json_seguro(caminho, {})
     except Exception:
-        return {}
+        cfg = {}
+    return cfg if isinstance(cfg, dict) else {}
 
 
 def formatar_hora(quando=None, cfg=None, segundos=None):
@@ -76,6 +126,15 @@ def tema_tk(root):
     """Aplica fonte, cores e barras de rolagem finas estilo macOS
     a qualquer janela Tk do sistema."""
     root.configure(bg=FUNDO)
+    try:
+        # Nitidez/tamanho estaveis (2026-12-26 16:04, "144p
+        # horroroso" + janela gigante na TV): o Tk deriva a
+        # escala do DPI que a TV anuncia no HDMI; TV que anuncia
+        # DPI alto infla fonte e janela inteiras. Fixa a escala
+        # do visual aprovado (96 dpi = 4/3) em qualquer tela.
+        root.tk.call("tk", "scaling", 96.0 / 72.0)
+    except Exception:
+        pass
     try:
         root.option_add("*Font", f(13))
         root.option_add("*Background", FUNDO)
@@ -140,45 +199,78 @@ RAIO_ESTREITA = 24
 RAIO_DIALOGO = 22
 
 _CACHE_SEMAFORO = {}
+# estado de foco do aplicativo inteiro: janela inativa cinza
+# todos os semaforos do processo, igual ao Mac
+_SEMAFORO_APP_ATIVO = [True]
+_SEMAFORO_REGISTRO = []
+
+
+def _rgb_hex(cor):
+    cor = cor.lstrip("#")
+    return tuple(int(cor[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _mistura(a, b, t):
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
 def _img_semaforo(tamanho, fundo_rgb, cor, anel, simbolo,
                   cor_simbolo, mostrar):
-    """Botao do semaforo desenhado em PIL 4x (cacheado): circulo
-    antialiased, anel no tom escuro da propria cor e simbolo
-    como traco centrado de verdade — antes era circulo Tk cru
-    com contorno cinza igual nos tres e simbolo em fonte
-    (x/−/+ desalinhados e de tamanhos diferentes)."""
+    """Botao do semaforo desenhado em PIL 8x (cacheado), padrao
+    macOS: circulo de 12-14 px, anel interno sutil de meio pixel
+    no tom da propria cor, sombra levissima e simbolo como traco
+    fino (~1,1 px), escuro translucido e centrado de verdade.
+
+    Antes (reclamacao do Gustavo em 2026-12-26 14:48, "os icones
+    q aparecem no cemafaro ta ridiculo"): o traco tinha 2 px num
+    botao de 13 (o x virava um borrao que enchia o botao) e o
+    anel era uma borda escura grossa de 1 px."""
     chave = (tamanho, fundo_rgb, cor, anel, simbolo,
              cor_simbolo, mostrar)
     img = _CACHE_SEMAFORO.get(chave)
     if img is not None:
         return img
-    from PIL import Image, ImageDraw, ImageTk
-    S = 4
+    from PIL import Image, ImageDraw, ImageFilter, ImageTk
+    S = 8
     lado = (tamanho + 4) * S
-    im = Image.new("RGB", (lado, lado), fundo_rgb)
+    im = Image.new("RGBA", (lado, lado), fundo_rgb + (255,))
+    centro = lado / 2
+    raio = tamanho * S / 2
+    # sombra levissima embaixo do circulo
+    sombra = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sombra)
+    sd.ellipse([centro - raio, centro - raio + 0.7 * S,
+                centro + raio, centro + raio + 0.7 * S],
+               fill=(20, 24, 36, 56))
+    sombra = sombra.filter(ImageFilter.GaussianBlur(0.8 * S))
+    im.alpha_composite(sombra)
     d = ImageDraw.Draw(im)
-    m = 2 * S
-    d.ellipse([m, m, lado - m - 1, lado - m - 1], fill=anel)
-    d.ellipse([m + S, m + S, lado - m - S - 1, lado - m - S - 1],
-              fill=cor)
+    # anel sutil: circulo externo no tom escuro, interno meio
+    # pixel menor na cor cheia
+    d.ellipse([centro - raio, centro - raio,
+               centro + raio, centro + raio], fill=_rgb_hex(anel) + (255,))
+    r2 = raio - 0.55 * S
+    d.ellipse([centro - r2, centro - r2, centro + r2, centro + r2],
+              fill=_rgb_hex(cor) + (255,))
     if mostrar and simbolo:
-        c = lado / 2
-        r = tamanho * 0.21 * S
-        larg = max(2, round(tamanho * 0.115)) * S
-        tracos = {"x": [(-r, -r, r, r), (-r, r, r, -r)],
-                  "-": [(-r, 0, r, 0)],
-                  "+": [(-r, 0, r, 0), (0, -r, 0, r)]}[simbolo]
+        # escuro translucido: mistura do tom escuro com a cor
+        tinta = _mistura(_rgb_hex(cor_simbolo), _rgb_hex(cor), 0.18) + (255,)
+        # mesmo peso e tamanho optico nos tres simbolos
+        ext = {"x": 0.205, "-": 0.240, "+": 0.230}[simbolo] * tamanho * S
+        larg = max(2, round(tamanho * 0.092 * S))
+        tracos = {"x": [(-ext, -ext, ext, ext), (-ext, ext, ext, -ext)],
+                  "-": [(-ext, 0, ext, 0)],
+                  "+": [(-ext, 0, ext, 0), (0, -ext, 0, ext)]}[simbolo]
         for x1, y1, x2, y2 in tracos:
-            d.line([c + x1, c + y1, c + x2, c + y2],
-                   fill=cor_simbolo, width=larg)
+            d.line([centro + x1, centro + y1, centro + x2, centro + y2],
+                   fill=tinta, width=larg)
             for px, py in ((x1, y1), (x2, y2)):
-                d.ellipse([c + px - larg / 2, c + py - larg / 2,
-                           c + px + larg / 2, c + py + larg / 2],
-                          fill=cor_simbolo)
+                d.ellipse([centro + px - larg / 2, centro + py - larg / 2,
+                           centro + px + larg / 2, centro + py + larg / 2],
+                          fill=tinta)
     img = ImageTk.PhotoImage(
-        im.resize((tamanho + 4, tamanho + 4), Image.LANCZOS))
+        im.convert("RGB").resize((tamanho + 4, tamanho + 4),
+                                 Image.LANCZOS))
     _CACHE_SEMAFORO[chave] = img
     return img
 
@@ -194,34 +286,39 @@ def semaforo(pai, fundo, ao_fechar=None, ao_minimizar=None,
     # apertar escurece o botao antes de agir. Desenho em PIL
     # (ver _img_semaforo); os tres na mesma linha de base, com
     # espacamento igual, sem gloss nem reflexo retro.
-    botoes = [("#ff5f57", "#e0443e", "#c93a34", "#7a1008", "x",
+    botoes = [("#ff5f57", "#e0443e", "#dd4a43", "#7a1008", "x",
                ao_fechar),
-              ("#febc2e", "#dea123", "#d69a1f", "#7a4d00", "-",
+              ("#febc2e", "#dea123", "#dda41f", "#7a4d00", "-",
                ao_minimizar),
-              ("#28c840", "#1aab29", "#1f9d33", "#065712", "+",
+              ("#28c840", "#1aab29", "#1faa34", "#065712", "+",
                ao_maximizar)]
     try:
         fundo_rgb = tuple(v // 257 for v in pai.winfo_rgb(fundo))
     except Exception:
         fundo_rgb = (242, 242, 247)
-    estado = {"hover": False, "apertado": None}
+    estado = {"hover": False, "apertado": None,
+              "ativo": _SEMAFORO_APP_ATIVO[0]}
     refs = []
     c._refs_semaforo = refs
 
     def _desenhar():
+        novas = []
         for i, (cor, apertado, anel, cor_simbolo, simbolo,
                 cmd) in enumerate(botoes):
-            if cmd is None:
+            if cmd is None or not estado["ativo"]:
+                # sem acao ou janela inativa: cinza igual ao Mac
                 cor = apertado = "#d8d8de"
-                anel = "#c2c2ca"
+                anel = "#c6c6ce"
+                cor_simbolo = "#8e8e93"
             mostrar = cmd is not None and (
                 estado["hover"] or estado["apertado"] == i)
             img = _img_semaforo(
                 tamanho, fundo_rgb,
                 apertado if estado["apertado"] == i else cor,
                 anel, simbolo, cor_simbolo, mostrar)
-            refs.append(img)
+            novas.append(img)
             c.itemconfigure(f"b{i}", image=img)
+        refs[:] = novas
 
     for i, b in enumerate(botoes):
         cx = 8 + i * (tamanho + 7) + tamanho / 2
@@ -248,6 +345,43 @@ def semaforo(pai, fundo, ao_fechar=None, ao_minimizar=None,
         _desenhar()
     c.bind("<Enter>", _mostrar)
     c.bind("<Leave>", _esconder)
+    # janela inativa: os tres ficam cinza igual ao Mac. O foco
+    # e do aplicativo inteiro: quando outro app ganha o foco
+    # (focus_displayof vazio), todos os semaforos do processo
+    # cinzam, mesmo os de janelas que nunca tiveram o foco.
+    _SEMAFORO_REGISTRO.append((c, estado, _desenhar))
+    def _app_mudou(ativo):
+        _SEMAFORO_APP_ATIVO[0] = ativo
+        vivos = []
+        for canvas, est, desenhar in _SEMAFORO_REGISTRO:
+            try:
+                if not canvas.winfo_exists():
+                    continue
+            except Exception:
+                continue
+            vivos.append((canvas, est, desenhar))
+            if est["ativo"] != ativo:
+                est["ativo"] = ativo
+                if not ativo:
+                    est["hover"] = False
+                    est["apertado"] = None
+                desenhar()
+        _SEMAFORO_REGISTRO[:] = vivos
+    try:
+        topo = c.winfo_toplevel()
+        def _foco_entrou(_e=None):
+            _app_mudou(True)
+        def _foco_saiu(_e=None):
+            try:
+                fora = topo.focus_displayof() is None
+            except Exception:
+                fora = False
+            if fora:
+                _app_mudou(False)
+        topo.bind("<FocusIn>", _foco_entrou, add="+")
+        topo.bind("<FocusOut>", _foco_saiu, add="+")
+    except Exception:
+        pass
     return c
 
 def aplicar_cantos_arredondados(janela, w, h, raio=RAIO_JANELA):
@@ -303,22 +437,358 @@ def aplicar_cantos_arredondados(janela, w, h, raio=RAIO_JANELA):
 # (pedido do Gustavo ao ver a foto das Notas: "Olha os cantos").
 TOPO_JANELA = 96
 
+# Reserva embaixo da area util: painel do Mint (sempre visivel,
+# ~40 px) + respiro. A Dock nao entra inteira (110+18) porque
+# ela se esconde com app aberto (dock_vigia: hide-mode auto);
+# reservar a Dock inteira encolhia toda janela a toa. Antes a
+# margem de baixo era 20-36 px fixos e o zoom terminava atras
+# do painel/Dock na TV do PC real (2026-12-26 16:04, "janelas
+# que nao abre no modo inteiro, que fica muito grande").
+RESERVA_BAIXO_JANELA = 64
+MARGEM_JANELA = 16
+
+_cache_area_util = {"quando": 0.0, "valor": None}
+
+
+def _workarea_x(tela_w, tela_h):
+    """_NET_WORKAREA da raiz (x, y, w, h) ou None.
+
+    E o xfwm4 quem publica, ja descontando o painel do Mint
+    (strut). Sem WM (Xvfb/UTM) a propriedade nao existe e quem
+    chama cai na reserva fixa. Leitura direta na libX11, sem
+    depender de xdotool/wmctrl (embora o instalador garanta os
+    dois: setup.sh e pc/instalar-pc.sh)."""
+    try:
+        import ctypes
+        x11 = ctypes.CDLL("libX11.so.6")
+        VP, UL = ctypes.c_void_p, ctypes.c_ulong
+        # argtypes em tudo: sem eles o ctypes passa o ponteiro
+        # da conexao como int de 32 bits e trunca o endereco
+        # (medido: _NET_WORKAREA vinha None em Xvfb)
+        x11.XOpenDisplay.restype = VP
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XDefaultRootWindow.restype = UL
+        x11.XDefaultRootWindow.argtypes = [VP]
+        x11.XInternAtom.restype = UL
+        x11.XInternAtom.argtypes = [VP, ctypes.c_char_p,
+                                    ctypes.c_int]
+        x11.XGetWindowProperty.argtypes = [
+            VP, UL, UL, ctypes.c_long, ctypes.c_long,
+            ctypes.c_int, UL, VP, VP, VP, VP, VP]
+        x11.XFree.argtypes = [VP]
+        x11.XCloseDisplay.argtypes = [VP]
+        disp = x11.XOpenDisplay(None)
+        if not disp:
+            return None
+        try:
+            raiz = x11.XDefaultRootWindow(disp)
+            atomo = x11.XInternAtom(disp, b"_NET_WORKAREA", False)
+            tipo = UL(); formato = ctypes.c_int()
+            n = UL(); resto = UL(); dados = VP()
+            r = x11.XGetWindowProperty(
+                disp, UL(raiz), UL(atomo), 0, 16, 0, 0,
+                ctypes.byref(tipo), ctypes.byref(formato),
+                ctypes.byref(n), ctypes.byref(resto),
+                ctypes.byref(dados))
+            if r != 0 or not dados.value or n.value < 4 \
+                    or formato.value != 32:
+                return None
+            valores = (UL * 4).from_address(dados.value)
+            x, y, w, h = (int(valores[i]) for i in range(4))
+            x11.XFree(dados)
+            # sanidade: dentro da tela e com tamanho de verdade;
+            # workarea velha/menor que a tela nao pode encolher
+            # janela a toa, nem maior pode deixar cortar
+            if w < 320 or h < 240 or x >= tela_w or y >= tela_h:
+                return None
+            return (max(0, x), max(0, y),
+                    min(w, tela_w - max(0, x)),
+                    min(h, tela_h - max(0, y)))
+        finally:
+            x11.XCloseDisplay(disp)
+    except Exception:
+        return None
+
+
+def _area_util(janela=None):
+    """Area onde janela de app pode viver: (x, y, w, h).
+
+    Tela REAL de agora (tamanho_tela_atual, nao o
+    winfo_screenwidth congelado no login — janela nascia
+    dimensionada pra resolucao antiga e estourava na TV),
+    intersectada com o _NET_WORKAREA do xfwm (painel do Mint
+    fora) e com as reservas do Retrô: topo abaixo da barra
+    de menus/Ilha e RESERVA_BAIXO_JANELA embaixo. Cache de
+    1 s: o arrastar chama isso a cada movimento do mouse."""
+    import time
+    agora_s = time.monotonic()
+    if _cache_area_util["valor"] is not None \
+            and agora_s - _cache_area_util["quando"] < 1.0:
+        return _cache_area_util["valor"]
+    tela = tamanho_tela_atual()
+    if not tela and janela is not None:
+        try:
+            tela = (janela.winfo_screenwidth(),
+                    janela.winfo_screenheight())
+        except Exception:
+            tela = None
+    tela_w, tela_h = tela or (1280, 800)
+    x0, y0, x1, y1 = 0, 0, tela_w, tela_h
+    wa = _workarea_x(tela_w, tela_h)
+    if wa:
+        x0 = max(x0, wa[0]); y0 = max(y0, wa[1])
+        x1 = min(x1, wa[0] + wa[2]); y1 = min(y1, wa[1] + wa[3])
+    y0 = max(y0, TOPO_JANELA)
+    y1 = min(y1, tela_h - RESERVA_BAIXO_JANELA)
+    if x1 - x0 < 320:      # tela minuscula: usa o que ha
+        x0, x1 = 0, tela_w
+    if y1 - y0 < 240:
+        y0, y1 = min(TOPO_JANELA, tela_h // 4), tela_h
+    valor = (x0, y0, x1 - x0, y1 - y0)
+    _cache_area_util.update(quando=agora_s, valor=valor)
+    return valor
+
+
+def _encaixar_na_area(janela, w, h, x=None, y=None,
+                      margem=MARGEM_JANELA, min_w=0, min_h=0):
+    """(w, h, x, y) cabendo INTEIROS na area util.
+
+    Tamanho pedido maior que a area encolhe ate caber (antes
+    so a posicao era presa e o tamanho fixo de tela grande,
+    ex. Ajustes 1240x864, cortava embaixo/lados na TV); o
+    minimo pedido nunca passa da area (antes max(320/300/520/
+    420) forcava estouro em tela pequena). Sem x/y, centra
+    na area util (nao na tela crua)."""
+    ax, ay, aw, ah = _area_util(janela)
+    w = int(w); h = int(h)
+    w = max(min(int(min_w), max(80, aw - 2 * margem)),
+            min(w, max(80, aw - 2 * margem)))
+    h = max(min(int(min_h), max(80, ah)), min(h, max(80, ah)))
+    if x is None:
+        x = ax + (aw - w) // 2
+    if y is None:
+        y = ay + (ah - h) // 2
+    x = max(ax + margem, min(int(x), ax + aw - margem - w)) \
+        if aw - 2 * margem >= w else ax + (aw - w) // 2
+    y = max(ay, min(int(y), ay + ah - h))
+    return w, h, x, y
+
+
+def _limitar_minsize(janela):
+    """minsize do app nao pode passar da area util.
+
+    O Tk impoe o minsize mesmo em janela overrideredirect
+    (medido em Xvfb 1366x768: Ajustes com minsize 1080x680
+    nascia com 680 de altura e o pe ficava em 776, fora da
+    tela, apesar do teto de 644 do flutuar). Apara o minimo
+    pra area; o tamanho pedido continua o do app."""
+    try:
+        ax, ay, aw, ah = _area_util(janela)
+        mw, mh = janela.minsize()
+        novo = (min(int(mw), max(80, aw - 2 * MARGEM_JANELA)),
+                min(int(mh), max(80, ah)))
+        if novo != (int(mw), int(mh)):
+            janela.minsize(*novo)
+    except Exception:
+        pass
+
+
+def _pedir_foco_x(janela):
+    """Foco de teclado DE VERDADE pra janela (abrir e clicar).
+
+    Janela overrideredirect nao e gerenciada pelo xfwm4: o
+    focus_force do Tk so mexe no foco interno do processo e
+    NAO reclama o foco X (medido antes no dialogo), entao a
+    digitacao ia pra janela de tras — Gustavo digitando a
+    senha dos Ajustes e caindo no terminal (2026-12-26
+    16:06). Aqui: XSetInputFocus direto na libX11 (sem
+    depender de xdotool/wmctrl) + _NET_ACTIVE_WINDOW pro
+    xfwm saber qual e a janela ativa. O foco interno do Tk
+    so e forcado se nenhum campo desta janela estiver
+    focado: clicar na moldura nao rouba o campo de senha
+    que ja estava focado."""
+    try:
+        janela.lift()
+        for _s in getattr(janela, "_sombras", []):
+            try:
+                _s.lower(janela)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    try:
+        focado = janela.focus_displayof()
+        dentro = focado is not None \
+            and focado.winfo_toplevel() is janela
+    except Exception:
+        dentro = False
+    if not dentro:
+        try:
+            janela.focus_force()
+        except Exception:
+            pass
+    try:
+        import ctypes
+        x11 = ctypes.CDLL("libX11.so.6")
+        VP, UL = ctypes.c_void_p, ctypes.c_ulong
+        x11.XOpenDisplay.restype = VP
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XDefaultRootWindow.restype = UL
+        x11.XDefaultRootWindow.argtypes = [VP]
+        x11.XInternAtom.restype = UL
+        x11.XInternAtom.argtypes = [VP, ctypes.c_char_p,
+                                    ctypes.c_int]
+        x11.XSetInputFocus.argtypes = [VP, UL, ctypes.c_int, UL]
+        x11.XSendEvent.argtypes = [VP, UL, ctypes.c_int,
+                                   ctypes.c_long, VP]
+        x11.XSync.argtypes = [VP, ctypes.c_int]
+        x11.XCloseDisplay.argtypes = [VP]
+        disp = x11.XOpenDisplay(None)
+        if not disp:
+            return
+        # erro X assincrono (janela ainda nao mapeada = BadMatch)
+        # mata o processo no handler padrao: engole so aqui
+        tipo_handler = ctypes.CFUNCTYPE(
+            ctypes.c_int, VP, VP)
+        handler = tipo_handler(lambda _d, _e: 0)
+        x11.XSetErrorHandler.restype = VP
+        anterior = x11.XSetErrorHandler(handler)
+        try:
+            wid = UL(janela.winfo_id())
+            raiz = UL(x11.XDefaultRootWindow(disp))
+            # RevertToParent=2, CurrentTime=0
+            x11.XSetInputFocus(disp, wid, 2, 0)
+
+            class _Msg(ctypes.Structure):
+                _fields_ = [("tipo", ctypes.c_int),
+                            ("serial", UL),
+                            ("send_event", ctypes.c_int),
+                            ("display", VP),
+                            ("window", UL),
+                            ("message_type", UL),
+                            ("format", ctypes.c_int),
+                            ("data", ctypes.c_long * 5)]
+            buf = (ctypes.c_char * 192)()
+            msg = _Msg.from_buffer(buf)
+            msg.tipo = 33  # ClientMessage
+            msg.window = wid
+            msg.message_type = x11.XInternAtom(
+                disp, b"_NET_ACTIVE_WINDOW", False)
+            msg.format = 32
+            msg.data[0] = 1  # fonte: aplicativo
+            # SubstructureNotify|Redirect: quem ouve e o WM
+            x11.XSendEvent(disp, raiz, False,
+                           (1 << 19) | (1 << 20), buf)
+            x11.XSync(disp, False)
+        finally:
+            x11.XSetErrorHandler(
+                VP(anterior) if anterior else None)
+            x11.XCloseDisplay(disp)
+    except Exception:
+        pass
+
+
+def _tem_foco_x(janela):
+    """True se o foco de teclado X esta nesta janela agora."""
+    try:
+        import ctypes
+        x11 = ctypes.CDLL("libX11.so.6")
+        VP, UL = ctypes.c_void_p, ctypes.c_ulong
+        x11.XOpenDisplay.restype = VP
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XGetInputFocus.argtypes = [VP, VP, VP]
+        x11.XCloseDisplay.argtypes = [VP]
+        disp = x11.XOpenDisplay(None)
+        if not disp:
+            return False
+        try:
+            foco = UL(); volta = ctypes.c_int()
+            x11.XGetInputFocus(disp, ctypes.byref(foco),
+                               ctypes.byref(volta))
+            return foco.value == janela.winfo_id()
+        finally:
+            x11.XCloseDisplay(disp)
+    except Exception:
+        return False
+
 
 def alternar_zoom(janela):
     """Botão verde do semáforo: alterna entre o tamanho atual e
     quase tela cheia FLUTUANDO (margem nas bordas, abaixo da Ilha),
-    sem encostar quadrado nos cantos da tela."""
-    tela_w = janela.winfo_screenwidth()
-    tela_h = janela.winfo_screenheight()
+    sem encostar quadrado nos cantos da tela. O zoom e o
+    restaurar respeitam a area util (painel do Mint/Dock fora):
+    antes o zoom usava a tela crua e o pe terminava atras do
+    painel, e restaurar devolvia geometria de outra resolucao
+    cortada."""
+    _limitar_minsize(janela)
     antes = getattr(janela, "_geo_antes_zoom", None)
     if antes:
         janela._geo_antes_zoom = None
-        janela.geometry(antes)
+        import re
+        m = re.match(r"(\d+)x(\d+)(?:\+(-?\d+)\+(-?\d+))?",
+                     antes or "")
+        if m:
+            w, h, x, y = _encaixar_na_area(
+                janela, int(m.group(1)), int(m.group(2)),
+                int(m.group(3)) if m.group(3) is not None else None,
+                int(m.group(4)) if m.group(4) is not None else None)
+            janela.geometry(f"{w}x{h}+{x}+{y}")
+        else:
+            janela.geometry(antes)
         return
     janela._geo_antes_zoom = janela.geometry()
-    w = max(520, tela_w - 56)
-    h = max(420, tela_h - TOPO_JANELA - 36)
-    janela.geometry(f"{w}x{h}+28+{TOPO_JANELA}")
+    ax, ay, aw, ah = _area_util(janela)
+    w, h, x, y = _encaixar_na_area(
+        janela, aw - 2 * MARGEM_JANELA, ah,
+        ax + MARGEM_JANELA, ay)
+    janela.geometry(f"{w}x{h}+{x}+{y}")
+
+
+def marcar_pid_x(janela):
+    """Poe _NET_WM_PID na janela (e na moldura pai do Tk).
+
+    Janela Tk nao marca o pid sozinha: o abridor
+    (abrir_app._ja_aberto) procura a janela do app aberto com
+    xdotool search --pid, nao achava nenhuma e, passados 20 s
+    da abertura, cada clique na Dock abria OUTRA copia do app
+    (medido 2026-12-26 noite: clique na Calculadora minimizada
+    abriu a segunda Calculadora em vez de restaurar a primeira;
+    no Core 2 Duo de 4 GB isso multiplica a RAM). Com o pid
+    marcado, o clique acha e traz a janela que ja existe."""
+    try:
+        import ctypes
+        x11 = ctypes.CDLL("libX11.so.6")
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        disp = x11.XOpenDisplay(None)
+        if not disp:
+            return
+        atomo = x11.XInternAtom(ctypes.c_void_p(disp),
+                                b"_NET_WM_PID", False)
+        valor = (ctypes.c_ulong * 1)(os.getpid())
+        wid = janela.winfo_id()
+        alvos = [wid]
+        raiz = ctypes.c_ulong()
+        pai = ctypes.c_ulong()
+        filhos = ctypes.POINTER(ctypes.c_ulong)()
+        n_filhos = ctypes.c_uint()
+        if x11.XQueryTree(ctypes.c_void_p(disp),
+                          ctypes.c_ulong(wid),
+                          ctypes.byref(raiz), ctypes.byref(pai),
+                          ctypes.byref(filhos),
+                          ctypes.byref(n_filhos)):
+            if filhos:
+                x11.XFree(ctypes.cast(filhos, ctypes.c_void_p))
+            if pai.value and pai.value != raiz.value:
+                alvos.append(pai.value)
+        for alvo in alvos:
+            x11.XChangeProperty(
+                ctypes.c_void_p(disp), ctypes.c_ulong(alvo),
+                ctypes.c_ulong(atomo), ctypes.c_ulong(6), 32,
+                0, valor, 1)  # XA_CARDINAL
+        x11.XFlush(ctypes.c_void_p(disp))
+        x11.XCloseDisplay(ctypes.c_void_p(disp))
+    except Exception:
+        pass
 
 
 def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
@@ -337,23 +807,28 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
         return janela
     janela._flutuando = True
     import re
-    tela_w = janela.winfo_screenwidth()
-    tela_h = janela.winfo_screenheight()
     m = re.match(r"(\d+)x(\d+)(?:\+(-?\d+)\+(-?\d+))?",
                  janela.geometry() or "")
     if w is None:
         w = int(m.group(1)) if m and int(m.group(1)) > 60 else 880
     if h is None:
         h = int(m.group(2)) if m and int(m.group(2)) > 60 else 600
-    w = max(320, min(w, tela_w - 48))
-    h = max(300, min(h, tela_h - TOPO_JANELA - 28))
+    # nasce cabendo INTEIRA na area util real (workarea do
+    # xfwm/painel do Mint + barra/Ilha no topo + reserva em
+    # baixo), centralizada nela: tamanho fixo pensado pra
+    # 1920x1200 (Ajustes 1240x864, Arquivos 1280x820) cortava
+    # na TV 1080p/menor, e o winfo_screenwidth congelado no
+    # login dimensionava pra resolucao que ja nao era a dela
+    # (2026-12-26 16:04). O minsize do app e aparado junto,
+    # senao o Tk reimpunha o minimo e cortava de novo.
+    _limitar_minsize(janela)
     if posicao == "manter" and m and m.group(3) is not None:
-        x, y = int(m.group(3)), int(m.group(4))
+        w, h, x, y = _encaixar_na_area(
+            janela, w, h, int(m.group(3)), int(m.group(4)),
+            min_w=320, min_h=300)
     else:
-        x = (tela_w - w) // 2
-        y = max(TOPO_JANELA, (tela_h - h) // 2)
-    x = max(16, min(x, tela_w - w - 16))
-    y = max(TOPO_JANELA, min(y, max(TOPO_JANELA, tela_h - h - 20)))
+        w, h, x, y = _encaixar_na_area(
+            janela, w, h, min_w=320, min_h=300)
     try:
         janela.overrideredirect(True)
     except Exception:
@@ -402,6 +877,7 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
             _win.withdraw(); _win.update_idletasks()
         except Exception:
             pass
+    marcar_pid_x(janela)
     for _s, _exp, _dy in sombras:
         aplicar_cantos_arredondados(_s, w + _exp * 2,
                                     h + _exp * 2, raio + _exp)
@@ -424,6 +900,13 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
         _empilhar()
         for _ms in (50, 200, 600):
             janela.after(_ms, _empilhar)
+        # janela nova nasce com o teclado nela (igual Mac):
+        # sem isso digitar ia pra janela de tras (terminal)
+        # mesmo com o app na frente (2026-12-26 16:06, senha
+        # dos Ajustes). Duas tentativas curtas: na primeira a
+        # janela pode ainda nao estar mapeada no xfwm.
+        for _ms in (30, 120):
+            janela.after(_ms, lambda: _pedir_foco_x(janela))
     except Exception:
         pass
 
@@ -436,6 +919,12 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
             estado["remap"] = None
             try:
                 if janela.winfo_ismapped():
+                    # withdraw derruba o foco X (medido em Xvfb:
+                    # depois do zoom o getwindowfocus vinha
+                    # vazio e digitar nao ia pra lugar nenhum/
+                    # janela de tras): se o teclado era nosso,
+                    # devolve depois de remapear
+                    tinha_foco = _tem_foco_x(janela)
                     janela.withdraw()
                     for _s, _e, _d in sombras:
                         _s.withdraw()
@@ -450,6 +939,9 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
                     for _s, _e, _d in sombras:
                         _s.lower(janela)
                     janela.lift()
+                    if tinha_foco:
+                        janela.after(
+                            30, lambda: _pedir_foco_x(janela))
             except Exception:
                 pass
         estado["remap"] = janela.after(220, _remap)
@@ -498,14 +990,29 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
             gw, gh = janela.winfo_width(), janela.winfo_height()
             if gw < 60:
                 return
-            # Nunca sobe pra baixo da barra/Ilha nem cola nas bordas.
-            nx = max(8, min(gx, tela_w - 140))
-            ny = max(TOPO_JANELA, min(gy, tela_h - 90))
-            if (nx, ny) != (gx, gy):
-                estado["ajustando"] = True
-                janela.geometry(f"{gw}x{gh}+{nx}+{ny}")
-                estado["ajustando"] = False
-                gx, gy = nx, ny
+            # Tamanho E posicao dentro da area util, sempre:
+            # vale pro zoom proprio de cada app (Arquivos
+            # 1440x920, Notas 1400x880, Calculadora 700 de
+            # altura — todos cortavam em 1366x768), pra
+            # geometria que o app reaplica depois de abrir e
+            # pra resolucao que muda com o app aberto. Antes
+            # so a posicao era presa, e presa frouxa (podia
+            # arrastar a janela quase toda pra fora da tela).
+            # Sem minimo aqui: dialogo menor que 300 de altura
+            # continua do tamanho do conteudo.
+            _limitar_minsize(janela)
+            nw, nh, nx, ny = _encaixar_na_area(
+                janela, gw, gh, gx, gy, margem=8)
+            if (nw, nh, nx, ny) != (gw, gh, gx, gy):
+                tentativa = ((gw, gh, gx, gy), (nw, nh, nx, ny))
+                if estado.get("encaixe_tentado") != tentativa:
+                    estado["encaixe_tentado"] = tentativa
+                    estado["ajustando"] = True
+                    janela.geometry(f"{nw}x{nh}+{nx}+{ny}")
+                    estado["ajustando"] = False
+                    gw, gh, gx, gy = nw, nh, nx, ny
+            else:
+                estado["encaixe_tentado"] = None
             for _s, _exp, _dy in sombras:
                 _s.geometry(f"{gw + _exp * 2}x{gh + _exp * 2}"
                             f"+{gx - _exp}+{gy - _exp + _dy}")
@@ -524,10 +1031,18 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
     # Arrastar pelo topo (fora de botão/campo/canvas) e
     # redimensionar pelas bordas direita/baixo e canto.
     def _pressionar(e):
-        try:
-            janela.focus_force()
-        except Exception:
-            pass
+        # Clique em QUALQUER parte traz o teclado pra esta
+        # janela (foco X de verdade, ver _pedir_foco_x): antes
+        # so havia focus_force interno do Tk, que nao reclama
+        # o foco X em janela overrideredirect, e a digitacao
+        # seguia indo pra janela de tras (terminal) mesmo
+        # depois de clicar nos Ajustes (2026-12-26 16:06).
+        # Anti-bug 2026-12-26 (noite) preservado: o handler
+        # roda DEPOIS do clique no campo (bindtags: widget,
+        # classe, toplevel) e _pedir_foco_x nao forca o foco
+        # interno se um campo desta janela ja esta focado —
+        # clicar na moldura nao rouba o campo de senha.
+        _pedir_foco_x(janela)
         gx, gy = janela.winfo_rootx(), janela.winfo_rooty()
         gw, gh = janela.winfo_width(), janela.winfo_height()
         px, py = e.x_root - gx, e.y_root - gy
@@ -554,17 +1069,26 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
         arrasto = estado["arrasto"]
         if not arrasto:
             return
+        # area de agora, nao a da abertura (resolucao pode ter
+        # mudado com o app aberto); arrastar/redimensionar
+        # nunca deixa a janela cortada fora da area util —
+        # antes dava pra arrastar ate sobrar so 140x90 dela
+        # na tela e o resto atras do painel/fora da TV
+        ax, ay, aw, ah = _area_util(janela)
         if arrasto[0] == "mover":
             _, dx, dy = arrasto
-            nx = max(8, min(e.x_root - dx, tela_w - 140))
-            ny = max(TOPO_JANELA, min(e.y_root - dy, tela_h - 90))
+            gw, gh = janela.winfo_width(), janela.winfo_height()
+            nx = max(ax + 8, min(e.x_root - dx, ax + aw - 8 - gw))
+            ny = max(ay, min(e.y_root - dy, ay + ah - gh))
             janela.geometry(f"+{nx}+{ny}")
         else:
             _, x0, y0, gw, gh, borda_x, borda_y = arrasto
             nw = gw + (e.x_root - x0) if borda_x else gw
             nh = gh + (e.y_root - y0) if borda_y else gh
-            nw = max(420, min(nw, tela_w - janela.winfo_rootx() - 12))
-            nh = max(340, min(nh, tela_h - janela.winfo_rooty() - 12))
+            teto_w = ax + aw - 8 - janela.winfo_rootx()
+            teto_h = ay + ah - janela.winfo_rooty()
+            nw = max(min(420, teto_w), min(nw, teto_w))
+            nh = max(min(340, teto_h), min(nh, teto_h))
             janela.geometry(f"{int(nw)}x{int(nh)}")
 
     janela.bind("<ButtonPress-1>", _pressionar, add="+")
@@ -589,10 +1113,8 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
         for _s, _e, _d in sombras:
             _s.lower(janela)
         janela.lift()
-        try:
-            janela.focus_force()
-        except Exception:
-            pass
+        # restaurada volta com o teclado nela, igual abrir
+        janela.after(30, lambda: _pedir_foco_x(janela))
         _sincronizar()
 
     def _minimizar():
@@ -603,7 +1125,14 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
             return
         chip = tk.Toplevel(janela)
         chip.withdraw()
-        chip.title("Janela minimizada")
+        # titulo "<app> (minimizada)": e assim que o vigia da
+        # Dock sabe que o app continua aberto minimizado
+        # (pontinho aceso) sem contar como app na frente.
+        # Antes era "Janela minimizada" generico: o pontinho
+        # apagava como se o app tivesse fechado e a pilula
+        # contava como app aberto escondendo a Dock
+        # (2026-12-26 noite, PC real).
+        chip.title(f"{janela.title() or 'Janela'} (minimizada)")
         chip.overrideredirect(True)
         chip.attributes("-topmost", True)
         chip.configure(bg="#1c2b45")
@@ -622,16 +1151,96 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
         rotulo.pack(side="left", padx=(8, 16), pady=10)
         chip.update_idletasks()
         cw, ch = chip.winfo_reqwidth(), chip.winfo_reqheight()
-        chip.geometry(f"{cw}x{ch}+24+{tela_h - ch - 96}")
+        _ax, _ay, _aw, _ah = _area_util(janela)
+        chip.geometry(f"{cw}x{ch}+24+{_ay + _ah - ch - 8}")
         chip.update_idletasks()
         aplicar_cantos_arredondados(chip, cw, ch, ch // 2)
         chip.deiconify()
+        chip.update_idletasks()
+        marcar_pid_x(chip)
         for _w in (chip, linha, ponto, rotulo):
             _w.bind("<Button-1>", lambda e: _restaurar())
         estado["chip"] = chip
 
+        def _vigiar_restaurada_fora():
+            # Clique no icone da Dock com o app minimizado: o
+            # abridor poe a propriedade _RETRO_RESTAURAR na
+            # pilula e quem restaura e o proprio app. Mapear a
+            # janela por fora nao serve: janela overrideredirect
+            # withdrawn o Tk desmapeia de volta na hora (medido
+            # 2026-12-26 noite: windowmap nao restaurava nada e
+            # a pilula ficava orfa com o app minimizado).
+            if estado.get("chip") is not chip:
+                return
+            try:
+                import ctypes
+                x11 = ctypes.CDLL("libX11.so.6")
+                x11.XOpenDisplay.restype = ctypes.c_void_p
+                disp = x11.XOpenDisplay(None)
+                if disp:
+                    atomo = x11.XInternAtom(
+                        ctypes.c_void_p(disp),
+                        b"_RETRO_RESTAURAR", False)
+                    # pilula e moldura pai dela (o abridor marca
+                    # as duas; conferir as duas e barato)
+                    alvos = [chip.winfo_id()]
+                    raiz = ctypes.c_ulong()
+                    pai = ctypes.c_ulong()
+                    filhos = ctypes.POINTER(ctypes.c_ulong)()
+                    n_filhos = ctypes.c_uint()
+                    if x11.XQueryTree(
+                            ctypes.c_void_p(disp),
+                            ctypes.c_ulong(alvos[0]),
+                            ctypes.byref(raiz), ctypes.byref(pai),
+                            ctypes.byref(filhos),
+                            ctypes.byref(n_filhos)):
+                        if filhos:
+                            x11.XFree(ctypes.cast(
+                                filhos, ctypes.c_void_p))
+                        if pai.value and pai.value != raiz.value:
+                            alvos.append(pai.value)
+                    pedido = False
+                    for alvo in alvos:
+                        tipo = ctypes.c_ulong()
+                        formato = ctypes.c_int()
+                        n = ctypes.c_ulong()
+                        resto = ctypes.c_ulong()
+                        dados = ctypes.c_void_p()
+                        r = x11.XGetWindowProperty(
+                            ctypes.c_void_p(disp),
+                            ctypes.c_ulong(alvo),
+                            ctypes.c_ulong(atomo), 0, 1, 0, 0,
+                            ctypes.byref(tipo),
+                            ctypes.byref(formato),
+                            ctypes.byref(n), ctypes.byref(resto),
+                            ctypes.byref(dados))
+                        if dados.value:
+                            x11.XFree(dados)
+                        if r == 0 and n.value:
+                            pedido = True
+                            break
+                    x11.XCloseDisplay(ctypes.c_void_p(disp))
+                    if pedido:
+                        _restaurar()
+                        return
+            except Exception:
+                pass  # erro de uma olhada nao mata o vigia
+            janela.after(500, _vigiar_restaurada_fora)
+
+        janela.after(700, _vigiar_restaurada_fora)
+
+        janela.after(500, _vigiar_restaurada_fora)
+
     janela.iconify = _minimizar
     janela._restaurar_flutuante = _restaurar
+    # Sinal interno do menu Janela > Minimizar da barra:
+    # Ctrl+Super+M minimiza virando a pilula de restaurar —
+    # o windowminimize do xfwm4 nao alcanca janela
+    # overrideredirect como as do sistema. Super+M sozinho
+    # nao serve: o campo de texto focado recebe o "m"
+    # digitado antes do binding da janela (medido na foto).
+    janela.bind("<Control-Mod4-m>",
+                lambda e: (_minimizar(), "break")[1], add="+")
 
     def _ao_destruir(e):
         if e.widget is janela:
@@ -649,12 +1258,20 @@ def flutuar_arredondado(janela, raio=RAIO_JANELA, posicao="centro",
 
 def dialogo(pai, titulo, mensagem, botoes=("OK",), icone=""):
     """Diálogo arredondado estilo macOS (nada de caixa cinza antiga).
-    Devolve o texto do botão escolhido."""
+    Devolve o texto do botão escolhido.
+
+    Anti-bug 2026-12-26 (noite, PC real): o resultado nascia
+    como o botão principal (o último), então fechar no X do
+    semáforo — ou a janela morrer — devolvia "Apagar"/
+    "Excluir"/"Substituir" como se ele tivesse confirmado.
+    Agora o padrão é "Cancelar" (ou o primeiro botão), e Esc
+    e o X da janela cancelam, igual ao Mac."""
     from liquid import BotaoPilula, _rr
-    resultado = {"valor": botoes[-1]}
+    padrao = "Cancelar" if "Cancelar" in botoes else botoes[0]
+    resultado = {"valor": padrao}
     d = tk.Toplevel(pai); d.title(titulo); d.resizable(False, False)
     d.configure(bg=FUNDO); tema_tk(d)
-    d.transient(pai); d.grab_set()
+    d.transient(pai)
     topo = tk.Frame(d, bg=FUNDO); topo.pack(fill="x", padx=18, pady=(14, 0))
     semaforo(topo, FUNDO, ao_fechar=d.destroy).pack(side="left")
     corpo = tk.Frame(d, bg=FUNDO); corpo.pack(padx=30, pady=(8, 6))
@@ -681,6 +1298,16 @@ def dialogo(pai, titulo, mensagem, botoes=("OK",), icone=""):
                f"+{max(x, 16)}+{max(y, TOPO_JANELA)}")
     flutuar_arredondado(d, raio=RAIO_DIALOGO, posicao="manter",
                         w=d.winfo_reqwidth(), h=d.winfo_reqheight())
+    # flutuar_arredondado impoe altura minima de janela de app
+    # (300 px) e o dialogo ficava com metade vazia embaixo dos
+    # botoes (foto 2026-12-26): volta pra altura do conteudo,
+    # a sombra/recorte acompanham pelo Configure.
+    try:
+        d.geometry(f"{d.winfo_reqwidth()}x{d.winfo_reqheight()}"
+                   f"+{max(x, 16)}+{max(y, TOPO_JANELA)}")
+        d.update_idletasks()
+    except Exception:
+        pass
     # entrada suave: sobe e aparece (animação macOS)
     try:
         if not _tem_compositor():
@@ -690,6 +1317,42 @@ def dialogo(pai, titulo, mensagem, botoes=("OK",), icone=""):
             d.after(int(a * 120), lambda v=a: d.attributes("-alpha", v))
     except Exception:
         pass
+    def _cancelar(_e=None):
+        resultado["valor"] = padrao
+        d.destroy()
+    d.bind("<Escape>", _cancelar)
+    d.protocol("WM_DELETE_WINDOW", _cancelar)
+    # Sem foco X de verdade o Esc vai pro app de tras e o
+    # dialogo fica aberto (medido): grab e foco so depois de
+    # mapeado (o withdraw/deiconify do flutuar soltava os
+    # dois), e de novo um instante depois, ja no wait_window.
+    def _focar():
+        try:
+            d.lift()
+            d.grab_set()
+            d.focus_force()
+        except Exception:
+            pass
+        # Janela overrideredirect: o focus_force do Tk nao
+        # reclama o foco X (medido em Xvfb: foco ficava na
+        # raiz e o Esc ia pro app de tras). xdotool pede o
+        # foco direto; sem ele, o clique no dialogo foca.
+        try:
+            import shutil, subprocess
+            if shutil.which("xdotool"):
+                subprocess.Popen(
+                    ["xdotool", "windowfocus", "--sync",
+                     str(d.winfo_id())],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+    try:
+        d.update()
+    except Exception:
+        pass
+    _focar()
+    d.after(80, _focar)
     pai.wait_window(d)
     return resultado["valor"]
 
@@ -835,14 +1498,14 @@ def escolher_arquivo(pai=None, titulo="Escolher arquivo",
     tk.Label(lateral, text="Favoritos", font=f(11, "bold"),
              bg=SIDEBAR, fg=TEXTO3, cursor="arrow").pack(
                  anchor="w", padx=18, pady=(14, 6))
+    from configuracoes import pasta_usuario as _pasta
     favoritos = [("Início", casa),
-                 ("Documentos", os.path.join(casa, "Documents")),
-                 ("Downloads", os.path.join(casa, "Downloads")),
-                 ("Imagens", os.path.join(casa, "Pictures")),
-                 ("Música", os.path.join(casa, "Music")),
-                 ("Vídeos", os.path.join(casa, "Videos")),
-                 ("Área de Trabalho",
-                  os.path.join(casa, "Desktop"))]
+                 ("Documentos", _pasta("documentos")),
+                 ("Downloads", _pasta("downloads")),
+                 ("Imagens", _pasta("imagens")),
+                 ("Música", _pasta("musica")),
+                 ("Vídeos", _pasta("videos")),
+                 ("Área de Trabalho", _pasta("area_de_trabalho"))]
     favoritos = [(n, p) for n, p in favoritos if os.path.isdir(p)]
     linhas_fav = []
     for nome, caminho in favoritos:
@@ -1446,6 +2109,92 @@ def _atalho_bonito(texto):
     # Sans e viram caixinha na foto; o atalho vai escrito mesmo,
     # em cinza a direita igual ao menu do MacBook.
     return str(texto or "").strip()
+
+
+_tela_x11 = {}
+
+
+def tamanho_tela_atual():
+    """(largura, altura) REAIS da tela agora, ou None.
+
+    winfo_screenwidth() do Tk guarda a resolucao do login e nunca
+    atualiza (medido 2026-12-26: tela virando 1280x720 no meio, o
+    Tk seguiu dizendo 1920x1200). No PC real isso e a TV ligando
+    depois do boot ou a resolucao corrigida no Mint: Dock, barra,
+    Ilha e Tela de Inicio ficavam presos no tamanho antigo (Dock
+    no meio da tela ou fora dela, resto preto). XGetGeometry na
+    janela raiz pergunta ao servidor X na hora."""
+    try:
+        import ctypes
+        if "disp" not in _tela_x11:
+            x11 = ctypes.CDLL("libX11.so.6")
+            x11.XOpenDisplay.restype = ctypes.c_void_p
+            x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+            disp = x11.XOpenDisplay(None)
+            if not disp:
+                return None
+            _tela_x11["x11"] = x11
+            _tela_x11["disp"] = disp
+            _tela_x11["raiz"] = x11.XDefaultRootWindow(disp)
+        x11 = _tela_x11["x11"]
+        raiz_ret = ctypes.c_ulong()
+        x = ctypes.c_int(); y = ctypes.c_int()
+        w = ctypes.c_uint(); h = ctypes.c_uint()
+        borda = ctypes.c_uint(); prof = ctypes.c_uint()
+        ok = x11.XGetGeometry(
+            _tela_x11["disp"], ctypes.c_ulong(_tela_x11["raiz"]),
+            ctypes.byref(raiz_ret), ctypes.byref(x), ctypes.byref(y),
+            ctypes.byref(w), ctypes.byref(h), ctypes.byref(borda),
+            ctypes.byref(prof))
+        if not ok or w.value < 320 or h.value < 240:
+            return None
+        return int(w.value), int(h.value)
+    except Exception:
+        return None
+
+
+def vigiar_resolucao(janela, largura0, altura0, pode_reiniciar=None,
+                     ao_reiniciar=None):
+    """Superficie sempre aberta acompanha a resolucao da TV/tela.
+
+    A geometria (posicao da Dock, largura da barra, centro da
+    Ilha, fundo da Tela de Inicio) e calculada uma vez, na
+    abertura, com a resolucao daquele momento. Se a resolucao
+    mudar depois (TV ligou, Mint corrigiu, cabo trocou), o unico
+    jeito limpo e a superficie nascer de novo ja no tamanho novo
+    — mesmo padrao da Dock quando o interruptor da Biblioteca
+    muda. Confirma o tamanho novo em duas olhadas seguidas pra
+    nao reiniciar no meio da troca de modo da TV."""
+    import sys
+    estado = {"visto": None}
+
+    def olhar():
+        try:
+            atual = tamanho_tela_atual()
+            if atual and atual != (largura0, altura0):
+                if estado["visto"] == atual:
+                    if pode_reiniciar is None or pode_reiniciar():
+                        if ao_reiniciar:
+                            ao_reiniciar()
+                        os.execv(sys.executable,
+                                 [sys.executable,
+                                  os.path.abspath(sys.argv[0])]
+                                 + sys.argv[1:])
+                else:
+                    estado["visto"] = atual
+            else:
+                estado["visto"] = None
+        except Exception:
+            pass
+        try:
+            janela.after(1500, olhar)
+        except Exception:
+            pass
+
+    try:
+        janela.after(1500, olhar)
+    except Exception:
+        pass
 
 
 def _tem_compositor():

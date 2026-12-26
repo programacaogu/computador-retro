@@ -79,9 +79,11 @@ def ler_config():
     if marca is not None and marca == _config_cache["marca"]:
         return _config_cache["cfg"]
     try:
-        with open(CONFIG, encoding="utf-8") as f:
-            cfg = json.load(f)
+        from configuracoes import ler_json_seguro
+        cfg = ler_json_seguro(CONFIG, {})
     except Exception:
+        cfg = {}
+    if not isinstance(cfg, dict):
         cfg = {}
     _config_cache["marca"] = marca
     _config_cache["cfg"] = cfg
@@ -539,18 +541,40 @@ class Vigia:
         return [por_id[i] for i in self.ordem], novas[-1]
 
 
+_trava_fd = None
+
 def _instancia_unica():
+    """Um vigia so. Anti-bug 2026-12-26 (noite, PC real): a
+    trava antiga so lia o pidfile e fazia os.kill(pid, 0) --
+    depois de reiniciar, o pid velho reusado por outro
+    programa desligava a divisao de janelas pra sempre em
+    silencio, e dois lancamentos juntos passavam os dois
+    (dividindo em dobro). Agora e flock segurado a vida
+    toda, igual Ilha/barra/guardião: quem perde sai, o
+    kernel solta se morrer, pid reusado nao barra
+    ninguem; espera curta pro relancamento imediato."""
+    global _trava_fd
+    if _trava_fd is not None:
+        return True
+    import fcntl
     try:
-        with open(TRAVA, encoding="utf-8") as f:
-            pid = int(f.read().strip())
-        os.kill(pid, 0)
-        return False
+        os.makedirs(os.path.dirname(TRAVA), exist_ok=True)
+        fd = open(TRAVA, "a+")
     except Exception:
-        pass
-    os.makedirs(os.path.dirname(TRAVA), exist_ok=True)
-    with open(TRAVA, "w", encoding="utf-8") as f:
-        f.write(str(os.getpid()))
-    return True
+        return True    # sem trava, melhor abrir do que sumir
+    for _ in range(15):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fd.seek(0)
+            fd.truncate()
+            fd.write(str(os.getpid()))
+            fd.flush()
+            _trava_fd = fd
+            return True
+        except OSError:
+            time.sleep(0.1)
+    fd.close()
+    return False
 
 
 def main():

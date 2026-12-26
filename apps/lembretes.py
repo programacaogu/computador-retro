@@ -1834,7 +1834,7 @@ def main():
                 "Os lembretes dela v\u00e3o para a lista Lembretes.",
                 botoes=("Cancelar", "Excluir"))
         except Exception:
-            escolha = "Excluir"
+            escolha = "Cancelar"  # dialogo falhou: nao exclui
         if escolha != "Excluir":
             return
         listas_extra[:] = [l for l in listas_extra

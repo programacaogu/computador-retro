@@ -88,6 +88,14 @@ T = {
   "wifi_utm": "Aqui a internet vem compartilhada do iPad pelo UTM, "
               "então não há rede Wi-Fi pra escolher dentro do sistema. "
               "Pra trocar de rede, é nos Ajustes do iPad.",
+  "rede_t": "Rede",
+  "wifi_cabo": "Este computador já está conectado por cabo de "
+               "rede, então não precisa escolher Wi-Fi aqui. "
+               "É só continuar.",
+  "wifi_sem_lista": "Não encontrei rede Wi-Fi pra escolher "
+                    "aqui. Você pode pular e conectar depois "
+                    "nas configurações de rede deste "
+                    "computador.",
   "wifi_estado": "Estado da rede: {estado}",
   "conectado": "conectado", "sem_conexao": "sem conexão detectada",
   "wifi_senha": "Senha da rede", "conectar": "Conectar",
@@ -104,10 +112,10 @@ T = {
   "atualizar_agora": "Atualizar agora",
   "lembrar_depois": "Lembrar depois",
   "update_sem_internet": "Não consegui verificar se há atualização "
-                         "(sem internet ou o repositório não respondeu). "
+                         "(sem internet, ou o GitHub não respondeu). "
                          "Você pode verificar depois em Ajustes > Atualizações.",
   "update_baixando": "Atualizando… seus jogos, arquivos e "
-                     "configurações são preservados, com backup da "
+                     "configurações são preservados, com cópia da "
                      "versão atual.",
   "update_pronto": "Atualizado para a versão {v}.",
   "update_falhou": "A atualização não terminou. Nada foi apagado; "
@@ -117,7 +125,8 @@ T = {
   "conta_sub": "Esse nome aparece na tela de bloqueio.",
   "nome": "Nome", "senha": "Senha (só números)",
   "senha2": "Confirme a senha",
-  "senha_dica": "Pelo menos 4 números. É a senha de desbloqueo.",
+  "senha_dica": "Pelo menos 4 números. É a senha de desbloqueo "
+                "deste computador, guardada de forma segura.",
   "senha_curta": "Use pelo menos 4 números.",
   "senha_difere": "As senhas não são iguais.",
   "nome_vazio": "Escreva um nome.",
@@ -154,6 +163,13 @@ T = {
   "wifi_utm": "Here the internet is shared from the iPad through UTM, "
               "so there is no Wi-Fi network to pick inside the system. "
               "To change networks, use the iPad Settings.",
+  "rede_t": "Network",
+  "wifi_cabo": "This computer is already connected by network "
+               "cable, so there is no Wi-Fi to pick here. "
+               "Just continue.",
+  "wifi_sem_lista": "I could not find a Wi-Fi network to pick "
+                    "here. You can skip and connect later in "
+                    "this computer's network settings.",
   "wifi_estado": "Network status: {estado}",
   "conectado": "connected", "sem_conexao": "no connection detected",
   "wifi_senha": "Network password", "conectar": "Connect",
@@ -170,10 +186,10 @@ T = {
   "atualizar_agora": "Update now",
   "lembrar_depois": "Remind me later",
   "update_sem_internet": "Could not check for updates (no internet or "
-                         "the repository did not answer). You can check "
+                         "GitHub did not answer). You can check "
                          "later in Settings > Updates.",
   "update_baixando": "Updating… your games, files and settings are "
-                     "preserved, with a backup of the current version.",
+                     "preserved, with a copy of the current version.",
   "update_pronto": "Updated to version {v}.",
   "update_falhou": "The update did not finish. Nothing was erased; "
                    "try again later in Settings > Updates.",
@@ -182,7 +198,8 @@ T = {
   "conta_sub": "This name shows on the lock screen.",
   "nome": "Name", "senha": "Password (numbers only)",
   "senha2": "Confirm password",
-  "senha_dica": "At least 4 numbers. This is your unlock password.",
+  "senha_dica": "At least 4 numbers. This is this computer's "
+                "unlock password, stored safely.",
   "senha_curta": "Use at least 4 numbers.",
   "senha_difere": "Passwords do not match.",
   "nome_vazio": "Type a name.",
@@ -219,6 +236,14 @@ T = {
   "wifi_utm": "Aquí internet viene compartido del iPad por UTM, así "
               "que no hay red Wi-Fi para elegir dentro del sistema. "
               "Para cambiar de red, usa los Ajustes del iPad.",
+  "rede_t": "Red",
+  "wifi_cabo": "Este computador ya está conectado por cable de "
+               "red, así que no hay Wi-Fi para elegir aquí. "
+               "Solo continúa.",
+  "wifi_sem_lista": "No encontré una red Wi-Fi para elegir "
+                    "aquí. Puedes omitir y conectar después "
+                    "en los ajustes de red de este "
+                    "computador.",
   "wifi_estado": "Estado de la red: {estado}",
   "conectado": "conectado", "sem_conexao": "sin conexión detectada",
   "wifi_senha": "Contraseña de la red", "conectar": "Conectar",
@@ -235,7 +260,7 @@ T = {
   "atualizar_agora": "Actualizar ahora",
   "lembrar_depois": "Recordar después",
   "update_sem_internet": "No pude comprobar si hay actualización (sin "
-                         "internet o el repositorio no respondió). Puedes "
+                         "internet, o GitHub no respondió). Puedes "
                          "comprobarlo después en Ajustes > Actualizaciones.",
   "update_baixando": "Actualizando… tus juegos, archivos y ajustes se "
                      "conservan, con copia de la versión actual.",
@@ -247,7 +272,9 @@ T = {
   "conta_sub": "Este nombre aparece en la pantalla de bloqueo.",
   "nome": "Nombre", "senha": "Contraseña (solo números)",
   "senha2": "Confirma la contraseña",
-  "senha_dica": "Al menos 4 números. Es la contraseña de desbloqueo.",
+  "senha_dica": "Al menos 4 números. Es la contraseña de "
+                "desbloqueo de este computador, guardada de "
+                "forma segura.",
   "senha_curta": "Usa al menos 4 números.",
   "senha_difere": "Las contraseñas no coinciden.",
   "nome_vazio": "Escribe un nombre.",
@@ -282,17 +309,16 @@ ETAPAS = ["boas_vindas", "idioma", "wifi", "atualizacao", "conta",
 # ---------------------------------------------------------------- config
 def ler_config():
     try:
-        with open(CONFIG, encoding="utf-8") as f:
-            dados = json.load(f)
-            return dados if isinstance(dados, dict) else {}
+        from configuracoes import ler_json_seguro
+        dados = ler_json_seguro(CONFIG, {})
     except Exception:
-        return {}
+        dados = {}
+    return dados if isinstance(dados, dict) else {}
 
 
 def salvar_config(dados):
-    os.makedirs(CONF_DIR, exist_ok=True)
-    with open(CONFIG, "w", encoding="utf-8") as f:
-        json.dump(dados, f, ensure_ascii=False, indent=2)
+    from configuracoes import salvar_json_atomico
+    salvar_json_atomico(CONFIG, dados, indent=2)
 
 
 def ler_bloqueio():
@@ -369,6 +395,31 @@ def verificar_update(cfg, simulada=""):
 
 
 # ---------------------------------------------------------------- rede
+def _no_utm():
+    # Ambiente MEDIDO (mesma prova dos Ajustes): so chama de
+    # UTM com virtualizacao QEMU/UTM detectada. No PC real a
+    # etapa de rede nunca fala de iPad/UTM (2026-12-26).
+    try:
+        r = subprocess.run(["systemd-detect-virt"],
+                           capture_output=True, text=True,
+                           timeout=3)
+        if (r.stdout or "").strip().lower() in ("qemu", "kvm"):
+            return True
+    except Exception:
+        pass
+    for nome in ("product_name", "sys_vendor", "board_name",
+                 "board_vendor"):
+        try:
+            with open(os.path.join("/sys/class/dmi/id", nome),
+                      encoding="utf-8", errors="ignore") as f:
+                texto = f.read().strip().lower()
+        except Exception:
+            continue
+        if "qemu" in texto or "utm" in texto:
+            return True
+    return False
+
+
 def estado_rede():
     try:
         r = subprocess.run(["ip", "route", "show", "default"],
@@ -454,15 +505,22 @@ def papeis_disponiveis():
     """Aurora do Gustavo (padrão) + opções reais em ~/Pictures."""
     opcoes = []
     aurora = None
-    for caminho in (os.path.join(HOME, "Pictures/papel-de-parede-aurora.jpg"),
-                    os.path.join(PROJ, "assets/papel-de-parede-aurora-1890.jpg"),
+    try:
+        from configuracoes import aurora_hq
+        _hq = aurora_hq()
+    except Exception:
+        _hq = os.path.join(PROJ, "assets/papel-de-parede-aurora-1890.jpg")
+    from configuracoes import pasta_usuario as _pasta_img
+    for caminho in (_hq,
+                    _pasta_img("imagens", "papel-de-parede-aurora.jpg"),
+                    os.path.join(HOME, "Pictures/papel-de-parede-aurora.jpg"),
                     os.path.join(PROJ, "assets/papel-de-parede-aurora.jpg")):
         if os.path.isfile(caminho):
             aurora = caminho
             break
     if aurora:
         opcoes.append(("Aurora", aurora))
-    pasta = os.path.join(HOME, "Pictures/computador-retro-papeis")
+    pasta = _pasta_img("imagens", "computador-retro-papeis")
     modelos = [
         ("Maré azul", "mare-azul.jpg", (6, 24, 64), (4, 90, 120),
          [(420, 260, 520, (10, 60, 110)), (1560, 880, 620, (0, 70, 90))]),
@@ -498,16 +556,13 @@ def aplicar_papel(caminho):
     salvar_config(cfg)
     bloq = ler_bloqueio(); bloq["papel_parede"] = caminho
     salvar_bloqueio(bloq)
-    if shutil.which("xfconf-query"):
-        for monitor in ("monitor0", "monitor1", "monitorVirtual-1"):
-            try:
-                subprocess.run(
-                    ["xfconf-query", "-c", "xfce4-desktop", "-p",
-                     f"/backdrop/screen0/{monitor}/workspace0/last-image",
-                     "-n", "-t", "string", "-s", caminho],
-                    capture_output=True, timeout=4)
-            except Exception:
-                pass
+    # monitor real (HDMI-1) e todas as areas: antes so monitor0/
+    # monitor1/Virtual-1 na area 0, o desktop do PC nao mudava
+    try:
+        from configuracoes import aplicar_papel_xfconf
+        aplicar_papel_xfconf(caminho)
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------- desenho
@@ -1180,8 +1235,15 @@ class Assistente(tk.Tk):
                        font=fonte("SemiBold", 17), fill=_rgb(cor["sub"]),
                        anchor="mm")
         else:
-            self._titulo(d, cx, y0 + 228, self.t("wifi_t"), "", cor)
-            y = self._texto_quebrado(d, cx, y0 + 320, self.t("wifi_utm"),
+            if _no_utm():
+                titulo, texto = self.t("wifi_t"), self.t("wifi_utm")
+            elif estado_rede():
+                titulo, texto = self.t("rede_t"), self.t("wifi_cabo")
+            else:
+                titulo = self.t("rede_t")
+                texto = self.t("wifi_sem_lista")
+            self._titulo(d, cx, y0 + 228, titulo, "", cor)
+            y = self._texto_quebrado(d, cx, y0 + 320, texto,
                                      fonte("Regular", 20), cor["sub"],
                                      720)
             estado = self.t("conectado") if estado_rede() \
