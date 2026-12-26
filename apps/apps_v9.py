@@ -98,6 +98,7 @@ APPS = [
  ("Launcher","launcher",f'python3 "{PROJ}/apps/abrir_app.py" "{PROJ}/apps/launcher.py"',"nativo"),
  ("Muse","muse",py("muse"),"agente"),
  ("Skydive","skydive",f'python3 "{PROJ}/apps/abrir_app.py" "{PROJ}/apps/skydive.py"',"agente"),
+ ("App Store","appstore",f'python3 "{PROJ}/apps/abrir_app.py" "{PROJ}/apps/app_store.py"',"nativo"),
  ("Muft Playground","muft",f'python3 "{PROJ}/apps/abrir_app.py" "{PROJ}/apps/muft_playground.py"',"nativo"),
 ]
 APP_BY_KEY = {a[1]: a for a in APPS}
@@ -111,7 +112,7 @@ CATEGORIAS = [
  ("Entretenimento", ["spotify", "youtube", "jogos"]),
  ("Social", ["telefone", "gmail", "chatgpt", "airdrop"]),
  ("Utilitários", ["calculadora", "relogio", "clima", "traduzir",
-                  "maps", "terminal", "firefox", "android", "ipa", "launcher", "muse", "skydive"]),
+                  "maps", "terminal", "firefox", "android", "ipa", "launcher", "muse", "skydive", "appstore"]),
 ]
 CATEGORIA_DE = {}
 for _grupo, _chaves in CATEGORIAS:
@@ -16977,15 +16978,24 @@ def _biblioteca_tela_cheia():
             return _bg_cache[(w, h)].copy()
         from configuracoes import aurora_hq
         caminho = aurora_hq()  # HQ, nao a 630 esticada (2026-12-26)
-        try:
-            img = Image.open(caminho).convert("RGB")
-        except Exception:
+        img = None
+        for _tentativa in (caminho, os.path.join(
+                PROJ, "assets/papel-de-parede-aurora.jpg")):
+            try:
+                img = Image.open(_tentativa).convert("RGB")
+                break
+            except Exception:
+                img = None
+        if img is None:   # so sem aurora nenhuma no disco
             img = Image.new("RGB", (w, h), (16, 28, 46))
-        # Blur em 1/4 da resolucao (2026-12-26 flash azul): raio
-        # 38 apaga qualquer detalhe, entao desfocar a 480x270 com
-        # raio ~10 e esticar de volta da o MESMO fundo visual por
-        # ~1/16 do custo — era a parte pesada do primeiro frame
-        # no Core 2 Duo (resize LANCZOS + blur 38 em 1920x1080).
+        # Blur LEVE em 1/4 da resolucao (2026-12-26 19:09, video
+        # do Gustavo: fundo azul solido). O raio 38 de antes
+        # apagava a aurora inteira e sobrava uma laje azul; raio
+        # ~16 no total (4 no quarto de resolucao) so amacia as
+        # estrelas/montanha e a aurora verde/roxa continua
+        # visivel atras dos grupos, igual a App Library do iPad.
+        # Em 1/4 continua leve no Core 2 Duo, sem flash: a
+        # janela nasce escondida e so aparece ja pintada.
         _qw, _qh = max(1, w // 4), max(1, h // 4)
         escala = max(_qw / img.width, _qh / img.height)
         img = img.resize((max(_qw, int(img.width * escala)),
@@ -16993,9 +17003,9 @@ def _biblioteca_tela_cheia():
                          Image.LANCZOS)
         x = (img.width - _qw) // 2; y = (img.height - _qh) // 2
         img = img.crop((x, y, x + _qw, y + _qh))
-        img = img.filter(ImageFilter.GaussianBlur(38 / 4))
-        img = ImageEnhance.Brightness(img).enhance(0.78)
-        img = ImageEnhance.Color(img).enhance(1.12)
+        img = img.filter(ImageFilter.GaussianBlur(16 / 4))
+        img = ImageEnhance.Brightness(img).enhance(0.90)
+        img = ImageEnhance.Color(img).enhance(1.08)
         img = img.resize((w, h), Image.BILINEAR)
         _bg_cache.clear(); _bg_cache[(w, h)] = img
         return img.copy()
@@ -18408,21 +18418,43 @@ def _biblioteca_tela_cheia():
             # grade comecando mais para a esquerda (Sugestoes no
             # topo a esquerda) e o nome da categoria embaixo do
             # grupinho.
-            margem = 110
-            # com Adicionados/Meus Icones a grade pode ter 3
-            # fileiras: grupinhos um pouco menores pra caber
-            # inteiros acima da Dock, sem cortar a ultima fileira
-            _compacta = linhas > 2
-            gap = 76 if _compacta else 110
-            cw = 222 if _compacta else 272
-            chh = 222 if _compacta else 272
-            estado["lugar_bib"] = 98 if _compacta else 120
+            # Proporcional a resolucao REAL (2026-12-26 19:09,
+            # video do Gustavo na TV: categorias cortadas na
+            # direita -- Entretenimento fora -- e segunda
+            # fileira cortada embaixo). Antes era fixo
+            # (272px + gap 110, margem 110): em 1366x768 com
+            # Adicionados/Meus Atalhos (7-9 grupos) estourava
+            # dos dois lados. Agora escolhe colunas/tamanho
+            # que cabem INTEIROS na largura e na altura acima
+            # da Dock, grade centrada: 272px em 1920x1080 com
+            # poucos grupos, ~183px em 1366x768 com 7-10.
+            margem = 56
             rotulo = 40  # nome embaixo do grupinho
-            _gap_linha = 46 if _compacta else 70
+            gap = max(32, min(72, int(w * 0.035)))
+            _gap_linha = max(28, min(56, int(h * 0.045)))
+            _avail_w = w - 2 * margem
+            _avail_h = base - topo - 16  # respiro acima da Dock
+            _melhor = None
+            for _cols in range(3, 7):
+                _lins = (len(grupos) + _cols - 1) // _cols
+                _cw = min(272,
+                          (_avail_w - (_cols - 1) * gap) // _cols,
+                          (_avail_h - _lins * rotulo
+                           - (_lins - 1) * _gap_linha) // _lins)
+                _vazios = _cols * _lins - len(grupos)
+                _nota = (_cw, -_vazios, -_cols)
+                if _melhor is None or _nota > _melhor[0]:
+                    _melhor = (_nota, _cols, _lins, _cw)
+            _nota, colunas, linhas, cw = _melhor
+            cw = chh = max(120, cw)
+            _folga = 16 if cw < 240 else 20
+            estado["lugar_bib"] = (cw - _folga) // 2
+            estado["folga_bib"] = _folga
             altura_grade = (linhas * (chh + rotulo)
                             + (linhas - 1) * _gap_linha)
-            x_grade = margem
-            y_grade = topo + (34 if _compacta else 56)
+            x_grade = (w - (colunas * cw
+                            + (colunas - 1) * gap)) // 2
+            y_grade = topo + max(0, (_avail_h - altura_grade) // 2)
             estado["colunas"] = colunas
             for i, (grupo, chaves) in enumerate(grupos):
                 # fileira incompleta comeca na primeira coluna,
@@ -18551,21 +18583,52 @@ def _biblioteca_tela_cheia():
             else:
                 _n = len(dict(_grupos()).get(
                     estado["categoria"], []))
-            colunas_painel = (8 if _n > 12 else 6 if _n > 8
-                              else 4 if _n > 3 else max(1, _n))
-            _linhas = max(1, (_n + colunas_painel - 1)
-                          // colunas_painel)
-            _pw = (680 if _n == 0 else
-                   min(w - 2 * margem, colunas_painel * 228 + 72))
-            _ph = (430 if _n == 0 else
-                   min(base - topo, 118 + _linhas * 172 + 36
-                       + (26 if vista == "categoria" and
-                          estado["categoria"] in (
-                              "Sugest\u00f5es",
-                              "Adicionados recentemente",
-                              "Ocultos")
-                          else 0)))
-            _px = margem
+            # Grade de cartoes que cabe INTEIRA (2026-12-26
+            # 19:09): antes celula fixa 228x172 e icone 100 --
+            # em tela baixa (1366x768) a ultima fileira caia
+            # pra fora do painel/Dock. Agora escolhe colunas,
+            # celula e icone pela largura E altura reais,
+            # maximizando o icone legivel sem cortar fileira.
+            _explica = (vista == "categoria" and
+                        estado["categoria"] in (
+                            "Sugest\u00f5es",
+                            "Adicionados recentemente",
+                            "Ocultos"))
+            _cabecalho = (118 + (26 if _explica else 0)
+                          if _n <= 16 or _explica else 92)
+            _avail_w = w - 2 * margem
+            _avail_h = base - topo
+            if _n == 0:
+                colunas_painel, _linhas = 1, 1
+                _cel_w = _cel_h = _icone_p = 0
+                _pw = min(680, _avail_w)
+                _ph = min(430, _avail_h)
+            else:
+                _melhor = None
+                for _cols in range(1, 11):
+                    if _cols > _n:
+                        break
+                    _lins = (_n + _cols - 1) // _cols
+                    _cw2 = min(228, (_avail_w - 72) // _cols)
+                    _ch2 = min(172, (_avail_h - _cabecalho - 24)
+                               // _lins)
+                    _ic2 = min(100, _cw2 - 52,
+                               _ch2 - (74 if _explica else 50))
+                    _nota = (min(_ic2, 92), min(_cw2, 210),
+                             -(_cols * _lins - _n),
+                             -abs(_cols - 6))
+                    if _melhor is None or _nota > _melhor[0]:
+                        _melhor = (_nota, _cols, _lins, _cw2,
+                                   _ch2, max(40, _ic2))
+                (_nota, colunas_painel, _linhas, _cel_w,
+                 _cel_h, _icone_p) = _melhor
+                _pw = colunas_painel * _cel_w + 72
+                _ph = _cabecalho + _linhas * _cel_h + 24
+            estado["painel_grade"] = (colunas_painel, _cel_w,
+                                      _cel_h, _icone_p,
+                                      _cabecalho)
+            estado["painel_colunas"] = colunas_painel
+            _px = (w - _pw) // 2
             _py = topo + max(0, (base - topo - _ph) // 2)
             painel = (_px, _py, _px + _pw, _py + _ph)
             img = _vidro(img, painel, 44, alfa=64, borda=104,
@@ -18576,6 +18639,7 @@ def _biblioteca_tela_cheia():
         if vista == "inicio" and cartoes:
             from PIL import ImageFont as _ImageFont
             _fonte = None
+            _p = None
             for _p in ("/usr/share/fonts/truetype/noto/"
                        "NotoSans-Bold.ttf",
                        "/usr/share/fonts/truetype/dejavu/"
@@ -18584,12 +18648,34 @@ def _biblioteca_tela_cheia():
                     _fonte = _ImageFont.truetype(_p, 20 * 4)
                     break
             if _fonte is not None:
+                _fontes_cat = {20: _fonte}
                 img = img.convert("RGBA")
                 for _x1, _y1, _x2, _y2, _grupo, _ch in cartoes:
                     _cx, _cy = (_x1 + _x2) // 2, _y2 + 21
-                    _caixa = ImageDraw.Draw(
-                        Image.new("RGBA", (8, 8))).textbbox(
-                            (0, 0), _grupo, font=_fonte)
+                    # nome cabe na largura do grupinho (+gap):
+                    # "Adicionados recentemente" em tela baixa
+                    # encolhe/trunca em vez de invadir o vizinho
+                    _maximo = (_x2 - _x1) + gap - 16
+                    _px_fonte = 20
+                    _fonte = _fontes_cat.setdefault(
+                        20, _ImageFont.truetype(_p, 20 * 4))
+                    _med = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+                    while _px_fonte > 13 and _med.textlength(
+                            _grupo, font=_fonte) / 4 > _maximo:
+                        _px_fonte -= 1
+                        _fonte = _fontes_cat.setdefault(
+                            _px_fonte, _ImageFont.truetype(
+                                _p, _px_fonte * 4))
+                    while _grupo and _med.textlength(
+                            _grupo, font=_fonte) / 4 > _maximo:
+                        _grupo = _grupo[:-1].rstrip()
+                        if _med.textlength(
+                                _grupo + "\u2026",
+                                font=_fonte) / 4 <= _maximo:
+                            _grupo += "\u2026"
+                            break
+                    _caixa = _med.textbbox(
+                        (0, 0), _grupo, font=_fonte)
                     _tw = _caixa[2] - _caixa[0]
                     _th = _caixa[3] - _caixa[1]
                     _m = 14 * 4
@@ -18621,7 +18707,7 @@ def _biblioteca_tela_cheia():
         tela.create_image(
             (fechar[0] + fechar[2]) // 2, pil_y + pil_h // 2,
             image=_img_topo("cancelar-biblioteca"
-                            if vista == "lista"
+                            if vista in ("lista", "busca")
                             else "fechar-biblioteca"))
         regioes.append(fechar + (("fechar", None, None),))
         # lupa desenhada + campo dentro da pílula: vazia e sem
@@ -18687,7 +18773,8 @@ def _biblioteca_tela_cheia():
                 # quarto lugar (canto inferior direito) com o
                 # grupinho de mini ícones 2x2
                 lugar = estado.get("lugar_bib", 120)
-                folga = 16 if lugar < 120 else 20
+                folga = estado.get("folga_bib",
+                                   16 if lugar < 120 else 20)
                 gx = (x1 + x2) // 2 - lugar - folga // 2
                 gy = (y1 + y2) // 2 - lugar - folga // 2
                 if len(chaves) == 1:
@@ -18859,31 +18946,37 @@ def _biblioteca_tela_cheia():
                 tela.create_image((painel[0] + painel[2]) // 2,
                                   (painel[1] + painel[3]) // 2,
                                   image=_img_vazio_bib())
-            colunas = colunas_painel
-            cel_w = (painel[2] - painel[0] - 72) // colunas
+            (colunas, cel_w, cel_h, icone_p,
+             cabecalho) = estado.get(
+                 "painel_grade", (colunas_painel, 228, 172, 100, 118))
+            _px_rotulo = 15 if icone_p >= 72 else 13
             for i, chave in enumerate(achados):
                 cx = painel[0] + 36 + cel_w * (i % colunas) + cel_w // 2
-                cy = (painel[1] + 168
-                      + (26 if _explicacao else 0)
-                      + (i // colunas) * 172)
-                _desenhar_icone(cx, cy, chave, 100, len(visiveis))
+                cy = (painel[1] + cabecalho + cel_h // 2
+                      + (i // colunas) * cel_h)
+                _desenhar_icone(cx, cy, chave, icone_p,
+                                len(visiveis))
                 visiveis.append(chave)
+                _dy_rotulo = icone_p // 2 + 17
                 tela.create_image(
-                    cx, cy + 74,
-                    image=_img_texto_bib(_nome_item(chave), px=15,
+                    cx, cy + _dy_rotulo,
+                    image=_img_texto_bib(_nome_item(chave),
+                                         px=_px_rotulo,
                                          peso="Medium",
-                                         max_larg=cel_w - 18))
+                                         max_larg=cel_w - 14))
                 if _eh_sugestoes or _eh_adicionados:
                     tela.create_image(
-                        cx, cy + 99,
+                        cx, cy + min(_dy_rotulo + 24,
+                                     cel_h // 2 + 14),
                         image=_img_texto_bib(
                             (rotulo_uso(chave)
                              or "Ainda sem uso registrado")
                             if _eh_sugestoes
                             else _rotulo_adicionado(chave),
-                            px=13, peso="Regular",
+                            px=13 if icone_p >= 72 else 12,
+                            peso="Regular",
                             cor=(188, 204, 226, 255),
-                            max_larg=cel_w - 14))
+                            max_larg=cel_w - 12))
         estado["sel"] = max(0, min(estado["sel"],
                                    max(len(visiveis) - 1, 0)))
         _selecao()
@@ -18933,10 +19026,12 @@ def _biblioteca_tela_cheia():
                     estado["busca_foco"] = True; desenhar()
                     r.focus_force(); busca.focus_set()
                 elif tipo == "limpar":
-                    _placeholder(); estado["sel"] = 0; desenhar()
+                    _placeholder(); estado["sel"] = 0
+                    estado["lista"] = True; desenhar()
                     busca.focus_set()
                 elif tipo == "fechar":
-                    if estado["lista"]:
+                    if estado["lista"] or busca.get().strip() \
+                            not in ("", "Buscar"):
                         _cancelar_lista()
                     else:
                         r.destroy()
@@ -19121,9 +19216,10 @@ def _biblioteca_tela_cheia():
     def _passo_vertical():
         if estado["lista"]:
             return 1
-        return estado.get("colunas", 3) * 2 if \
-            estado["vista"] == "inicio" and \
-            busca.get().strip() in ("", "Buscar") else 8
+        if estado["vista"] == "inicio" and \
+                busca.get().strip() in ("", "Buscar"):
+            return estado.get("colunas", 3) * 2
+        return estado.get("painel_colunas", 6)
     for tecla, delta in (("<Left>", -1), ("<Right>", 1)):
         r.bind(tecla, lambda e, d=delta: _mover(d))
         busca.bind(tecla, lambda e, d=delta: _mover(d))
@@ -19216,7 +19312,12 @@ def _biblioteca_tela_cheia():
             return
         estado["sel"] = 0
         estado["rolagem"] = 0
-        estado["lista"] = True
+        # Digitando, resultados em GRADE de cartoes legiveis
+        # (2026-12-26 19:09, video do Gustavo: a busca virava
+        # uma lista estranha). A lista A-Z fica so pra busca
+        # vazia ao tocar na pilula, igual ao iPad; apagar o
+        # texto volta pra ela.
+        estado["lista"] = busca.get().strip() in ("", "Buscar")
         desenhar()
     busca.bind("<KeyRelease>", _buscou)
     _redesenho = [None]
