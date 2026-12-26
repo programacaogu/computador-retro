@@ -4,8 +4,10 @@
 Um unico arquivo .zip que o Gustavo configura do jeito dele, exporta e
 manda aqui pra virar o padrao. Dentro vai: manifest.json, config.json
 (aparencia, memoria virtual, modos, dock, apps), muse.json SEM a chave
-de API, tela-bloqueio.json, o papel de parede (imagem de verdade) e a
-foto do usuario, se houver. Nenhum segredo entra no arquivo.
+de API, tela-bloqueio.json, foco.json (modos de Foco),
+atalhos-usuario.json (atalhos criados por ele), launcher.json, o
+papel de parede (imagem de verdade) e a foto do usuario, se houver.
+Nenhum segredo entra no arquivo.
 Uso: configuracoes.py exportar <arquivo.zip> | importar <arquivo.zip> | listar <arquivo.zip>
 """
 import json, os, shutil, sys, zipfile
@@ -99,8 +101,18 @@ def exportar(destino):
     config["dock_apps"] = dock_atual() or config.get("dock_apps", [])
     papel = papel_parede_atual(config, bloqueio)
     foto = os.path.expanduser(bloqueio.get("foto") or "")
+    # Foco, atalhos criados por ele e Launcher viajam junto (v10.9),
+    # sem segredos; modo de Foco ativo nao viaja ligado
+    foco = _sem_segredos(_ler_json(os.path.join(CONF, "foco.json"), {}))
+    if isinstance(foco, dict):
+        foco["ativo"] = None; foco["origem"] = None
+    atalhos = _sem_segredos(_ler_json(
+        os.path.join(CONF, "atalhos-usuario.json"), {"atalhos": []}))
+    launcher = _sem_segredos(_ler_json(
+        os.path.join(CONF, "launcher.json"), {"itens": []}))
     conteudo = ["manifest.json", "config.json", "muse.json",
-                "tela-bloqueio.json"]
+                "tela-bloqueio.json", "foco.json",
+                "atalhos-usuario.json", "launcher.json"]
     if papel:
         conteudo.append("papel-de-parede" + os.path.splitext(papel)[1].lower())
     if foto and os.path.isfile(foto):
@@ -117,8 +129,15 @@ def exportar(destino):
         z.writestr("muse.json", json.dumps(muse, ensure_ascii=False, indent=2))
         z.writestr("tela-bloqueio.json",
                    json.dumps(bloqueio, ensure_ascii=False, indent=2))
+        z.writestr("foco.json",
+                   json.dumps(foco, ensure_ascii=False, indent=2))
+        z.writestr("atalhos-usuario.json",
+                   json.dumps(atalhos, ensure_ascii=False, indent=2))
+        z.writestr("launcher.json",
+                   json.dumps(launcher, ensure_ascii=False, indent=2))
         if papel:
-            z.write(papel, conteudo[4])
+            z.write(papel, "papel-de-parede" +
+                    os.path.splitext(papel)[1].lower())
         if foto and os.path.isfile(foto):
             z.write(foto, conteudo[-1])
     return {"arquivo": destino, "conteudo": conteudo,
@@ -169,6 +188,14 @@ def importar(caminho):
     _salvar_json(os.path.join(CONF, "config.json"), config)
     _salvar_json(os.path.join(CONF, "muse.json"), muse_novo)
     salvar_bloqueio(bloqueio)
+    # arquivos novos (v10.9): pacotes antigos sem eles continuam valendo
+    with zipfile.ZipFile(caminho) as z:
+        for nome in ("foco.json", "atalhos-usuario.json", "launcher.json"):
+            if nome in nomes:
+                dados = _sem_segredos(json.loads(z.read(nome)))
+                if nome == "foco.json" and isinstance(dados, dict):
+                    dados["ativo"] = None; dados["origem"] = None
+                _salvar_json(os.path.join(CONF, nome), dados)
     return {"importado": nomes, "dock_apps": config.get("dock_apps", [])}
 
 if __name__ == "__main__":
