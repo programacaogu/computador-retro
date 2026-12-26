@@ -254,18 +254,34 @@ notebook tab { border-radius: 14px 14px 0 0; padding: 6px 14px; }
 """)
 
     # Dock amigavel, sem terminal: Arquivos, Navegador, Fotos, Musica,
-    # Lembretes, Calendario, Calculadora, Jogos, Ajustes
+    # Lembretes, Calendario, Calculadora, Jogos, Ajustes.
+    # Dock ja configurada NAO se apaga (2026-12-26 noite): o v9
+    # chama este script a cada atualizacao e apagar os launchers
+    # aqui fazia app fixado/Bambu sumirem da Dock e item removido
+    # ressuscitar, mesmo com o v9 preservando. A lista do v8 so
+    # nasce numa home sem Dock configurada; quem manda depois e
+    # o DockItems que ja existe (v9 preserva a lista).
     launchers = os.path.join(HOME, ".config/plank/dock1/launchers")
-    if os.path.isdir(launchers):
-        for old in os.listdir(launchers):
-            os.remove(os.path.join(launchers, old))
-    else:
-        os.makedirs(launchers, exist_ok=True)
-    for app in ["arquivos", "navegador", "canva", "fotos", "musica", "lembretes",
-                "calendario", "calculadora", "jogos", "ajustes"]:
-        write(f".config/plank/dock1/launchers/liquid-{app}.dockitem",
-              "[PlankDockItemPreferences]\n"
-              f"Launcher=file://{HOME}/.local/share/applications/liquid-{app}.desktop\n")
+    os.makedirs(launchers, exist_ok=True)
+    _tem_dock = False
+    try:
+        with open(os.path.join(HOME, ".config/plank/dock1/settings"),
+                  encoding="utf-8") as _f:
+            _tem_dock = "DockItems=[" in _f.read()
+    except Exception:
+        pass
+    _tem_dock = _tem_dock or any(
+        n.endswith(".dockitem") for n in os.listdir(launchers))
+    # Chamado pelo v9: a Dock e dele (monta a padrao ou preserva
+    # a do Gustavo); aqui nao cria lista nenhuma.
+    if os.environ.get("COMPUTADOR_RETRO_SEM_DOCK_V8"):
+        _tem_dock = True
+    if not _tem_dock:
+        for app in ["arquivos", "navegador", "canva", "fotos", "musica", "lembretes",
+                    "calendario", "calculadora", "jogos", "ajustes"]:
+            write(f".config/plank/dock1/launchers/liquid-{app}.dockitem",
+                  "[PlankDockItemPreferences]\n"
+                  f"Launcher=file://{HOME}/.local/share/applications/liquid-{app}.desktop\n")
 
     # Terminal continua existindo, mas escondido das listas de apps
     term = os.path.join(HOME, ".local/share/applications/liquid-terminal.desktop")

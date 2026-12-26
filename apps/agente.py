@@ -208,17 +208,24 @@ def acao_evento(texto, data=None):
 
 
 def acao_papel_parede(qual="aurora"):
-    origem = os.path.join(PROJ, "assets", "papel-de-parede-aurora.jpg")
-    destino = os.path.join(HOME, "Pictures", "papel-de-parede-aurora.jpg")
+    # HQ (1890): antes copiava a de 630x360 por cima da copia boa
+    # em Pictures e o desktop inteiro ficava borrado; a chave
+    # tambem era "papel_de_parede", que nenhum leitor reconhece
+    # (todos leem "papel_parede"), e o xfconf so ia pro monitor0/
+    # Virtual-1, nunca pro monitorHDMI-1 do PC real (2026-12-26)
+    sys.path.insert(0, os.path.join(PROJ, "apps"))
+    from configuracoes import (aplicar_papel_xfconf, aurora_hq,
+                               pasta_usuario)
+    origem = aurora_hq()
+    destino = pasta_usuario("imagens", "papel-de-parede-aurora.jpg")
     os.makedirs(os.path.dirname(destino), exist_ok=True)
-    if os.path.exists(origem):
+    if os.path.exists(origem) and \
+            os.path.abspath(origem) != os.path.abspath(destino):
         shutil.copyfile(origem, destino)
-    for prop in ("/backdrop/screen0/monitor0/workspace0/last-image",
-                 "/backdrop/screen0/monitorVirtual-1/workspace0/last-image"):
-        subprocess.run(["xfconf-query", "-c", "xfce4-desktop", "-p", prop,
-                        "-s", destino], capture_output=True)
+    aplicar_papel_xfconf(destino)
     cfg = load_json(os.path.join(CONF, "config.json"), {})
-    cfg["papel_de_parede"] = destino
+    cfg.pop("papel_de_parede", None)
+    cfg["papel_parede"] = destino
     save_json(os.path.join(CONF, "config.json"), cfg)
     return "Papel de parede trocado para a aurora do Gustavo."
 

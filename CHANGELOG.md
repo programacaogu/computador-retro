@@ -1,5 +1,22 @@
 # Novidades do Computador Retrô
 
+## v10.13.0 — publicado no GitHub em 2026-12-26 (aprovação do Gustavo 16:04)
+
+- **Correções do PC real (relatos do Gustavo 16:04–16:12)**: janela
+  nasce cabendo inteira na área útil da TV e zoom respeita a área
+  útil; foco de teclado vai pra janela Retrô ao abrir/clicar (senha
+  não cai mais no terminal); Ilha Dinâmica é pílula arredondada de
+  verdade sem compositor (máscara XShape agora também na janela
+  externa do Tk, com vigia que reaplica); Dock aparece e sobe com o
+  mouse embaixo mesmo com o painel do Mint; entrada numa tela só,
+  aurora desde o começo, sem desktop do Mint no meio, pasta/zip
+  abrem no Retrô; Ajustes sem texto de iPad/UTM/Face ID/hash no PC
+  (Wi-Fi lê Ethernet no cabo, código de bloqueio em linguagem
+  simples); escala de fonte fixa (TV que anuncia DPI alto não infla
+  mais a interface); atualizador confere e conserta sozinho
+  autostart/permissão/pacote que faltar — atualizar passa a valer
+  como instalar. Junta tudo que acumulou desde a v10.12.0 abaixo.
+
 ## v10.12.0 — publicado no GitHub em 2026-12-26 (aprovação do Gustavo)
 
 - Publicação autorizada pelo Gustavo em 2026-12-26 02:31
@@ -18,7 +35,1272 @@
   .b64 dos assets vão junto. Backups .bak-* e
   __pycache__ fora.
 
-## Não publicado (local) — 2026-12-26
+
+- **Ajustes > Wi-Fi lê a rede de verdade, sem texto de UTM
+  no PC** (bug real na foto do Gustavo 2026-12-26 16:04:
+  PC no cabo enp2s0 lia "Rede compartilhada do UTM / Wi-Fi
+  de verdade é o do iPad / trocar nos Ajustes do iPad").
+  Novo `dados_rede()` em apps/ajustes.py: rota padrão diz a
+  interface ativa, sysfs (`wireless`/`phy80211`) ou nmcli
+  dizem se é sem fio, SSID só medido (nmcli/iwgetid, sem
+  inventar), UTM só com prova de virtualização
+  (systemd-detect-virt qemu/kvm ou DMI QEMU/UTM). Página e
+  subtítulo da mesma medição: cabo = "Ethernet pelo cabo /
+  Cabo Ethernet", trocar aponta pras configurações de rede
+  do Mint (botão abre nm-connection-editor se existir);
+  Wi-Fi real mostra o SSID; UTM SE mantém o texto atual;
+  detecção que falha diz "Não identificado", sem chutar.
+  Testado unidade simulando cabo enp2s0, Wi-Fi com/sem SSID,
+  UTM por detect-virt e por DMI, tun0 desconhecido e sem
+  rota nos dois ambientes (11/11), + foto Xvfb 1920×1200 sem
+  compositor casa isolada no caso cabo
+  (hidden_files/computador-retro-wifi-pc-1604.png, script
+  teste-wifi-pc-1604.py, backup .bak-antes-wifi-pc-1604).
+  Só local, nada publicado.
+
+- **Sem python3-pil.imagetk os Ajustes não quebravam mais**
+  (bug real no PC do Gustavo 2026-12-26 15:47: Mint tinha
+  python3-pil mas não o pacote separado do ImageTk, e abrir
+  Ajustes morria no semáforo com ImportError). Instaladores
+  agora pedem python3-pil.imagetk (pc/instalar-pc.sh PACOTES,
+  setup.sh, utm-se/instalar-primeiro-boot.py) e há blindagem:
+  apps/macbook.py garantir_imagetk() registra um PIL.ImageTk
+  de reserva (PhotoImage via PNG em memória pro Tk 8.6) se o
+  pacote faltar, chamado na importação do macbook e pelo
+  apps/abrir_app.py antes de executar qualquer app — vale
+  pro semáforo e pra todo `from PIL import ImageTk` do
+  processo. Testado Xvfb 1920×1200 sem compositor, casa
+  isolada, ImageTk bloqueado com ImportError igual ao PC:
+  Ajustes abriu em Atualizações, clique no semáforo fechou
+  limpo, e a foto saiu pixel a pixel idêntica à do modo
+  normal com ImageTk (0 pixels diferentes).
+
+- **Ícones padrão: copiados da App Store ou estilo Apple**
+  (ordem do Gustavo 2026-12-26 15:37 por voz; cron estacionado,
+  nada publicado). Copiados do artwork oficial Apple 512px da
+  App Store (seller Apple Inc. conferido, .png + .b64 em
+  assets/icones-originais/, fontes em FONTES.md): Notas,
+  Lembretes, Atalhos, Arquivos, Calculadora, Relógio, Clima,
+  Traduzir e Música. Desenhados squircle completo estilo Apple
+  atual, sem fundinho/borda branca: Ajustes, Calendário (data
+  real da geração, não a fixa do artwork), Câmera, Galeria,
+  Jogos (sem app Apple na App Store BR), Telefone, Terminal,
+  Muse, Launchpad, Biblioteca, Navegador (Safari), Fotos,
+  AirDrop, Android, ipa, Launcher, Skydive, Muft e Lixeira.
+  Todos os 39 saem inteiros (96% do tile, bbox >=92%, Dock e
+  Biblioteca não recolocam moldura); Unity segue glifo no
+  fundinho. Folha hidden_files/icones-padrao-apple-1537.png
+  (+48px), backups .bak-antes-padrao-apple-1537. Core 2 Duo e
+  UTM SE não testados.
+
+- **Ícones padrão redesenhados + semáforo refeito** (ordens do
+  Gustavo 14:44 "Melhora esses ícones padrão pelo amor de Deus"
+  e 14:48 "Os ícones q aparecem no cemafaro tá ridículo"; cron
+  de rodadas estacionado, nada publicado). Os 29 ícones do
+  sistema em `gerar-icones-v9.py` foram redesenhados um a um
+  com gradiente e sombra suave, renderizados em supersampling
+  (1536 px -> 512 LANCZOS, sem serrilhado): engrenagem de
+  verdade com dentes trapezoidais, pasta com aba/folha/
+  profundidade, calculadora com visor e grade legível com
+  coluna laranja, câmera com anéis de lente e vidro, controle
+  com pegadas/D-pad/botões, relógio com marcações e ponteiros,
+  clima com céu azul atrás do sol e da nuvem, telefone com
+  fone desenhado à mão sobre verde, traduzir A/あ limpos,
+  terminal centrado, Launchpad e Biblioteca diferentes
+  (Biblioteca 3 grandes + miniatura), navegador bússola,
+  galeria/fotos pétalas translúcidas, música nota desenhada,
+  AirDrop, Android, iPhone, Launcher, Skydive, Muft código +
+  play, Muse faísca, Bambu Studio com o ícone ORIGINAL (verde com o B branco, extraído do resources/Icon.icns do repositório oficial bambulab/BambuStudio; o carretel desenhado virava alvo verde, Gustavo reclamou 15:27 "Olha o bambuuuu" e 15:28 "Era pra ser o original né?" — agora é marca, igual Spotify/Canva). Na sequência o Gustavo apontou o Canva ("O canva n tá original", foto do iPhone dele) e mandou pegar da App Store pesquisando o nome do app: Spotify, Canva, Maps, ChatGPT, YouTube, Gmail, Firefox, WhatsApp e Telegram trocados pelo artwork oficial atual da App Store (512px) e sem a borda branca do fundinho ("Por tem uma borda branca?" 15:32 — ícone original completo já é squircle pronto, ocupa o tile inteiro; Dock e Biblioteca reconhecem e não recolocam a moldura; sistema e Unity, que são glifo, seguem no fundinho),
+  furos e ponta do fio, lixeira metálica com aro, nervuras e
+  bola de papel. Fundinho branco iPad mantido em todos, sem
+  gloss, sem emoji/iniciais; ícones de marca originais
+  intocados. Semáforo (`apps/macbook.py`, usado por todas as
+  janelas): o traço do símbolo tinha 2 px num botão de 13 e o
+  × virava borrão; agora desenho 8x, anel interno sutil de
+  meio pixel, sombra levíssima, símbolos ×/−/+ como traço fino
+  de ~1,1 px escuro translúcido, centrados e com o mesmo peso
+  óptico, hover do grupo igual ao Mac, apertado escurece, sem
+  ação cinza e janela inativa cinza (foco do aplicativo
+  inteiro). Testado clicando em Xvfb 1920×1200 sem compositor,
+  casa isolada com ícones gerados nela (39 apps, 4 tamanhos,
+  ~23 s aqui), relógio real de Brasília: folha antes/depois
+  dos 29 ícones inspecionada um a um, foto HQ da Tela de
+  Início/Dock 14:55, Calculadora com hover no semáforo,
+  maximizar 332×600 -> 452×700 -> restaurar, minimizar
+  escondeu, fechar encerrou (poll 0), semáforo inativo cinza
+  no pixel (216,216,222 contra vermelho 255,95,87 antes),
+  log sem erro do sistema. Fotos
+  `computador-retro-icones-sistema-1455.png` (1920×1200),
+  `icones-sistema-antes-depois.png` e
+  `semaforo-antes-depois-zoom.png`, scripts
+  `folha-icones-sistema.py`, `teste-icones-sistema.py`,
+  `teste-semaforo.py`, patches `patch-icones-sistema-1444.diff`
+  e `patch-semaforo-1448.diff`, backup
+  `backup-icones-sistema-1444/` em `hidden_files/` do goal.
+  Limites: Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: clique no texto do Spotlight pousa
+  o cursor** (14:48, ordem do Gustavo das 02:39; só
+  correção, nada publicado). Clicar na pílula não movia o
+  cursor: corrigir uma letra no começo exigia Home/seta
+  segurada e digitar grudava no fim; com Ctrl+A o clique
+  nem desfazia a seleção e digitar apagava tudo. Agora o
+  clique pousa o cursor na letra clicada (respeitando a
+  janela rolada do texto longo, sem roubar o × de limpar
+  nem o microfone) e a janela do texto longo não pula
+  mais pra trás ao clicar/digitar no meio. Testado
+  clicando em Xvfb 1920×1200 sem compositor, casa isolada,
+  relógio real de Brasília: antes 14:43 clique no começo
+  + x = "calculadorax" e Ctrl+A+clique+digitar apagou o
+  texto; depois 14:48 "xcalculadora", Ctrl+A+clique no
+  meio inseriu sem apagar, texto longo manteve a janela
+  ("…zencomenda clie…") e o × limpou, log sem erro do
+  sistema. Fotos `computador-retro-spot-cursor-1448.png`
+  (1920×1200) + `spot-cursor-antes-depois.png`, script
+  `teste-spotlight-cursor.py`, patch
+  `patch-spot-cursor-1448.diff` e backup
+  `backup-spot-cursor-1450/` em `hidden_files/` do goal.
+  Limites: Core 2 Duo/UTM SE não testados, veredito
+  pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: pulo do ícone da Dock não corta mais**
+  (14:34, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Clicar num ícone faz ele pular igual ao Mac, mas
+  a janela da Dock tinha só a altura da pílula: ícone ampliado
+  no hover + pulo passava do topo e o fundinho branco cortava
+  reto na borda de cima da Dock. Agora a janela ganha uma
+  faixa de 30 px acima da pílula, recortada por XShape só na
+  coluna do ícone que está pulando (o resto da faixa não
+  bloqueia clique no app atrás) e pintada com a foto do fundo
+  capturado, sem laje sem compositor; o rótulo fica, porque o
+  topo do ícone para ~7 px abaixo dele e esconder o rótulo
+  deixava a fatia de baixo sem repintar. Testado clicando e
+  gravando em Xvfb 1920×1200 sem compositor, casa isolada,
+  relógio real de Brasília: antes 14:26 topo do fundinho
+  grudado em y=1072 (borda da pílula, 311 px brancos cortados
+  na faixa de cima); depois 14:34 topo em y=1066, ícone
+  inteiro com os cantos redondos acima da pílula, rótulo
+  intacto e Dock normal no fim do pulo, log sem erro do
+  sistema. Fotos `computador-retro-dock-pulo-1434.png`
+  (1920×1200) + `dock-pulo-antes-depois.png`, script
+  `teste-dock-pulo.py`, patch `patch-dock-pulo-1434.diff` e
+  backup `backup-dock-pulo-1429/` em `hidden_files/` do goal.
+  Limites: Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: texto longo do Spotlight segue o cursor**
+  (14:04, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Busca longa mostrava sempre o começo cortado
+  ("chaveiro personali…") e o que ele acabava de digitar ficava
+  invisível, cursor solto no fim da pílula. Agora a janela do
+  texto termina no cursor (com … na frente quando rolou), Home
+  volta a mostrar o começo e a seleção do Ctrl+A acompanha a
+  parte visível. Testado clicando/colando em Xvfb 1920×1200 sem
+  compositor, casa isolada, relógio real de Brasília: antes
+  14:03 "chaveiro personali…" sem o fim; depois 14:04
+  "…encomenda cliente" com cursor no fim e Home mostrando o
+  começo, log sem erro do sistema. Fotos
+  `computador-retro-spot-longo-1404.png` (1920×1200) +
+  `spot-longo-antes-depois.png`, script
+  `teste-spotlight-longo.py`, patch `patch-spot-longo-1404.diff`
+  e backup `backup-spot-longo-1405/` em `hidden_files/` do goal.
+  Limites: Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: menu da Dock não fica órfão**
+  (13:43, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Com app na frente a Dock esconde e volta no
+  hover embaixo; botão direito num ícone abre o menu
+  (Abrir/Remover da Dock) ACIMA da Dock, então subir o
+  mouse pro menu disparava o `<Leave>`, limpava o
+  `mouse_x` e os dois vigias (700 ms e 120 ms) escondiam
+  a Dock embaixo do menu — menu flutuando sozinho sobre o
+  app. Agora menu aberto segura a Dock nos dois vigias
+  (`_menu_aberto`), igual ao Mac; fechou o menu (Esc),
+  volta a regra normal na hora. Testado clicando em Xvfb
+  1920×1200 sem compositor, casa isolada, relógio real de
+  Brasília, Calculadora na frente: antes 13:41 menu
+  aberto com 0 px brancos na faixa da Dock (sumiu);
+  depois 13:43 menu aberto com 36.150 px (Dock embaixo,
+  pontinho aceso), Esc + mouse longe esconde (19/19
+  amostras escondida) e hover embaixo sobe de novo, log
+  sem erro do sistema. Fotos
+  `computador-retro-dock-menu-1343.png` (1920×1200) +
+  `dock-menu-antes-depois.png`, script
+  `teste-dock-menu.py`, patch `patch-dock-menu-1343.diff`
+  e backup `backup-dock-menu-1345/` em `hidden_files/` do
+  goal. Limites: Core 2 Duo/UTM SE não testados, veredito
+  pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: Dock não pisca mais com app minimizado**
+  (13:27, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Com só um app minimizado aberto, os dois vigias
+  da Dock brigavam: o de 700 ms escondia olhando `not apps`
+  (minimizado conta na lista) e o rápido de 120 ms mostrava
+  de novo olhando `tem_app` (minimizado não é app na frente)
+  — Dock piscando a cada ~700 ms, e cada mostrar captura o
+  fundo e regenera o vidro, pesado no Core 2 Duo. Agora os
+  dois usam o mesmo `tem_app`. Testado em Xvfb 1920×1200 sem
+  compositor, casa isolada, relógio real de Brasília,
+  Calculadora minimizada e mouse longe, amostrando a
+  visibilidade da Dock a cada 80 ms por 5 s: antes 13:26
+  14 trocas (41 visível/15 escondida) e a foto pegou a Dock
+  escondida; depois 13:27 0 trocas (55/55 visível),
+  pontinho da Calculadora aceso (27 px). Fotos
+  `computador-retro-dock-pisca-1327.png` (1920×1200) +
+  `dock-pisca-antes-depois.png`, script `teste-dock-pisca.py`,
+  patch `patch-dock-pisca-1327.diff` e backup
+  `backup-dock-pisca-1335/` em `hidden_files/` do goal.
+  Limites: Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: minimizar não apaga o pontinho nem
+  duplica o app** (13:23, ordem do Gustavo das 02:39; só
+  correção, nada publicado). Minimizar apagava o pontinho de
+  app aberto da Dock como se o app tivesse fechado: app do
+  Retrô vira a pílula "Janela minimizada" (genérica, contava
+  como app na frente e escondia a Dock) e app de fora o
+  xfwm4 desmapeia com _NET_WM_STATE_HIDDEN, que o vigia não
+  olhava. Pior: janela Tk não marca _NET_WM_PID, então o
+  abridor não achava a janela do app já aberto
+  (xdotool search --pid vazio) e passados 20 s da abertura
+  cada clique na Dock abria OUTRA cópia do app — e clicar no
+  ícone do app minimizado não restaurava nada (windowactivate
+  não mapeia janela overrideredirect; windowmap o Tk
+  desmapeia de volta). Agora: pílula se chama
+  "<app> (minimizada)", o vigia marca minimizada (pontinho
+  aceso, Dock aberta na tela inicial, barra de menus ignora),
+  a leitura de propriedade X formato 32 não corta mais os
+  dados pela metade (no xfwm4 o vigia enxergava só metade
+  das janelas e nenhum estado), toda janela do sistema marca
+  _NET_WM_PID (macbook.marcar_pid_x, Skydive também) e o
+  abridor pede o restaurar pela propriedade _RETRO_RESTAURAR
+  na pílula, que o próprio app atende. Testado clicando em
+  Xvfb 1920×1200 sem compositor, casa isolada, relógio real
+  de Brasília, Calculadora real + Firefox de teste minimizado
+  igual ao xfwm4 (HIDDEN + unmap): antes 13:04 pontinhos
+  27→0 px nos dois ao minimizar; depois 13:23 os dois com
+  27 px minimizados, Notas fechado 0, Dock aberta com mouse
+  longe, clique restaura a mesma Calculadora (pílula some,
+  um processo só). Fotos
+  `computador-retro-dock-minimizada-1323.png` (1920×1200) +
+  `dock-minimizada-antes-depois.png`, script
+  `teste-dock-minimizada.py`, patch
+  `patch-dock-minimizada-1323.diff` e backup
+  `backup-dock-minimizada-1307/` em `hidden_files/` do goal.
+  Limites: Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: pontinho da Dock acende nos Ajustes**
+  (12:43, ordem do Gustavo das 02:39; só correção, nada
+  publicado). O mesmo app tinha dois nomes: na Dock o item é
+  "Configurações" (Name do .desktop), a janela se chama
+  "Ajustes" e a classe X é "liquid-ajustes" (ícone
+  ajustes.png) — nenhum casamento de `_indices_abertos`
+  (título começando com o nome / classe igual à chave do
+  ícone) pegava, então o pontinho de app aberto nunca
+  acendia nos Ajustes. Agora o apelido
+  ajustes↔configurações casa pelo título e o prefixo
+  "liquid-" sai da classe antes de comparar com a chave do
+  ícone (vale pra todos os apps do Retrô; app de fora, tipo
+  Firefox, continua casando direto). Testado em Xvfb
+  1920×1200 sem compositor, casa isolada, relógio real de
+  Brasília, Ajustes + Calculadora reais abertos: antes
+  12:42 pontinho só na Calculadora (27 px brancos na faixa
+  do ponto, Ajustes 0); depois 12:43 os dois com pontinho
+  (27 px cada) e Notas fechado segue 0, log sem erro do
+  sistema. Fotos `computador-retro-dock-pontinho-1243.png`
+  (1920×1200) + `dock-pontinho-antes-depois.png`, script
+  `teste-dock-pontinho.py`, patch
+  `patch-dock-pontinho-1243.diff` e backup
+  `backup-dock-pontinho-1243/` em `hidden_files/` do goal.
+  Limites: Core 2 Duo/UTM SE não testados, veredito
+  pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: Dock não manda mais "%F" como arquivo
+  pro Bambu Studio** (12:30, ordem do Gustavo das 02:39; só
+  correção, nada publicado). O `.desktop` que o
+  `instalar-bambu.sh` põe na Dock tem `Exec="<abridor>" %F`
+  ("%F" = arquivos a abrir, no padrão .desktop) e a Dock lia o
+  Exec cru e rodava no shell: o clique mandava o texto "%F"
+  como se fosse um arquivo pro Bambu, e o argumento fantasma
+  ainda derrotava o "acordar o Bambu comprimido" do abridor
+  (`$# != 0`), lançando segunda cópia pesada no Core 2 Duo.
+  Agora `apps/dock_vidro.py` lê `.desktop` do jeito certo
+  (`_ler_desktop`, usado na Dock e no remover pelo botão
+  direito): só a seção `[Desktop Entry]` (um
+  `[Desktop Action]`, tipo "nova janela privativa", não
+  sobrescreve mais o app), nome em pt_BR, códigos de campo
+  fora do Exec (dentro de aspas, `sh -c '...'`, intacto) e
+  `Terminal=true` abrindo no terminal. Testado clicando em
+  Xvfb 1920×1200 sem compositor, casa isolada, relógio real
+  de Brasília: antes 12:28 o Bambu (teste) recebeu `['%F']`;
+  depois 12:30 abriu limpo (`[]`), ação ignorada com nome
+  pt_BR, remover da Dock segue casando, comandos `sh -c` do
+  Retrô inalterados, log sem erro do sistema. Fotos
+  `computador-retro-dock-bambu-1230.png` +
+  `dock-bambu-antes-depois.png` no goal hidden_files.
+
+- **Anti-bug da noite: Spotlight acha Música, Vídeos e a
+  raiz da casa** (12:04, ordem do Gustavo das 02:39; só
+  correção, nada publicado). O índice de arquivos só olhava
+  Documentos/Imagens/Downloads/Área de Trabalho: mp3 em
+  Música, vídeo em Vídeos (timelapse da impressão), STL
+  salvo direto em `~/` ou em pasta fora do padrão
+  (`~/encomendas`) davam Arquivos 0 — só "Pedir ao Muse" e
+  o Enter não abria nada. Agora Música/Vídeos entram nas
+  bases, arquivo solto na raiz da casa entra direto e pasta
+  não-oculta fora do padrão vira base (ela mesma aparece
+  como resultado); oculto continua fora e `snap` fica fora
+  pra não pesar a varredura no HD lento. Testado clicando
+  em Xvfb 1920×1200 sem compositor, casa isolada, relógio
+  real de Brasília: antes 12:02 Arquivos 0 e Enter sem
+  abrir; depois 12:04 Arquivos 1 selecionado
+  ("MP4 · 0,1 MB · hoje · Vídeos"), Enter abriu o vídeo,
+  louvor/forma-peixe-casa/peca-cliente achados, oculto
+  fora, "250+10%" segue copiando 275, log sem erro do
+  sistema. Fotos `computador-retro-spot-casa-1204.png` +
+  `spot-casa-antes-depois.png` no goal hidden_files.
+
+- **Anti-bug da noite: Spotlight acha pastas pelo nome**
+  (11:44, ordem do Gustavo das 02:39; só correção, nada
+  publicado). O índice de arquivos só guardava arquivos:
+  a pasta do cliente `Documentos/encomendas-cliente` não
+  aparecia na busca — só o `encomendas-cliente.zip` de
+  Downloads, e o Enter abria o zip. Agora pastas entram
+  no mesmo índice/ranking (mesmo nível: pasta antes do
+  arquivo de mesmo nome), inclusive a própria base
+  ("documentos" acha a pasta Documentos), oculta continua
+  fora, ícone de pasta azul estilo Finder e subtítulo
+  "Pasta · hoje · Documentos" sem tamanho inventado.
+  Testado clicando em Xvfb 1920×1200 sem compositor, casa
+  isolada, relógio real de Brasília: antes 11:43 Arquivos
+  1 (só o zip) e Enter abriu o zip; depois 11:44 Arquivos
+  2, pasta selecionada primeiro, Enter abriu a pasta,
+  "documentos" acha Documentos, pasta oculta fora,
+  "250+10%" segue copiando 275, log sem erro do sistema.
+  Fotos `computador-retro-spot-pastas-1144.png`
+  (1920×1200), `spot-pastas-antes-depois.png`, zoom
+  `zoom-spot-pastas-depois-busca.png`, script
+  `teste-spotlight-pastas.py`, patch
+  `patch-spot-pastas-v9.diff` e backup
+  `backup-spot-pastas-1140/` em `hidden_files/` do goal.
+  Limites: pastas simuladas na casa de teste, Core 2
+  Duo/UTM SE não testados, veredito pendente. Só local,
+  nada GitHub/Drive.
+
+- **Anti-bug da noite: Spotlight acha os apps instalados no
+  sistema** (11:27, ordem do Gustavo das 02:39; só correção,
+  nada publicado). A busca só conhecia os apps internos do
+  Retrô: digitar "libreoffice" (vem instalado no Mint) ou
+  "vlc" dava Apps 0 e só o "Pedir ao Muse" — app que ele
+  instalasse no PC nunca aparecia no Spotlight. Agora lê os
+  `.desktop` do sistema (usuário, XDG, Flatpak) uma vez por
+  abertura (cache no processo, não a cada tecla no HD lento),
+  na mesma régua de ranking dos apps internos (empate: interno
+  primeiro), com o ícone do app no fundinho branco. Cuidados:
+  `NoDisplay`/`Hidden` não aparece; Firefox/Bambu Studio e os
+  `.desktop` do próprio Retrô não duplicam; os códigos de
+  campo do `Exec=` (`%U`, `%F`…) saem — senão o programa
+  recebia "%U" como se fosse um arquivo; `Terminal=true` abre
+  no terminal; ícone quebrado não derruba a busca. Testado
+  clicando em Xvfb 1920×1200 sem compositor, casa isolada,
+  relógio real de Brasília, apps falsos instalados
+  (LibreOffice, LibreOffice Writer, VLC, um oculto e um
+  Firefox do sistema): antes 11:24 "libreoffice" Apps 0, só
+  "Pedir ao Muse", Enter não abriu nada; depois 11:27 Apps 2
+  (LibreOffice selecionado + Writer, ícone no fundinho
+  branco), Enter abriu de verdade sem "%U" no argumento,
+  "segredo oculto" Apps 0, Firefox sem duplicar na sonda,
+  "250+10%" segue copiando 275, log sem erro do sistema.
+  Fotos `computador-retro-spot-sistema-1127.png` (1920×1200),
+  `spot-sistema-antes-depois.png`, antes/depois
+  `spot-sistema-*`, zoom `zoom-spot-sistema-depois-busca.png`,
+  script `teste-spotlight-apps-sistema.py`, patch
+  `patch-spot-sistema-apps-v9.diff` e backup
+  `backup-spot-sistema-1125/` em `hidden_files/` do goal.
+  Limites: apps do sistema simulados na casa de teste, Core 2
+  Duo/UTM SE não testados, veredito pendente. Só local, nada
+  GitHub/Drive.
+
+- **Anti-bug da noite: Spotlight acha o arquivo exato e
+  mostra os dois de mesmo nome** (11:03, ordem do Gustavo
+  das 02:39; só correção, nada publicado). A busca de
+  arquivos cortava nos 40 primeiros da ordem do disco
+  antes de ranquear: com dezenas de versões numeradas
+  (`forma-peixe-final-01…60.stl`), o arquivo exato
+  `forma-peixe-final.stl` nem entrava na lista e o Enter
+  abria a versão errada — bem o tipo de arquivo de cliente
+  dele. E a tela deduplicava por nome: `chaveiro-cassia.stl`
+  em Documentos e em Downloads mostrava um só. Agora
+  ranqueia antes de cortar (exato > começando com a busca
+  > palavra começando > trecho no meio, empate pelo nome
+  mais curto), caminho repetido sai uma vez e mesmo nome
+  em pastas diferentes aparece os dois, com a pasta no
+  subtítulo. Testado clicando em Xvfb 1920×1200 sem
+  compositor, casa isolada, relógio real de Brasília, 60
+  versões + exato criado por último: antes 11:02 exato
+  fora da lista (primeiro era a -01) e Arquivos 1 pro
+  chaveiro; depois 11:03 exato primeiro e selecionado,
+  Arquivos 2 (Documentos + Downloads), "250+10%" segue
+  copiando 275, log sem erro do sistema. Fotos
+  `computador-retro-spot-rank-1103.png` (1920×1200),
+  `spot-rank-antes-depois.png`, antes/depois `spot-rank-*`,
+  zoom `zoom-spot-rank-depois-busca.png`, script
+  `teste-spotlight-ranking.py`, patch
+  `patch-spot-rank-apps-v9.diff` e backup
+  `backup-spot-rank-1103/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor/gerenciador de janelas,
+  Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: atualizador não trava pra sempre nem
+  anuncia sucesso falso** (10:49, ordem do Gustavo das 02:39;
+  só correção, nada publicado). A trava do `atualizar-sistema.sh`
+  era só uma pasta criada com `mkdir`: desligar o PC (ou kill -9)
+  no meio da atualização deixava `atualizando.lock` pra sempre e
+  nenhuma atualização futura rodava, em silêncio — justo no PC de
+  HD SMART BAD que ele desliga na TV. Agora a trava grava dono
+  (pid + boot_id): dono morto, pid reusado por outro programa ou
+  trava de outro boot libera; verificação de verdade rodando
+  continua barrando a segunda. Extrair o pacote, fazer backup e
+  aplicar por cima não conferiam erro: pacote quebrado ou tar
+  falhando no meio (disco cheio/HD falhando) ainda anunciava
+  "atualizado" e gravava sucesso com o sistema meio velho meio
+  novo. Agora pacote quebrado para antes de mexer, backup que
+  falha nem começa, aplicar que falha (ou versão gravada que não
+  bate) restaura o backup e avisa a falha. De quebra: download do
+  pacote com limite de 600 s (60 s no total derrubava internet
+  lenta pra sempre), status gravado com troca atômica e poda de
+  backups antigos (ficam os 2 mais novos; antes acumulava pra
+  sempre enchendo o HD). Testado com GitHub dublê (curl falso,
+  versão 10.13.0 simulada, nada publicado) em Xvfb 1920×1200 sem
+  compositor, casa isolada, relógio real de Brasília: antes
+  10:48 trava velha e kill -9 no download bloquearam pra sempre
+  (ficou 10.12.0, sem status) e pacote quebrado/aplicar quebrado
+  anunciaram "atualizado-agora" rc 0; depois 10:49 os dois casos
+  atualizaram (jogos preservados, backups podados pra 2), segunda
+  verificação simultânea barrada, pacote quebrado rc 1
+  `pacote-quebrado` sem mexer, aplicar quebrado rc 1
+  `falha-ao-aplicar` com a versão anterior restaurada, Spotlight
+  250+10% segue copiando 275, log sem erro do sistema. Fotos
+  `computador-retro-atualizador-1049.png` (1920×1200),
+  `atualizador-antes-depois.png`, antes/depois `atualizador-*`,
+  zoom `zoom-atualizador-depois-status.png`, script
+  `teste-atualizador-trava.py`, patch
+  `patch-atualizador-atualizar-sistema.diff` e backup
+  `backup-atualizador-1042/` em `hidden_files/` do goal.
+  Limites: GitHub/pacote simulados localmente, Core 2 Duo/UTM SE
+  não testados, veredito pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: nome de arquivo não passa pelo
+  shell** (10:25, ordem do Gustavo das 02:39; só correção,
+  nada publicado). Spotlight, Arquivos e a ação "abrir
+  arquivo" dos Atalhos abriam montando `xdg-open "caminho"`
+  num shell: arquivo de cliente com `$10` no nome virava
+  outro caminho e não abria (sem aviso nenhum), aspas
+  quebravam o comando e um `$(...)` no nome executava de
+  verdade. A URL de "abrir site"/"pesquisar na web" dos
+  Atalhos tinha o mesmo problema. Agora arquivo e URL vão
+  como argumento literal, sem shell (`abrir_externo` em
+  `apps/apps_v9.py`, `_abrir_externo`/`_abrir_site` em
+  `apps/atalhos_usuario.py`, com `gio open`/`exo-open` de
+  reserva se faltar o `xdg-open`). De quebra, o ícone da
+  Biblioteca no aviso de desligada era reduzido sem filtro
+  (512→84 serrilhado); agora usa LANCZOS, igual ao resto.
+  Testado clicando em Xvfb 1920×1200 sem compositor, casa
+  isolada, relógio real de Brasília, `xdg-open` dublê
+  registrando o que recebeu, arquivo
+  `forma $10 "peixe" $(touch PWNED-SPOT).stl` em
+  Documentos: antes 10:23 o Enter no Spotlight entregou
+  `forma 0 peixe .stl` e o `touch` executou; depois 10:25
+  entregou o caminho exato, nada executou, Atalhos idem e
+  a URL foi literal, "250+10%" segue copiando 275, log sem
+  erro do sistema. Fotos
+  `computador-retro-nome-shell-1025.png` (1920×1200),
+  `nome-shell-antes-depois.png`, antes/depois
+  `nome-shell-*`, zoom `zoom-nome-shell-depois-busca.png`,
+  script `teste-nome-arquivo-shell.py`, patches
+  `patch-nome-shell-*.diff` e backup
+  `backup-nome-shell-1024/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor/gerenciador de janelas,
+  Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: pid velho reusado não barra os
+  daemons** (10:05, ordem do Gustavo das 02:39; só
+  correção, nada publicado). Vigia da Dock, janelas
+  divididas e áreas de trabalho só liam o pidfile e
+  faziam `os.kill(pid, 0)`: depois de reiniciar o PC, o
+  pid velho reusado por outro programa (Firefox etc.)
+  barrava os três pra sempre em silêncio — sem vigia,
+  sem divisão de janelas e o Ctrl+T mandava o comando
+  pra ninguém (a lateral nunca abria). A Dock conferia
+  o cmdline, mas ler-depois-escrever deixava dois
+  lançamentos juntos (autostart + abrir na mão, HD
+  lento) nascerem empilhados. Agora os quatro usam
+  trava flock segurada a vida toda, igual
+  Ilha/barra/guardião: quem perde sai em silêncio, o
+  kernel solta se morrer (kill -9/queda de energia),
+  pid reusado não barra ninguém, e o arquivo da trava
+  não é mais apagado antes do execv da Dock
+  (Biblioteca/resolução), que fechava o descritor e
+  deixaria outro processo travar um arquivo novo. O
+  `_daemon_vivo` das áreas confere a trava (e o cmdline,
+  pro daemon de versão antiga na troca de atualização).
+  Testado clicando em Xvfb 1920×1200 sem compositor,
+  casa isolada, relógio real de Brasília, pid de um
+  processo inocente nos 4 pidfiles: antes 10:03 vigia/
+  divididas/áreas mortos, `--mostrar` saía 0 sem abrir
+  a lateral e 2 de 4 Docks simultâneas vivas; depois
+  10:05 os 4 daemons vivos, a lateral abriu (foto),
+  1 Dock de 4, toggle Biblioteca reiniciou a Dock por
+  execv voltando uma só (off e on), segundo lançamento
+  não duplicou e "250+10%" segue copiando 275, log sem
+  erro do sistema. Fotos
+  `computador-retro-trava-pid-1005.png` (1920×1200),
+  `trava-pid-antes-depois.png`, antes/depois
+  `trava-pid-*`, zoom `zoom-trava-pid-depois-areas.png`,
+  script `teste-trava-pid-reusado.py`, patches
+  `patch-trava-pid-*.diff` e backup
+  `backup-trava-pid-1003/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor/gerenciador de janelas,
+  Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: config cortada não apaga ajustes**
+  (09:44, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Gravar ajuste truncava o `config.json` antes
+  de escrever: queda de energia ou o HD com SMART BAD
+  falhando no meio apagava todos os ajustes, e JSON válido
+  de tipo errado (lista) derrubava a barra de menus a cada
+  tick e congelava a Dock no padrão. De quebra, com a Dock
+  desligada nos Ajustes o vigia rápido do mouse lia o
+  padrão (ligada) e ressuscitava a Dock. Agora a gravação
+  é atômica (serializa antes, temporário + troca) com
+  cópia boa `.bak` guardada a cada gravação, a leitura
+  exige o tipo certo e recupera da cópia boa, e o estado
+  da Dock é atualizado antes de esconder/mostrar — vale
+  pra config, bloqueio, Ilha, dados dos apps e recentes.
+  Testado clicando em Xvfb 1920×1200 sem compositor, casa
+  isolada, relógio real de Brasília: antes 09:42 gravação
+  que falha deixava o arquivo cortado (`{"x":`), config
+  cortada fazia a Dock desligada voltar e a barra quebrava
+  com AttributeError; depois 09:44 o arquivo fica intacto,
+  a Dock respeita o ajuste recuperado da cópia boa (foto
+  antes/depois), tipo errado lê a cópia boa, log limpo e
+  "250+10%" segue copiando 275. Fotos
+  `computador-retro-config-cortada-0944.png` (1920×1200),
+  `config-cortada-antes-depois.png`, antes/depois
+  `config-cortada-*`, script `teste-config-cortada.py`,
+  patches `patch-config-cortada-*.diff` e backup
+  `backup-config-cortada-0942/` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor/gerenciador de
+  janelas, Core 2 Duo/UTM SE não testados, veredito
+  pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: teclado do Spotlight no PC real**
+  (09:26, ordem do Gustavo das 02:39; só correção, nada
+  publicado). O Enter do teclado numérico não confirmava
+  nada (só o Enter comum), o Ctrl+A só movia o cursor pro
+  fim — digitar grudava no texto velho em vez de
+  substituir —, o Ctrl+Backspace apagava 1 letra em vez da
+  palavra e colar texto com quebra de linha vazava da
+  pílula em duas linhas, sobrepondo a linha do Muse.
+  Agora o KP_Enter confirma igual ao Enter (e as setas/Home/
+  End do numérico navegam), o Ctrl+A seleciona de verdade
+  com a seleção azul atrás do texto (digitar/colar/
+  Backspace substituem, Ctrl+C copia, Ctrl+X recorta, Esc
+  desfaz a seleção antes de fechar), Ctrl+Backspace/Delete
+  apaga a palavra, Ctrl+setas pula palavra, Ctrl+U limpa
+  até o cursor, colar quebra de linha/tab vira espaço e o
+  cursor nunca sai da pílula em texto longo. Testado
+  clicando em Xvfb 1920×1200 sem compositor, casa isolada,
+  relógio real de Brasília: antes 09:23 "250 x 4" +
+  KP_Enter não copiava (sonda = "250 x 4"), Ctrl+A +
+  digitar "notas" grudava em "forma peixe cliente",
+  colar "forma\npeixe" vazava da pílula; depois 09:26
+  KP_Enter copia 1.000, Ctrl+A mostra a seleção e
+  "notas" substitui (acha o app Notas), Ctrl+Backspace
+  deixa só "forma ", colar com quebra vira "forma peixe"
+  numa linha e acha o STL, "250+10%" Enter/Esc segue
+  copiando 275, log sem erro do sistema. Fotos
+  `computador-retro-spotlight-teclado-0926.png`
+  (1920×1200), `spotlight-teclado-antes-depois.png`,
+  antes/depois `spotlight-teclado-*`, zooms
+  `zoom-teclado-*`, script `teste-spotlight-teclado.py`,
+  patch `patch-spotlight-teclado-apps_v9.diff` e backup
+  `backup-spotlight-teclado-0925/` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor/gerenciador de
+  janelas, Core 2 Duo/UTM SE não testados, veredito
+  pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: copiar no Spotlight sobrevive ao Esc**
+  (09:09, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Enter no cálculo dizia "copia o resultado", mas
+  quem segurava a área de transferência do X11 era o próprio
+  Spotlight: apertou Esc, o dono morria e colar no Notas/Bambu
+  vinha vazio (o histórico mostrava o número, a cópia não
+  existia mais; o instalador nem punha xclip/xsel no PC dele).
+  Agora `area_transferencia.copiar` assume na hora na janela
+  atual e passa a cópia pra um segurador leve que sobrevive ao
+  fechamento (xclip/xsel/wl-copy se existirem; senão um
+  python3-tk mínimo que lê o texto pelo stdin, nunca pela
+  linha de comando, e sai sozinho quando outra cópia toma o
+  lugar) — vale pro resultado da conta/conversão, pro item do
+  histórico e pro copiar data/hora; instalador do PC ganhou
+  xclip nos pacotes. Testado clicando em Xvfb 1920×1200 sem
+  compositor, casa isolada, relógio real de Brasília, sem
+  xclip/xsel na máquina de teste (o caminho do PC dele):
+  antes 09:06 "250 x 4" Enter copia 1.000, Esc, sonda de outro
+  processo = VAZIO e colar de novo não colava nada; depois
+  09:09 sonda depois do Esc = 1.000, colar mostra 1.000 na
+  pílula, "250+10%" Enter/Esc sonda = 275 e "forma peixe"
+  segue achando o STL, log sem erro do sistema. Fotos
+  `computador-retro-spotlight-copia-0909.png` (1920×1200),
+  `spotlight-copia-antes-depois.png`, antes/depois
+  `spotlight-copia-*`, zooms `zoom-copia-*`, script
+  `teste-spotlight-copia.py`, patches
+  `patch-spotlight-copia-*.diff` e backup
+  `backup-spotlight-copia-0907/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor/gerenciador de janelas, Core 2
+  Duo/UTM SE não testados, veredito pendente. Só local, nada
+  GitHub/Drive.
+
+- **Anti-bug da noite: símbolos da conta no Spotlight**
+  (08:45, ordem do Gustavo das 02:39; só correção, nada
+  publicado). O Spotlight mostrava a conta com × e ÷, mas
+  não aceitava digitar ×, ÷, − nem o x de todo dia —
+  "250 x 4" e "1000÷4" não calculavam nada, só * e /; conta
+  começando negativa ("-5+3") também não. Agora os símbolos
+  são normalizados antes de conferir (o x só vira vezes
+  entre número/parênteses, busca comum nunca vira conta) e
+  o negativo inicial calcula, com a exibição limpa
+  ("-5 + 3"). Testado clicando em Xvfb 1920×1200 sem
+  compositor, casa isolada, relógio real de Brasília:
+  antes 08:43 "250 x 4" sem cálculo; depois 08:45
+  "250 x 4" = 1.000, "1000÷4" = 250, "250×4" = 1.000,
+  "-5+3" = -2, "250+10%" segue 275 e "forma xyz" segue
+  sem resultado, Esc fecha, log sem erro do sistema.
+  Fotos `computador-retro-spotlight-simbolos-0845.png`
+  (1920×1200), `spotlight-simbolos-antes-depois.png`,
+  antes/depois `spotlight-simbolos-*`, zooms
+  `zoom-simbolos-*`, script `teste-spotlight-simbolos.py`,
+  patch `patch-spotlight-simbolos-apps_v9.diff` e backup
+  `backup-spotlight-simbolos-0844/` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor/gerenciador de
+  janelas, Core 2 Duo/UTM SE não testados, veredito
+  pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: Spotlight com duas palavras**
+  (08:27, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Buscar "forma peixe" não achava
+  `forma-peixe-cliente.stl` (espaço na busca, hífen no nome)
+  e "studio bambu" não achava o Bambu Studio — as ações
+  rápidas já aceitavam duas palavras, apps/arquivos não.
+  Agora cada palavra da busca precisa casar, em qualquer
+  ordem e com qualquer separador no nome (hífen, underline,
+  ponto), na régua única `_nivel_busca` (Spotlight,
+  Biblioteca e Tela de Início), na busca de arquivos e nos
+  copiados; palavra que não casa continua sem resultado
+  ("forma xyz" não inventa arquivo). Testado clicando em
+  Xvfb 1920×1200 sem compositor, casa isolada igual ao Mint
+  pt, relógio real de Brasília: antes 08:22 "forma peixe"
+  Arquivos 0 e "studio bambu" Apps 0; depois 08:27
+  "forma peixe"/"peixe cliente" acham o STL em Documentos,
+  "studio bambu" acha o Bambu Studio, "dinossauro azul"
+  acha o 3MF, "forma xyz" segue vazio e "camera" segue
+  achando a Câmera, Esc fecha, log sem erro do sistema.
+  Fotos `computador-retro-spotlight-2pal-0827.png`
+  (1920×1200), `spotlight-2pal-antes-depois.png`, antes/
+  depois `spotlight-2pal-*`, zoom
+  `zoom-spotlight-2pal-depois.png`, script
+  `teste-spotlight-duas-palavras.py`, patch
+  `patch-spotlight-2pal-apps_v9.diff` e backup
+  `backup-spotlight-2pal-0824/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor/gerenciador de janelas,
+  Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: remover da Dock + Dock sobrevive à
+  atualização** (08:09, ordem do Gustavo das 02:39; só
+  correção, nada publicado). A Dock não tinha menu de botão
+  direito: fixar funcionava (rodada 07:48), desfixar era
+  impossível, a Dock só crescia. E o `aplicar-visual` que o
+  atualizador roda apagava todos os launchers e resetava a
+  lista (o v8 limpava, o v9 remontava a padrão) — app fixado
+  e o Bambu Studio sumiam da Dock a cada atualização, e item
+  removido ressuscitaria. Agora botão direito no ícone abre
+  menu de vidro igual ao Mac (Abrir / Remover da Dock;
+  Lixeira não sai, item apagado), remover grava na hora
+  (settings + `.dockitem`, duplicados antigos junto, lista
+  padrão de reserva materializada sem o item) e a Dock
+  renasce sem ele pelo vigia de assinatura; configuração
+  existente com poucos itens não volta pra lista padrão
+  (antes <4 ressuscitava os removidos). O v8 não apaga Dock
+  configurada nem monta lista quando chamado pelo v9, e o
+  v9 preserva a lista existente (órfãos fixados antes da
+  Lixeira, Lixeira garantida no fim, gsettings junto); home
+  nova continua ganhando a Dock padrão de 17. Testado
+  clicando em Xvfb 1920×1200 sem compositor, casa isolada,
+  relógio real de Brasília, Relógio fixado + Bambu na Dock:
+  antes 08:04 botão direito não abria nada e a atualização
+  apagou Relógio+Bambu (19→17); depois 08:07 menu abriu,
+  Remover tirou o Relógio na hora (19→18) e a atualização
+  manteve os 18 com o Bambu, sem ressuscitar o Relógio; home
+  nova ganhou os 17 padrão, Lixeira recusou remoção e
+  remover até sobrar 3 não ressuscitou a lista, log sem
+  erro do sistema. Fotos
+  `computador-retro-dock-remover-0809.png` (1920×1200),
+  `dock-remover-antes-depois.png`, antes/depois
+  `dock-remover-*`, zoom `zoom-dock-remover-depois-menu2.png`,
+  script `teste-dock-remover.py`, patches
+  `patch-dock-remover-*.diff` e backup
+  `backup-dock-remover-0801/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor/gerenciador de janelas (ícone
+  do Bambu genérico na casa de teste, sem o PNG que o
+  instalador gera no PC dele), Core 2 Duo/UTM SE não
+  testados, veredito pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: fixar na Dock nunca aparecia**
+  (07:48, ordem do Gustavo das 02:39; só correção, nada
+  publicado). "Fixar na Dock" (Tela de Início, Biblioteca,
+  Launcher, Atalhos, Muft) só criava o arquivo `.dockitem`
+  em `launchers/` e nunca entrava no `DockItems` do
+  settings — e a Dock só lia o settings, então o app
+  fixado não aparecia nem no próximo login (a casa de
+  teste já tinha a Galeria fixada órfã assim), apesar de
+  a Biblioteca dizer "Já está na Dock". O Launcher ainda
+  criava um `.dockitem` duplicado a cada clique. Agora
+  fixar registra no `DockItems` antes da Lixeira
+  (`dock_vidro.registrar_na_dock`, idempotente), a Dock
+  também lê os fixados órfãos antigos na posição do
+  número deles sem duplicar ícone, e a Dock aberta
+  percebe a mudança e nasce de novo com o item — aparece
+  na hora, sem login; as mensagens "aparece ao reabrir"
+  saíram. Testado clicando em Xvfb 1920×1200 sem
+  compositor, casa isolada, relógio real de Brasília:
+  antes 07:44 fixar Relógio/PES27 não mudava nada e o
+  Launcher duplicava arquivo; depois 07:48 a Galeria
+  órfã já estava na Dock ao abrir, Relógio fixado
+  apareceu antes da Lixeira com rótulo, repetir não
+  duplicou, PES27 entrou uma vez só e clicar no Relógio
+  fixado abriu o Relógio (07:49), log sem erro do
+  sistema. Fotos `computador-retro-dock-fixar-0748.png`
+  (1920×1200), `dock-fixar-antes-depois.png`, antes/depois
+  `dock-fixar-*`, zoom `zoom-dock-fixar-depois.png`,
+  script `teste-dock-fixar.py`, patches
+  `patch-dock-fixar-*.diff` e backup
+  `backup-dock-fixar-0744/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor/gerenciador de janelas,
+  Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: menus mortos da barra do topo**
+  (07:34, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Retrô > Reiniciar…/Desligar…, Finder >
+  Esvaziar Lixeira…, Editar (Desfazer/Refazer/Copiar/Colar)
+  e Janela (Minimizar/Zoom/Trazer Tudo) eram `lambda: None`:
+  clicava e nada acontecia, bem na barra do PC real. Agora
+  Desligar/Reiniciar pedem confirmação em diálogo do sistema
+  (Esc/Cancelar não desligam; confirmar chama
+  `systemctl poweroff/reboot`, igual ao Spotlight, com
+  `xfce4-session-logout` de reserva), Esvaziar Lixeira conta
+  os itens, confirma e apaga de verdade (vazia avisa), Editar
+  manda a tecla pra janela de app da frente e Janela minimiza
+  virando a pílula de restaurar (sinal interno Ctrl+Super+M;
+  app de fora cai pro `windowminimize` do xfwm4), Zoom vai e
+  volta respeitando as margens da janela flutuante e Trazer
+  Tudo levanta as janelas de app. No caminho, três bugs do
+  diálogo/janela flutuante: fechar o diálogo no X devolvia o
+  botão destrutivo como confirmado (agora o padrão é
+  Cancelar, Esc/X cancelam, e os chamadores que caíam pra
+  Apagar/Excluir em exceção caem pra Cancelar); o diálogo
+  ficava com metade vazia (altura mínima de janela de app) e
+  sem foco X, então o Esc ia pro app de trás — janela
+  overrideredirect não reclama foco pelo Tk, o diálogo pede
+  via xdotool; e clicar num campo de texto perdia o foco pra
+  janela (focus_force do arrastar rodava depois do clique no
+  campo), agora campo fica com o foco dele. Testado clicando
+  em Xvfb 1920×1200 sem compositor, casa isolada, relógio
+  real de Brasília, systemctl dublê que só registra e
+  Lixeira com 2 itens: antes 07:22 nada respondia; depois
+  Copiar/Colar pelo menu colou "ola retro", Zoom
+  700×300→1888×1080 e de volta exato, Minimizar virou pílula
+  e restaurou, Esc cancelou Lixeira e Desligar sem pedido,
+  Cancelar também, confirmar esvaziou a Lixeira e registrou
+  poweroff e reboot no dublê, log sem erro do sistema.
+  Fotos `computador-retro-barra-menus-0734.png` (1920×1200),
+  `barra-mortos-antes-depois.png`, antes/depois
+  `barra-mortos-*`, zoom `zoom-barra-mortos-depois.png`,
+  scripts `teste-barra-menus-mortos.py` e
+  `editor-teste-barra.py`, patches
+  `patch-barra-mortos-barra_menus.diff` e
+  `patch-barra-mortos-macbook.diff` e backup
+  `backup-barra-mortos-0719/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor/gerenciador de janelas
+  (minimizar app de fora via xfwm4 e desligar de verdade só
+  o PC dele confirma), Core 2 Duo/UTM SE não testados,
+  veredito pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: Spotlight fecha ao clicar fora**
+  (07:03, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Abrir o Spotlight e clicar num app atrás
+  (Bambu Studio, Notas) deixava o vidro flutuando por cima
+  do app até apertar Esc ou Ctrl+Espaço de novo — no Mac,
+  clicar fora dispensa. Agora perder o foco pra fora do
+  processo fecha (o xfwm4 do Mint dá o foco pra janela
+  clicada), com espera curta antes de conferir pra clique
+  dentro (foco raiz→canvas) não fechar, carência na
+  abertura com reconferência, e modo plano/resposta do
+  Muse fora da regra — fechar ali mataria a thread no
+  meio de um plano confirmado; ali quem fecha é o Esc.
+  Testado clicando em Xvfb 1920×1200 sem compositor, casa
+  isolada, relógio real de Brasília, foco dado ao app
+  atrás com xdotool windowfocus (o que o xfwm4 faz):
+  antes 07:02 Spotlight ficou por cima depois do clique
+  fora, depois 07:03 fechou; clique dentro da pílula
+  manteve aberto e Esc fechou, log sem erro do sistema.
+  Fotos `computador-retro-spotlight-fora-0703.png`
+  (1920×1200), `spotlight-fora-antes-depois.png`,
+  antes/depois `spotlight-fora-*`, zoom
+  `zoom-spotlight-fora-antes.png`, script
+  `teste-spotlight-fora.py`, patch
+  `patch-spotlight-fora-apps_v9.diff` e backup
+  `backup-spotlight-fora-0702/` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor/gerenciador de
+  janelas, Core 2 Duo/UTM SE não testados, veredito
+  pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: Spotlight abre mais rápido**
+  (06:43, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Cada abertura é um processo novo que regerava
+  o vidro inteiro: a pílula (74 px) e o cartão eram
+  calculados na altura toda (1090 px em 1920×1200) e a
+  refração era buscada até no miolo, onde o alfa é zero —
+  geração do vidro medida em ~354 ms nesta máquina, no
+  Core 2 Duo bem mais, e abrir levava 1,80/1,32/1,10 s.
+  Agora cada forma é calculada só na sua faixa de linhas
+  (margem de 40 px pra suavização da normal, mesmo
+  resultado) e a refração entra só na banda do aro
+  (alfa > 0 até 68 px da borda); a captura de reserva com
+  scrot pega só a região do Spotlight, igual à Dock, em
+  vez da tela cheia em PNG. Vidro 354→233 ms medido,
+  abertura 1,68/1,11/0,95 s, diferença máxima de 2 em
+  15 de 588.600 pixels com fundo de ruído (recorte da
+  foto real: diferença máxima 2). Testado clicando em
+  Xvfb 1920×1200 sem compositor, casa isolada, relógio
+  real de Brasília: 3 aberturas pelo caminho do atalho,
+  digitado 250+10% = 275, Esc fechando cada vez, log sem
+  erro do sistema. Fotos
+  `computador-retro-spotlight-rapido-0643.png`
+  (1920×1200), `spotlight-rapido-antes-depois.png`,
+  antes/depois `spotlight-rapido-*`, zoom
+  `zoom-spotlight-rapido-depois.png`, script
+  `teste-spotlight-rapido.py`, patch
+  `patch-spotlight-rapido-apps_v9.diff` e backup
+  `backup-spotlight-rapido-0642/` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor, Core 2 Duo/UTM SE
+  não testados, veredito pendente. Só local, nada
+  GitHub/Drive.
+
+- **Anti-bug da noite: Dock sobe na hora no hover**
+  (06:35, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Com app aberto a Dock esconde e volta com o
+  mouse bem embaixo, mas levava **0,77–1,12 s** medidos
+  nesta máquina pra subir: o vigia só olhava o mouse a
+  cada 700 ms e cada reaparecimento regerava o vidro
+  inteiro (SDF + normais suavizadas + campos de reflexo
+  em 1758×450, 372 ms) — no Core 2 Duo/HD lento dele,
+  pior. Agora a geometria do vidro (que só depende do
+  tamanho da Dock) fica guardada e é reusada, o fundo
+  continua capturado de novo a cada vez e o vidro sai
+  **pixel a pixel igual** (diferença máxima 0 em 3
+  tamanhos; geração 372→173 ms); um vigia leve olha só
+  a posição do mouse a cada 120 ms (janelas/pontinhos
+  continuam nos 700 ms); o scrot captura só a faixa da
+  Dock em vez da tela inteira em PNG; e a aurora-reserva
+  (sem captura) decodifica uma vez só. Testado clicando
+  em Xvfb 1920×1200 sem compositor, casa isolada,
+  relógio real de Brasília: Notas aberta pela Dock,
+  Dock escondida com app aberto, 3 hovers subindo em
+  **0,19–0,20 s**, rótulo e pontinho certos, log sem
+  erro do sistema. Fotos
+  `computador-retro-dock-rapida-0635.png` (1920×1200),
+  `dock-rapido-antes-depois.png`, antes/depois
+  `dock-rapido-*`, zoom `zoom-dock-rapido-depois.png`,
+  script `teste-dock-vidro-rapido.py`, patch
+  `patch-dock-rapida-dock_vidro.diff` e backup
+  `backup-dock-vidro-rapido-0623/` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor, Core 2 Duo/UTM SE
+  não testados, veredito pendente. Só local, nada
+  GitHub/Drive.
+
+- **Anti-bug da noite: conversao do Spotlight com acento**
+  (06:08, ordem do Gustavo das 02:39; so correcao, nada
+  publicado). A conversao do Spotlight casava a unidade com
+  `[a-z]` puro: "180 centimetros em polegadas" COM acento,
+  "2 pes em cm" e "1 galao em litros" nao calculavam -- so
+  funcionava digitando sem acento, o contrario do teclado
+  pt do Mint. Agora o texto e normalizado sem acento antes
+  do regex (mesmo `_sem_acento` da busca) e "32 graus
+  celsius em graus fahrenheit" tambem converte. Testado
+  clicando em Xvfb 1920x1200 sem compositor, casa isolada,
+  relogio real de Brasilia, texto colado exato (o xdotool
+  do Xvfb engole letra acentuada): antes 06:06 sem linha de
+  Conversao, depois 70,8661 polegadas / 60,96 centimetros /
+  3,7854 litros / 89,6 F, Esc fechando cada vez, log sem
+  erro do sistema; unidade conferiu ainda km->milhas,
+  C->F com grau, GB->MB e frase invalida devolvendo nada.
+  Fotos `computador-retro-spotlight-acento-0608.png`
+  (1920x1200), `spotlight-acento-antes-depois.png`,
+  antes/depois `spotlight-acento-*`, zooms
+  `zoom-spotlight-acento-*`, script
+  `teste-spotlight-acento.py`, patch
+  `patch-spotlight-acento-apps_v9.diff` e backup
+  `backup-spotlight-acento-0607/` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor, Core 2 Duo/UTM SE nao
+  testados, veredito pendente. So local, nada GitHub/Drive.
+
+- **Anti-bug da noite: porcento do Spotlight sobre o valor**
+  (05:44, ordem do Gustavo das 02:39; só correção, nada
+  publicado). O cálculo do Spotlight tratava `%` como
+  dividir por 100 em qualquer posição: `250+10%` dava
+  **250,1** e `250-10%` dava 249,9 — preço com acréscimo ou
+  desconto saía errado, diferente da Calculadora. Agora,
+  depois de `+` ou `-`, o porcento é sobre o valor da
+  esquerda igual ao Mac (`250+10% = 275`, `250-10% = 225`,
+  encadeado `250+10%+10% = 302,5`); nas outras posições
+  continua dividido por 100 (`200*10% = 20`), parêntese
+  explícito continua absoluto (`250+(10%) = 250,1`) e
+  `10% de 250 = 25` também calcula. Testado clicando em
+  Xvfb 1920×1200 sem compositor, casa isolada, relógio real
+  de Brasília: antes 250,1 (05:42), depois 275 / 225 / 25 /
+  20 nas quatro contas digitadas no Spotlight, Esc fechando
+  cada vez, log sem erro do sistema (só avisos do Xvfb);
+  unidade conferiu ainda 1.250+10% = 1.375, 2,5*4 = 10 e
+  conta inválida devolvendo nada. Fotos
+  `computador-retro-spotlight-porcento-0544.png`
+  (1920×1200), `spotlight-porcento-antes-depois.png`,
+  antes/depois `spotlight-porcento-*`, zooms
+  `zoom-spotlight-porcento-*`, script
+  `teste-spotlight-porcento.py`, patch
+  `patch-spotlight-porcento-apps_v9.diff` e backup
+  `backup-spotlight-porcento-0543/` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor, Core 2 Duo/UTM SE não
+  testados, veredito pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: Tela de Início não abre em dobro**
+  (05:26, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Era a única camada sem trava própria — barra e
+  Ilha ganharam flock às 05:08 e a Dock já tinha. Lançada
+  direto (primeiro boot do UTM: o `.xinitrc` roda
+  `python3 apps/tela_inicial.py &`) e depois pelo caminho
+  normal (autostart, `pc/abrir-computador-retro.sh` via
+  `abrir_app.py`), abria uma SEGUNDA tela cheia idêntica por
+  cima — invisível na foto, mas com a aurora HQ decodificada
+  em dobro (medido: RSS 55 -> 113 MB), vigia de
+  papel/posições em dobro e o arrastar de ícone brigando
+  entre as duas cópias no Core 2 Duo. Agora tem trava flock
+  própria (`tela-inicial.lock`) segurada pelo processo
+  (morreu, soltou; espera curta pra quem mata e relança;
+  troca de resolução via execv pega a trava de novo;
+  importar o módulo na Biblioteca não passa pela trava).
+  Testado clicando em Xvfb 1920×1200 sem compositor, casa
+  isolada, caminhos exatos de lançamento, relógio real de
+  Brasília: antes 2 processos/113 MB (05:23), depois 1
+  processo/55 MB com o 2º lançamento saindo rc 0, arrastar
+  o ícone Notas (150,200)->(260,300) salvando a posição,
+  matar e relançar funcionando (05:26), log sem erro do
+  sistema (só avisos do Xvfb). Fotos
+  `computador-retro-tela-dupla-0526.png` (1920×1200),
+  `tela-dupla-antes-depois.png`, antes/depois
+  `tela-dupla-*`, zoom `zoom-tela-dupla-icones.png`, script
+  `teste-tela-dupla.py`, patch
+  `patch-tela-dupla-tela_inicial.diff` e backup
+  `backup-tela-dupla-0524/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor, Core 2 Duo/UTM SE não
+  testados, veredito pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: barra e Ilha não abrem em dobro**
+  (05:08, ordem do Gustavo das 02:39; só correção, nada
+  publicado). A barra de menus e a Ilha Dinâmica não tinham
+  trava própria — quem segurava a segunda cópia era só o
+  `abrir_app.py`, e só quando a primeira também tinha vindo
+  por ele. Lançadas direto (os Ajustes relançam a Ilha
+  assim; o primeiro boot do UTM lança as duas assim) e
+  depois pelo caminho normal (autostart,
+  `pc/abrir-computador-retro.sh`), abriam uma SEGUNDA barra
+  e uma SEGUNDA pílula por cima — relógio, menus, vigia de
+  Foco e de área de transferência em dobro no Core 2 Duo
+  (medido: 2 + 2 processos). E o menu Exibir > Ilha
+  Dinâmica chamava `ilha.py --demo 6`, que não existia:
+  morria rc 1 sem mostrar nada. Agora barra e Ilha têm
+  trava flock própria segurada pelo processo (morreu,
+  soltou; espera curta pra quem mata e relança no mesmo
+  instante, como os Ajustes; troca de resolução via execv
+  pega a trava de novo), comandos de evento da Ilha
+  (notificar/música/timer) continuam passando, e `--demo`
+  expande a Ilha que já está na tela (ou sobe o daemon se
+  nenhuma estiver rodando). Testado clicando em Xvfb
+  1920×1200 sem compositor, casa isolada, caminhos exatos
+  de lançamento, relógio real de Brasília: antes 2 barras
+  + 2 Ilhas e menu rc 1 (05:05), depois 1 + 1, menu
+  expandindo a Ilha rc 0, notificação funcionando, matar
+  e relançar funcionando (05:08), log sem erro do sistema
+  (só avisos do Xvfb). Fotos
+  `computador-retro-camada-dupla-0508.png` (1920×1200),
+  `camada-dupla-antes-depois.png`, antes/depois
+  `camada-dupla-*`, zooms `zoom-camada-dupla-*`, script
+  `teste-camada-dupla.py`, patches
+  `patch-camada-dupla-*.diff` e backup
+  `backup-camada-dupla-0506/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor, Core 2 Duo/UTM SE não
+  testados, veredito pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: app já aberto não abre em dobro**
+  (04:46, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Clicar de novo no ícone da Dock com o app já
+  aberto abria uma SEGUNDA cópia — medido: clique duplo
+  rápido = 2 Notas, terceiro clique = 3 processos, RAM
+  multiplicada no Core 2 Duo de 4 GB com HD lento, onde o
+  clique impaciente enquanto a janela não aparece é o
+  normal. Agora o abridor único (`apps/abrir_app.py`, caminho
+  de Dock/Biblioteca/Spotlight/Tela de Início) traz a janela
+  já aberta pra frente igual ao Mac, com trava em
+  `~/.config/computador-retro/abertos/` gravada antes de
+  executar pra corrida do clique duplo rápido também cair
+  nela; pid reusado não segura ninguém (cmdline conferido),
+  processo sem janela há mais de 20 s não bloqueia reabrir,
+  e congelado fora do registro do guardião acorda com
+  SIGCONT. Exceções que rodam a cada clique: Spotlight
+  (alternância de fechar), executar atalho, rodar app Muft
+  e Terminal (várias janelas). Testado clicando em Xvfb
+  1920×1200 sem compositor, casa isolada, comando exato da
+  Dock, relógio real de Brasília: antes 2→3 Notas (04:43),
+  depois clique duplo rápido = 1, terceiro clique traz pra
+  frente rc 0, Spotlight continua alternando, fechar e
+  reabrir funciona (04:45), log sem erro. Fotos
+  `computador-retro-app-duplo-0446.png` (1920×1200),
+  `app-duplo-antes-depois.png`, antes/depois `app-duplo-*`,
+  script `teste-app-duplo.py`, patch
+  `patch-app-duplo-abrir_app.diff` e backup
+  `backup-app-duplo-0445/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor, Core 2 Duo/UTM SE não
+  testados, veredito pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: Spotlight não abre em dobro**
+  (04:24, ordem do Gustavo das 02:39; só correção, nada
+  publicado). Ctrl+Espaço/Super+Espaço e a lupa da barra
+  lançam `apps_v9.py spotlight` a cada vez, sem trava:
+  apertar de novo com ele aberto abria um SEGUNDO Spotlight
+  vazio por cima (vidro capturado com o primeiro dentro,
+  texto digitado escondido; medido 2 processos) e um Esc
+  fechava só o de cima — o antigo continuava na tela.
+  Agora alterna igual ao Mac: o segundo lançamento manda o
+  aberto fechar (trava `spotlight.pid` + SIGUSR1, cmdline
+  conferido pra pid reusado não fechar ninguém) e sai sem
+  gerar vidro nenhum, poupando a parte pesada no Core 2
+  Duo; apertar outra vez reabre limpo. Testado clicando em
+  Xvfb 1920×1200 sem compositor, casa isolada, comando
+  exato do atalho, relógio real de Brasília: antes 2
+  processos e Esc deixando 1 (04:23), depois 2º atalho
+  fecha (0 processos), reabre, "not" acha Notas e Esc
+  fecha (04:24), log sem erro. Fotos
+  `computador-retro-spotlight-duplo-0424.png` (1920×1200),
+  `spotlight-duplo-antes-depois.png`, antes/depois
+  `spotlight-duplo-*`, script `teste-spotlight-duplo.py`,
+  patch `patch-spotlight-duplo-apps_v9.diff` e backup
+  `backup-spotlight-duplo-0422/` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor, Core 2 Duo/UTM SE
+  não testados, veredito pendente. Só local, nada
+  GitHub/Drive.
+
+- **Anti-bug da noite: Dock/Spotlight sem numpy/scrot**
+  (04:04, ordem do Gustavo das 02:39; só correção, nada
+  publicado). O instalador do PC não garantia
+  `python3-numpy` nem `scrot` (fora dos PACOTES), mas o
+  vidro líquido da Dock/Spotlight depende dos dois: sem
+  numpy o Spotlight nem abria (`_gerar_vidro()` sem
+  proteção, ImportError) e a Dock caía numa laje
+  retangular sólida. Agora: vidro de reserva só com PIL
+  (fundo real desfocado + tinta + aro, sem refração) na
+  Dock e no Spotlight, captura do fundo também pelo
+  `xfce4-screenshooter` que já vem no Mint, e
+  `python3-numpy` + `scrot` nos pacotes do instalador PC
+  e do setup. Testado clicando em Xvfb 1920×1200 sem
+  compositor, casa isolada simulando Mint limpo (stub de
+  numpy que falha + scrot que falha), relógio real de
+  Brasília: antes Spotlight morto rc 1 e Dock laje
+  (04:02), depois Spotlight abre, busca "not", Esc fecha
+  rc 0 e Dock em vidro arredondado (04:04), log vazio;
+  regressão com numpy presente confere o caminho normal.
+  Fotos `computador-retro-sem-numpy-0404.png`
+  (1920×1200), `sem-numpy-antes-depois.png`, antes/depois
+  `sem-numpy-*`, script `teste-sem-numpy.py`, patches
+  `patch-sem-numpy-*.diff` e backups
+  `backup-sem-numpy-0403/` em `hidden_files/` do goal.
+  Limites: se o PC dele já tem numpy por outro pacote, o
+  vidro completo já funcionava — a reserva cobre o caso
+  sem; Core 2 Duo/UTM SE não testados, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: pastas reais do Mint em português**
+  (03:55, ordem do Gustavo das 02:39; só correção, nada
+  publicado). No PC real as pastas são Documentos/Imagens/
+  Área de Trabalho/Música/Vídeos (XDG user-dirs do Mint pt),
+  mas o Retrô só procurava Documents/Pictures/Desktop/Music/
+  Videos em inglês: o Spotlight não achava arquivo nenhum, o
+  Arquivos abria Documentos/Imagens vazios (só a Pictures
+  antiga que o próprio Retrô criou), a Galeria não via as
+  fotos de verdade, capturas/aurora iam pra Pictures separada
+  da Imagens do Mint e a troca de usuários guardava as pastas
+  em inglês, deixando os arquivos reais visíveis pro outro
+  usuário. Agora fonte única `configuracoes.pasta_usuario()`
+  /`pastas_usuario()` lê o `~/.config/user-dirs.dirs` (sem
+  ele, a pasta pt/en que existir; inglês antigo continua
+  valendo no UTM) e vale pra Spotlight (busca nas reais +
+  variantes antigas), Arquivos (lateral e menu Ir), Galeria
+  (Imagens + Pictures antiga, excluir/editar nas duas),
+  Ajustes/Configuração Inicial/áreas/agente (papéis na
+  Imagens real), Atalhos (abrir/contar pasta, captura,
+  importar .atalho de Documentos), seletor de arquivos e
+  usuários (guarda/restaura as reais e as variantes antigas
+  com conteúdo). Testado clicando em Xvfb 1920×1200 sem
+  compositor, casa isolada igual ao Mint dele (pastas pt +
+  user-dirs.dirs + Pictures antiga), relógio real de
+  Brasília: antes Spotlight "peixe" Arquivos 0 e Documentos
+  "Pasta vazia" (03:48), depois acha
+  forma-peixe-cliente.stl em Documentos e o Arquivos mostra
+  os arquivos reais (03:54), log sem erro novo; unidade:
+  casas pt/en/sem user-dirs resolvem certo e a troca de
+  usuários esconde/devolve Documentos e Pictures. Fotos
+  `computador-retro-pastas-pt-0355.png` (1920×1200),
+  `pastas-pt-antes-depois.png`, antes/depois `pastas-pt-*`,
+  script `teste-pastas-pt.py`, patches
+  `patch-pastas-pt-*.diff` e backups `backup-pastas-pt-0345/`
+  em `hidden_files/` do goal. Limites: Xvfb sem compositor,
+  Core 2 Duo/UTM SE não testados, veredito pendente. Só
+  local, nada GitHub/Drive.
+
+- **Anti-bug da noite: resolução da TV muda depois do login**
+  (03:24, ordem do Gustavo das 02:39 + "parecendo 144p" das
+  02:44; só correção, nada publicado). Dock, barra de menus,
+  Ilha e Tela de Início calculavam a geometria uma vez, na
+  abertura, e o Tk guarda a resolução do login pra sempre
+  (medido: tela virando 1280×720 no meio, `winfo_screenwidth`
+  seguiu dizendo 1920×1200). No PC real: ligou com a TV
+  desligada/resolução errada e corrigiu depois no Mint (ou a
+  TV trocou de modo), tudo ficava preso no tamanho antigo —
+  Dock no meio da tela ou fora dela, barra curta com relógio
+  no meio, Ilha fora do centro, fundo cobrindo só um canto e
+  o resto preto. Agora `macbook.tamanho_tela_atual()` pergunta
+  o tamanho real ao servidor X (XGetGeometry na raiz, sem
+  subprocesso) e `vigiar_resolucao()` olha a cada 1,5 s: tamanho
+  novo confirmado em duas olhadas seguidas (não reinicia no
+  meio da troca de modo da TV), a superfície nasce de novo já
+  no tamanho novo — mesmo padrão da Dock com o interruptor da
+  Biblioteca; a Dock solta a trava antes, a Tela de Início
+  nunca reinicia no meio de arrastar um ícone. Spotlight já
+  nascia na resolução atual (processo novo a cada abertura).
+  Testado clicando em Xvfb sem compositor, casa isolada,
+  relógio real de Brasília: superfícies abertas em 1280×720,
+  tela virando 1920×1200 de verdade via RandR — antes tudo
+  preso no canto 1280×720 com o resto preto (03:23), depois
+  tela cheia, barra inteira, Ilha centrada, Dock no pé no
+  tamanho aprovado com hover/rótulo e Spotlight "not"+Esc
+  (03:24), log de erros vazio. Fotos
+  `computador-retro-resolucao-tv-0324.png` (1920×1200),
+  `resolucao-tv-antes-depois.png`, antes/depois
+  `resolucao-tv-*`, script `teste-resolucao-tv.py`, patches
+  `patch-resolucao-tv-*.diff` e backups
+  `backup-resolucao-0325/` em `hidden_files/` do goal.
+  Limites: testado crescendo 1280→1920 (encolher é o mesmo
+  caminho, não fotografado), Xvfb sem compositor, Core 2
+  Duo/UTM SE não testados, resolução real da TV dele ainda
+  não conferida (nativa + Just Scan quando o PC ligar),
+  veredito pendente. Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: nitidez — aurora HQ em toda tela**
+  (03:04, ordem do Gustavo das 02:39 + "parecendo 144p" das
+  02:44; só correção, nada publicado). Causa achada no código:
+  a aurora comum tem 630×360 e a Tela de Início (padrão),
+  Biblioteca e os fundos-reserva da Dock/Spotlight esticavam
+  essa versão pra tela toda (3× de upscale; Dock/Spotlight sem
+  filtro = NEAREST pixelado quando a captura do fundo falha),
+  mesmo existindo a de 1890×1080 nos assets. Pior: o agente/
+  atalho "volta pra aurora" copiava a de 630 por cima da cópia
+  boa em ~/Pictures, gravava a chave errada
+  ("papel_de_parede", que nenhum leitor reconhece) e só
+  escrevia xfconf em monitor0/Virtual-1 — no PC real
+  (monitorHDMI-1) nem aplicava; a Configuração Inicial/Ajustes
+  tinha o mesmo monitor fixo. Agora fonte única
+  `configuracoes.aurora_hq()` (1890, decodifica o .b64 uma vez
+  pós-atualização do GitHub) em Tela de Início, Biblioteca,
+  Dock, Spotlight, agente, áreas e opções de papel; escolha
+  salva apontando pra cópia baixa da aurora sobe pra HQ (foto
+  do usuário respeitada); fundos-reserva em cover+LANCZOS sem
+  distorcer; `aplicar_papel_xfconf()` descobre o monitor real
+  (xfconf+xrandr, com hífen) e aplica nas 4 áreas em zoom.
+  Investigado também: nenhum GDK_SCALE/DPI forçado no código e
+  ícones-fonte de 512px reduzidos com LANCZOS — se a imagem
+  seguir borrada na TV, a causa provável é a resolução do
+  Mint/TV (conferir resolução nativa em Configurações de Tela
+  e Just Scan/ponto a ponto na TV), que só o PC dele confirma.
+  Testado clicando em Xvfb 1920×1200 sem compositor, casa
+  isolada degradada (Pictures 630 + config apontando pra ela),
+  relógio real de Brasília 03:04: antes/depois da Tela de
+  Início com menu de ícone (botão direito/Esc), hover da Dock
+  e Spotlight "not"+Esc — log de erros vazio; unidade: .b64
+  decodifica pra 1890×1080, papel degradado sobe pra HQ, foto
+  do usuário respeitada; agente com xfconf/xrandr em stub
+  declarado restaurou Pictures pra 1890×1080, chave certa e
+  last-image nas 4 áreas do monitorHDMI-1. Fotos
+  `computador-retro-aurora-hq-0304.png` (1920×1200),
+  `aurora-hq-antes-depois.png`, `zoom-aurora-hq-antes-depois.png`,
+  antes/depois `aurora-hq-*`, script `teste-aurora-hq.py`,
+  patches `patch-aurora-hq-*.diff` e backups
+  `backup-aurora-hq-0305/` em `hidden_files/` do goal.
+  Limites: Xvfb sem compositor, Core 2 Duo/UTM SE não testados,
+  resolução real da TV não conferida, veredito pendente.
+  Só local, nada GitHub/Drive.
+
+- **Anti-bug da noite: Dock e Spotlight em tela menor**
+  (02:52, ordem do Gustavo das 02:39; só correção de bug,
+  nenhuma funcionalidade nova, nada publicado). Em
+  1280×720 sem compositor (resolução típica do PC/TV dele;
+  a resolução real do Mint/TV ainda não foi conferida —
+  ele relatou imagem parecendo 144p), a Dock de 17 itens
+  só encolhia a largura: ícone/altura/raio continuavam os
+  de tela grande, ícones espremidos um no outro e sombra
+  cortada nas pontas. Agora a Dock inteira escala na
+  mesma proporção quando não cabe (ícone, respiro, altura,
+  raio, separador, pontinho, ampliação do hover); em tela
+  grande a escala é 1 e o tamanho aprovado não muda.
+  Spotlight: largura/altura inicial nunca passam da tela
+  e só entram linhas que cabem inteiras no cartão com o
+  rodapé de dicas visível — antes iam 9 linhas sempre, as
+  últimas ficavam fora do cartão em tela baixa, a seta
+  selecionava item invisível e o Enter abria o que ele
+  não estava vendo. Testado clicando de verdade em Xvfb
+  sem compositor, casa isolada, relógio real de Brasília:
+  1280×720 antes/depois (Dock hover/rótulo, Spotlight
+  busca + 12 setas até o fim: seleção visível em
+  Configurações com rodapé, Esc fechou, Dock voltou com
+  mouse embaixo) e regressão 1920×1200 (9 linhas, seleção
+  em Câmera, Dock no tamanho de sempre) — log de erros
+  vazio. Fotos `dockspot-tela-menor-antes-depois.png`
+  (1920×1200) e `computador-retro-dockspot-tela-menor-0250.png`,
+  antes/depois `dockspot-menor-*`/`dockspot-hq-depois-*`,
+  crops `zoom-dockspot-menor-*`, script
+  `teste-dockspot-tela-menor.py`, patches
+  `patch-dock-tela-menor.diff`/
+  `patch-spotlight-tela-menor.diff` e backups
+  `*.bak-antes-tela-menor-0247` em `hidden_files/` do
+  goal. Limites: Xvfb sem compositor, Core 2 Duo/UTM SE
+  não testados, resolução real da TV dele não conferida,
+  veredito pendente. Só local, nada GitHub/Drive.
 
 - **Correção urgente do primeiro login no PC real** (01:38,
   Core 2 Duo E8400/4 GB/Intel G33, Mint Xfce): Dock não

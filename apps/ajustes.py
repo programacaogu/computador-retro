@@ -61,18 +61,23 @@ def cor_destaque(cfg):
 
 
 def ler_config():
+    # config cortada/tipo errado recupera da copia boa .bak
+    # (ver configuracoes.ler_json_seguro), nunca volta tudo
+    # pro padrao nem derruba quem le.
     dados = dict(PADRAO)
     try:
-        with open(CONFIG, encoding="utf-8") as f:
-            dados.update(json.load(f))
+        from configuracoes import ler_json_seguro
+        guardado = ler_json_seguro(CONFIG, {})
     except Exception:
-        pass
+        guardado = {}
+    if isinstance(guardado, dict):
+        dados.update(guardado)
     return dados
 
 def salvar_config(dados):
-    os.makedirs(CONFIG_DIR, exist_ok=True)
-    with open(CONFIG, "w", encoding="utf-8") as f:
-        json.dump(dados, f, ensure_ascii=False, indent=2)
+    # atomico + .bak: queda no meio nao apaga os ajustes
+    from configuracoes import salvar_json_atomico
+    salvar_json_atomico(CONFIG, dados, indent=2)
 
 def sem_acento(texto):
     """Minusculas sem acento, para a busca achar 'Aparência'
@@ -115,12 +120,116 @@ def versao_atual():
             continue
     return "7.0.0"
 
-def info_rede():
+BASE_REDE = "/sys/class/net"
+BASE_DMI = "/sys/class/dmi/id"
+
+def _rede_virtual_utm():
+    # UTM SE no iPad roda em QEMU: systemd-detect-virt diz
+    # qemu/kvm e o DMI costuma trazer QEMU/UTM. Sem essa
+    # prova, nao chamamos a maquina de UTM (bug 2026-12-26
+    # 16:04: o PC real do Gustavo, no cabo enp2s0, lia texto
+    # de iPad/UTM nesta pagina).
+    virt = rodar(["systemd-detect-virt"], 3).strip().lower()
+    if virt in ("qemu", "kvm"):
+        return True
+    for nome in ("product_name", "sys_vendor", "board_name",
+                 "board_vendor"):
+        try:
+            with open(os.path.join(BASE_DMI, nome),
+                      encoding="utf-8", errors="ignore") as f:
+                texto = f.read().strip().lower()
+        except Exception:
+            continue
+        if "qemu" in texto or "utm" in texto:
+            return True
+    return False
+
+_CACHE_UTM = {}
+
+def _no_utm():
+    # Ambiente MEDIDO, nao chutado: True so com prova de
+    # virtualizacao QEMU/UTM (a mesma do dados_rede). No PC
+    # real nenhuma pagina pode falar de iPad/UTM/Face ID
+    # (bug apontado pelo Gustavo em 2026-12-26 16:05).
+    if "v" not in _CACHE_UTM:
+        _CACHE_UTM["v"] = _rede_virtual_utm()
+    return _CACHE_UTM["v"]
+
+def _ssid_wifi(iface):
+    # Nome da rede so se alguma ferramenta medir de verdade:
+    # nmcli (NetworkManager do Mint) ou iwgetid. Sem os dois,
+    # devolve "" e a pagina nao inventa SSID.
+    saida = rodar(["nmcli", "-t", "-f", "ACTIVE,SSID",
+                   "dev", "wifi"], 5)
+    for linha in saida.splitlines():
+        if linha.startswith("yes:"):
+            return linha[4:].replace("\\:", ":").strip()
+    return rodar(["iwgetid", "-r", iface], 4).strip()
+
+def _tipo_interface_nmcli(iface):
+    saida = rodar(["nmcli", "-t", "-f", "DEVICE,TYPE",
+                   "device", "status"], 5)
+    for linha in saida.splitlines():
+        disp, _, tipo = linha.partition(":")
+        if disp.strip() == iface:
+            return tipo.strip().lower()
+    return ""
+
+def dados_rede():
+    """Conexao real medida, sem chute de ambiente.
+
+    Devolve dict com conectado, interface, tipo
+    (cabo/wifi/utm/desconhecido) e ssid (so Wi-Fi medido).
+    A rota padrao diz a interface ativa; sysfs/nmcli dizem
+    se ela e sem fio; QEMU/UTM so com prova de virtualizacao.
+    """
     rota = rodar(["ip", "route", "show", "default"])
+    iface = ""
     if rota:
         partes = rota.split()
-        iface = partes[partes.index("dev") + 1] if "dev" in partes else "rede"
-        return f"Conectado ({iface})"
+        if "dev" in partes and partes.index("dev") + 1 < len(partes):
+            iface = partes[partes.index("dev") + 1]
+    if not iface:
+        if _rede_virtual_utm():
+            return {"conectado": False, "interface": "",
+                    "tipo": "utm", "ssid": ""}
+        return {"conectado": False, "interface": "",
+                "tipo": "desconhecido", "ssid": ""}
+    sem_fio = (os.path.exists(os.path.join(BASE_REDE, iface,
+                                           "wireless"))
+               or os.path.exists(os.path.join(BASE_REDE, iface,
+                                              "phy80211"))
+               or iface.startswith(("wl", "wlan")))
+    if not sem_fio and not iface.startswith(("en", "eth")):
+        sem_fio = _tipo_interface_nmcli(iface) == "wifi"
+    if sem_fio:
+        return {"conectado": True, "interface": iface,
+                "tipo": "wifi", "ssid": _ssid_wifi(iface)}
+    if _rede_virtual_utm():
+        return {"conectado": True, "interface": iface,
+                "tipo": "utm", "ssid": ""}
+    if iface.startswith(("en", "eth")):
+        return {"conectado": True, "interface": iface,
+                "tipo": "cabo", "ssid": ""}
+    return {"conectado": True, "interface": iface,
+            "tipo": "desconhecido", "ssid": ""}
+
+def resumo_rede(rede):
+    # subtitulo da pagina, do mesmo dado medido do corpo
+    if rede["tipo"] == "cabo":
+        return "Internet pelo cabo de rede"
+    if rede["tipo"] == "wifi":
+        return rede["ssid"] or "Wi-Fi conectado"
+    if rede["tipo"] == "utm":
+        return "Rede compartilhada do UTM"
+    if rede["conectado"]:
+        return "Conexão de rede"
+    return "Sem conexão detectada"
+
+def info_rede():
+    rede = dados_rede()
+    if rede["conectado"]:
+        return f"Conectado ({rede['interface']})"
     return "Sem conexão detectada"
 
 BASE_BATERIA = "/sys/class/power_supply"
@@ -156,13 +265,27 @@ def info_bateria():
         return estado
     return f"{nivel}% • {estado}"
 
+def _tem_camera():
+    import glob as _glob
+    return bool(_glob.glob("/dev/video*"))
+
+def _tem_microfone():
+    # fontes de gravacao de verdade (monitor de saida nao conta)
+    saida = rodar(["pactl", "list", "short", "sources"], 4)
+    if not saida:
+        return None
+    for linha in saida.splitlines():
+        if ".monitor" not in linha:
+            return True
+    return False
+
 def info_bluetooth():
     saida = rodar(["bluetoothctl", "show"])
     if "Powered: yes" in saida:
         return "Ligado"
     if saida:
         return "Desligado ou sem adaptador"
-    return "Sem adaptador detectado no UTM"
+    return "Sem adaptador detectado"
 
 # id, titulo, cor, descricao curta — SO o que funciona de verdade.
 # Fora da lista (removidos na v9.3, nao existem neste sistema):
@@ -179,7 +302,7 @@ def _tem_bateria():
 SECOES = [
     ("conta", "Gustavo", "#8e8e93", "Conta e nome do aparelho"),
     ("usuarios", "Usuários", "#2f7df6", "Quem usa este computador"),
-    ("wifi", "Wi-Fi", "#0a84ff", "Rede compartilhada do UTM"),
+    ("wifi", "Wi-Fi", "#0a84ff", "Conexão de rede deste computador"),
     ("bluetooth", "Bluetooth", "#0a84ff", "Acessórios sem fio"),
 ]
 if _tem_bateria():
@@ -200,7 +323,7 @@ SECOES += [
     ("ilha", "Ilha Dinâmica", "#1d1d1f",
      "Pílula, tamanho, posição e testes"),
     ("airdrop", "AirDrop e iPhone", "#0a84ff", "Ponte iPhone, AirDrop e LocalSend"),
-    ("multitarefa", "Multitarefa e Gestos", "#8e8e93", "Janelas e Stage Manager"),
+    ("multitarefa", "Multitarefa", "#8e8e93", "Janelas e áreas de trabalho"),
     ("busca", "Busca", "#8e8e93",
      "Spotlight, resultados e histórico"),
     ("papel", "Papel de Parede", "#64d2ff", "Fundo da área de trabalho"),
@@ -209,16 +332,16 @@ SECOES += [
      "Estilo, som, Ilha e avisos por app"),
     ("sons", "Sons", "#ff453a", "Volume, avisos e sons do sistema"),
     ("foco", "Foco", "#bf5af2", "Não Perturbe, Trabalho, Sono e mais"),
-    ("codigo", "Código de Bloqueio", "#30d158", "Código deste sistema"),
-    ("privacidade", "Privacidade e Segurança", "#0a84ff", "O que sai daqui e o que é do iPad"),
+    ("codigo", "Código de Bloqueio", "#30d158", "Código numérico deste computador"),
+    ("privacidade", "Privacidade e Segurança", "#0a84ff", "O que sai daqui e o que fica aqui"),
     ("game", "Modo Game", "#30d158", "Jogos e emuladores"),
     ("apps", "Apps", "#8e8e93", "Aplicativos instalados"),
     ("memoria", "Memória Virtual", "#bf5af2", "0,5 a 16 GB"),
     ("desempenho", "Desempenho e Modos", "#ff9f0a", "Desempenho, visual ou game"),
-    ("exe", "Programas do Windows", "#0a84ff", "Wine: instalar e abrir .exe"),
-    ("apk", "Apps Android (.apk)", "#34c759", "Waydroid: Android de verdade"),
-    ("ipa", "Apps de iPhone (.ipa)", "#8e8e93", "Informações e como instalar no iPad"),
-    ("atualizacoes", "Atualizações", "#0a84ff", "GitHub ao ligar"),
+    ("exe", "Programas do Windows", "#0a84ff", "Instalar e abrir programas .exe"),
+    ("apk", "Apps Android (.apk)", "#34c759", "Android de verdade neste computador"),
+    ("ipa", "Apps de iPhone (.ipa)", "#8e8e93", "Informações do arquivo"),
+    ("atualizacoes", "Atualizações", "#0a84ff", "Versão nova do sistema"),
     ("exportar", "Exportar Configurações", "#30d158", "Salvar tudo num arquivo só"),
 ]
 
@@ -2368,6 +2491,11 @@ class Ajustes(tk.Tk):
     def _construir(self, sid):
         titulo = dict((s[0], s[1]) for s in SECOES)[sid]
         desc = dict((s[0], s[3]) for s in SECOES)[sid]
+        if sid == "wifi":
+            # subtitulo e corpo da mesma medicao: no PC no
+            # cabo nao pode nascer "Rede compartilhada do UTM"
+            self._rede_atual = dados_rede()
+            desc = resumo_rede(self._rede_atual)
         p, corpo = self._pagina(titulo, desc)
         metodo = getattr(self, f"_sec_{sid}", None)
         if metodo:
@@ -2448,11 +2576,13 @@ class Ajustes(tk.Tk):
         c2 = self._cartao(corpo, "Este aparelho")
         self._info(c2, "Nome do aparelho", "Computador Retrô")
         self._info(c2, "Versão do sistema", versao_atual())
-        self._info(c2, "Atualizações", "GitHub ao ligar")
-        self._texto(c2, "As atualizações vêm do repositório "
-                        "programacaogu/computador-retro no GitHub; "
-                        "dá pra conferir em Atualizações.",
-                    tamanho=11)
+        self._info(c2, "Atualizações",
+                   "Procurar ao ligar"
+                   if self.cfg.get("atualizacoes_automaticas", True)
+                   else "Só quando você pedir")
+        self._texto(c2, "As versões novas vêm do GitHub "
+                        "(programacaogu/computador-retro); dá pra "
+                        "conferir em Atualizações.", tamanho=11)
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
     def _recarregar_pagina(self, sid):
@@ -2685,7 +2815,7 @@ class Ajustes(tk.Tk):
     def _sec_usuarios(self, corpo):
         if _usuarios is None:
             c = self._cartao(corpo, "Usuários")
-            self._texto(c, "O módulo de usuários não carregou.")
+            self._texto(c, "Não consegui abrir os usuários agora.")
             return
         atual = _usuarios.atual()
         c = self._cartao(corpo, "Usuários")
@@ -2963,8 +3093,8 @@ class Ajustes(tk.Tk):
                         cor=cor_secundaria,
                         fg="#ff3b30").pack(side="left")
         self._texto(c2, "Senha só com números, pelo menos 4. Fica "
-                        "guardada com hash (PBKDF2 com sal), nunca o "
-                        "número puro.", tamanho=11)
+                        "guardada de forma segura neste computador "
+                        "— nem o sistema sabe qual é.", tamanho=11)
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
         # ----- criar outro usuario -----
@@ -3022,11 +3152,11 @@ class Ajustes(tk.Tk):
         self._texto(c4, "Dentro do Computador Retrô a separação é de "
                         "verdade: quem entra só vê as configurações, "
                         "áreas, notas, lembretes e arquivos dele, e a "
-                        "senha de um não abre o outro. Mas o Retrô roda "
-                        "dentro de uma conta só do Linux (no UTM SE e "
-                        "no PC): quem abrir os arquivos do Linux por "
-                        "fora ainda enxerga as pastas dos outros "
-                        "usuários. Não é criptografia.")
+                        "senha de um não abre o outro. Mas por fora do "
+                        "Retrô, quem tiver acesso aos arquivos deste "
+                        "aparelho ainda enxerga as pastas dos outros "
+                        "usuários. A senha separa o uso; ela não é um "
+                        "cofre.")
         tk.Frame(c4, bg=self.CARD, height=6).pack()
         # assenta largura/altura ja na abertura e no recarregar
         # (a pagina nascia estreita/cortada, ver _assentar_usuarios)
@@ -3059,53 +3189,137 @@ class Ajustes(tk.Tk):
         pai._tem_linha = True
 
     def _sec_wifi(self, corpo):
-        # mesmo desenho das paginas polidas: cabecalho nas duas
-        # paginas irmas (antes so o Wi-Fi tinha, e o cartao
-        # nascia mais embaixo que o do Bluetooth), uma linha
-        # por fato em vez da parede de texto, nota menor.
-        # Estado continua vindo de info_rede(), sem lista de
-        # redes inventada.
-        estado = info_rede()
-        conectado = estado.startswith("Conectado")
-        interface = ""
-        if conectado and "(" in estado and estado.endswith(")"):
-            interface = estado[estado.index("(") + 1:-1]
-            estado = "Conectado"
+        # mesmo desenho das paginas polidas: uma linha por
+        # fato, nota menor, sem lista de redes inventada.
+        # O texto segue a conexao MEDIDA (dados_rede): PC no
+        # cabo le Ethernet, Wi-Fi real le o SSID medido, UTM
+        # SE no iPad mantem o texto de rede compartilhada, e
+        # deteccao que falha diz que nao identificou, sem
+        # chutar UTM (bug da foto de 2026-12-26 16:04).
+        rede = getattr(self, "_rede_atual", None) or dados_rede()
+        conectado = rede["conectado"]
+        interface = rede["interface"]
+        tipo = rede["tipo"]
         c = self._cartao(corpo, "Conexão")
-        self._estado_linha(c, estado, conectado)
-        if interface:
-            self._info(c, "Interface", interface)
-        self._info(c, "Como chega", "Rede compartilhada do UTM")
-        self._texto(c, "O Wi-Fi de verdade é o do iPad; o UTM entrega "
-                       "a internet pra máquina pela rede "
-                       "compartilhada.", tamanho=11)
+        self._estado_linha(
+            c, "Conectado" if conectado
+            else "Sem conexão detectada", conectado)
+        if tipo == "cabo":
+            self._info(c, "Como chega", "Cabo de rede")
+            self._texto(c, "Este computador está ligado por cabo "
+                           "de rede, não é Wi-Fi.", tamanho=11)
+        elif tipo == "wifi":
+            if rede["ssid"]:
+                self._info(c, "Rede", rede["ssid"])
+            self._info(c, "Como chega", "Wi-Fi")
+            self._texto(c, "Este aparelho está numa rede Wi-Fi"
+                           + (f" chamada {rede['ssid']}."
+                              if rede["ssid"] else
+                              "; não consegui ler o nome dela."),
+                        tamanho=11)
+        elif tipo == "utm":
+            self._info(c, "Como chega", "Rede compartilhada do UTM")
+            self._texto(c, "O Wi-Fi de verdade é o do iPad; o UTM "
+                           "entrega a internet pra máquina pela "
+                           "rede compartilhada.", tamanho=11)
+        else:
+            self._info(c, "Como chega", "Não identificado")
+            self._texto(c, "Não consegui identificar o tipo "
+                           "desta conexão, então não vou chutar "
+                           "se é cabo, Wi-Fi ou rede virtual.",
+                        tamanho=11)
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(corpo, "Trocar de rede")
-        self._info(c2, "Onde troca", "Ajustes do iPad")
-        self._info(c2, "Aqui dentro", "Sem lista de redes")
-        self._texto(c2, "Pra trocar de rede, é nos Ajustes do iPad.",
-                    tamanho=11)
+        if tipo == "utm":
+            self._info(c2, "Onde troca", "Ajustes do iPad")
+            self._info(c2, "Aqui dentro", "Sem lista de redes")
+            self._texto(c2, "Pra trocar de rede, é nos Ajustes "
+                            "do iPad.", tamanho=11)
+        else:
+            self._info(c2, "Onde troca",
+                       "Configurações de rede do sistema")
+            self._info(c2, "Aqui dentro", "Sem lista de redes")
+            self._texto(c2, "Pra trocar de rede ou entrar num "
+                            "Wi-Fi, é nas configurações de rede "
+                            "deste computador; aqui eu só mostro a "
+                            "conexão atual, sem inventar lista.",
+                        tamanho=11)
+            editor = shutil.which("nm-connection-editor")
+            if editor:
+                def abrir_rede_sistema():
+                    try:
+                        subprocess.Popen(
+                            [editor], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+                    except Exception:
+                        pass
+                self._botao(c2, "Abrir configurações de rede",
+                            abrir_rede_sistema)
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
     def _sec_bluetooth(self, corpo):
-        # estado continua vindo de info_bluetooth()
+        # estado medido (info_bluetooth); o texto segue o
+        # ambiente: no PC real nao existe iPad/UTM pra parear,
+        # no UTM SE quem pareia e o iPad de verdade.
         estado = info_bluetooth()
-        if estado.startswith("Sem adaptador"):
-            estado = "Sem adaptador detectado"
         c = self._cartao(corpo, "Acessórios")
         self._estado_linha(c, estado, estado == "Ligado")
-        self._info(c, "Como conecta", "Pelo iPad")
-        self._info(c, "Aqui dentro", "Teclado/mouse comuns")
-        self._texto(c, "Acessórios Bluetooth se conectam pelo iPad; "
-                       "dentro do UTM eles aparecem como "
-                       "teclado/mouse comuns.", tamanho=11)
-        tk.Frame(c, bg=self.CARD, height=6).pack()
-        c2 = self._cartao(corpo, "Parear um acessório")
-        self._info(c2, "Onde pareia", "Ajustes do iPad")
-        self._info(c2, "Depois de parear",
-                   "Aparece aqui como teclado/mouse")
-        self._texto(c2, "Não há pareamento aqui dentro: quem pareia "
-                        "é o iPad.", tamanho=11)
+        if _no_utm():
+            self._info(c, "Como conecta", "Pelo iPad")
+            self._info(c, "Aqui dentro", "Teclado/mouse comuns")
+            self._texto(c, "Acessórios Bluetooth se conectam pelo "
+                           "iPad; dentro do UTM eles aparecem como "
+                           "teclado/mouse comuns.", tamanho=11)
+            tk.Frame(c, bg=self.CARD, height=6).pack()
+            c2 = self._cartao(corpo, "Parear um acessório")
+            self._info(c2, "Onde pareia", "Ajustes do iPad")
+            self._info(c2, "Depois de parear",
+                       "Aparece aqui como teclado/mouse")
+            self._texto(c2, "Não há pareamento aqui dentro: quem "
+                            "pareia é o iPad.", tamanho=11)
+        elif estado == "Sem adaptador detectado":
+            self._info(c, "Adaptador", "Nenhum encontrado")
+            self._texto(c, "Não encontrei Bluetooth neste "
+                           "computador. Com um adaptador Bluetooth "
+                           "ligado nele, o pareamento é nas "
+                           "configurações de Bluetooth do sistema.",
+                        tamanho=11)
+            tk.Frame(c, bg=self.CARD, height=6).pack()
+            c2 = self._cartao(corpo, "Parear um acessório")
+            self._info(c2, "Aqui dentro", "Sem pareamento")
+            self._texto(c2, "Esta página só mostra o estado; ela "
+                            "não pareia acessório nenhum.",
+                        tamanho=11)
+        else:
+            self._info(c, "Como conecta", "Neste computador")
+            self._texto(c, "Teclado, mouse e fone Bluetooth se "
+                           "conectam neste computador; esta página "
+                           "só mostra se o Bluetooth está ligado.",
+                        tamanho=11)
+            tk.Frame(c, bg=self.CARD, height=6).pack()
+            c2 = self._cartao(corpo, "Parear um acessório")
+            self._info(c2, "Onde pareia",
+                       "Configurações de Bluetooth do sistema")
+            self._texto(c2, "Pra parear um acessório novo, é nas "
+                            "configurações de Bluetooth deste "
+                            "computador.", tamanho=11)
+            for comando in ("blueman-manager",
+                            "gnome-control-center"):
+                caminho = shutil.which(comando)
+                if caminho:
+                    def abrir_bluetooth(caminho=caminho):
+                        try:
+                            subprocess.Popen(
+                                [caminho],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+                        except Exception:
+                            pass
+                    self._botao(c2, "Abrir configurações de "
+                                    "Bluetooth", abrir_bluetooth)
+                    break
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
     def _sec_bateria(self, corpo):
@@ -3191,10 +3405,8 @@ class Ajustes(tk.Tk):
         c2 = self._cartao(corpo, "Carregamento")
         self._info(c2, "Fonte de energia", fonte)
         self._texto(c2, "O nível e o estado vêm da bateria "
-                        "deste aparelho. No UTM, a bateria do "
-                        "iPad não aparece aqui dentro — por "
-                        "isso esta página só existe quando há "
-                        "bateria de verdade.", tamanho=11)
+                        "deste aparelho, medidos agora.",
+                    tamanho=11)
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
     def _sec_geral(self, corpo):
@@ -3203,7 +3415,6 @@ class Ajustes(tk.Tk):
         c = self._cartao(corpo, "Sobre")
         self._info(c, "Nome", "Computador Retrô")
         self._info(c, "Versão", versao_atual())
-        self._info(c, "Arquitetura", platform.machine())
         self._info(c, "Memória", gb(mem.get("MemTotal", 0)))
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(corpo, "Armazenamento")
@@ -3313,7 +3524,8 @@ class Ajustes(tk.Tk):
         c4 = self._cartao(corpo, "Atualizações")
         self._navegacao(c4, "Atualização de Software", "atualizacoes",
                         versao_atual())
-        self._info(c4, "Repositório", "programacaogu/computador-retro")
+        self._info(c4, "De onde vem",
+                   "GitHub: programacaogu/computador-retro")
         tk.Frame(c4, bg=self.CARD, height=6).pack()
         # Configuração inicial estilo MacBook (2026-12-19): roda
         # sozinha só na primeira vez; aqui dá pra reabrir e testar
@@ -3467,16 +3679,21 @@ class Ajustes(tk.Tk):
         sinal = "-" if desloc < 0 else "+"
         c3 = self._cartao(corpo, "Fuso")
         self._info(c3, "Fuso horário", nome_zona)
-        self._info(c3, "Diferença para o UTC",
+        self._info(c3, "Diferença pro horário mundial",
                    f"GMT{sinal}{abs(desloc)}" if desloc else "GMT")
         self._info(c3, "Horário de verão",
                    "Em vigor agora" if (time.daylight and
                                         time.localtime().tm_isdst)
                    else "Não está em vigor")
-        self._texto(c3, "No UTM SE quem entrega a hora é o iPad, "
-                        "então ela já vem certa de lá; aqui você "
-                        "só muda como ela aparece na tela.",
-                    tamanho=11)
+        if _no_utm():
+            self._texto(c3, "No UTM SE quem entrega a hora é o "
+                            "iPad, então ela já vem certa de lá; "
+                            "aqui você só muda como ela aparece "
+                            "na tela.", tamanho=11)
+        else:
+            self._texto(c3, "A hora vem do relógio deste "
+                            "computador; aqui você só muda como "
+                            "ela aparece na tela.", tamanho=11)
         tk.Frame(c3, bg=self.CARD, height=8).pack()
 
     def _sec_acessibilidade(self, corpo):
@@ -3957,9 +4174,9 @@ class Ajustes(tk.Tk):
         self._texto(c, "De 20% a 100%: o mínimo não apaga a tela, "
                        "e arrastar mostra a porcentagem na Ilha "
                        "Dinâmica. Mexe no brilho da tela do "
-                       "sistema; o brilho físico do iPad ou do "
-                       "monitor continua nos botões dele.",
-                    tamanho=11)
+                       "sistema; o brilho físico "
+                       + ("do iPad" if _no_utm() else "do monitor")
+                       + " continua nos botões dele.", tamanho=11)
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(corpo, "Liquid Glass")
         self._radio(c2, "liquid_glass",
@@ -4236,7 +4453,7 @@ class Ajustes(tk.Tk):
                      "Aponte a câmera do iPhone pro QR da janela da "
                      "ponte: abre no Safari, sem instalar nada, e "
                      "troca fotos, arquivos, texto copiado, links "
-                     "e avisos na Ilha. Mesmo Wi-Fi, com código de "
+                     "e avisos na Ilha. Mesma rede, com código de "
                      "pareamento.",
                      False, ao_mudar=self._alternar_ponte)
         self._toggle(cp, "ponte_controle",
@@ -4261,8 +4478,8 @@ class Ajustes(tk.Tk):
                      False)
         self._toggle(cp, "ponte_avisos",
                      "Avisos do PC no iPhone",
-                     "Timer/alarme que termina, guardião de "
-                     "memória, atualização e AirDrop concluído "
+                     "Timer/alarme que termina, avisos do sistema, "
+                     "atualização e AirDrop concluído "
                      "também caem na página da ponte no iPhone. "
                      "Desligado por padrão; com a página fechada "
                      "o Safari não entrega aviso local — ele "
@@ -4352,14 +4569,19 @@ class Ajustes(tk.Tk):
                        f"{b.get('nome', '')} "
                        f"({b.get('aparelho', '')}, "
                        f"{b.get('quando', '')})")
-        self._texto(cp, "Sendo sincero: não é AirDrop nem Handoff "
-                        "(protocolos fechados da Apple) — é uma "
-                        "página local no seu Wi-Fi, protegida pelo "
-                        "código. No PC com Mint funciona direto; "
-                        "dentro do UTM SE a rede da máquina virtual "
-                        "em geral não deixa o iPhone alcançar, e lá "
-                        "o caminho é o LocalSend abaixo.",
-                    tamanho=11)
+        if _no_utm():
+            self._texto(cp, "Sendo sincero: não é AirDrop — é uma "
+                            "página na sua rede, protegida pelo "
+                            "código. Dentro do UTM SE, em geral o "
+                            "iPhone não alcança esta página; aqui "
+                            "o caminho é o LocalSend abaixo.",
+                        tamanho=11)
+        else:
+            self._texto(cp, "Sendo sincero: não é AirDrop — é uma "
+                            "página na sua rede, protegida pelo "
+                            "código. Neste computador ela funciona "
+                            "direto, com o iPhone na mesma rede.",
+                        tamanho=11)
         aparelhos = estado_ponte.get("aparelhos") or []
         self._info(cp, "Aparelhos lembrados",
                    "; ".join(a.get("nome", "") for a in aparelhos)
@@ -4372,8 +4594,8 @@ class Ajustes(tk.Tk):
                         "iPhone pra abrir pelo ícone. Abrindo "
                         "pelo endereço fixo ponte-retro.local, o "
                         "ícone continua funcionando mesmo se o "
-                        "roteador trocar o IP do PC. Esquecer "
-                        "revoga na hora e o próximo acesso pede "
+                        "roteador trocar o endereço do PC. Esquecer "
+                        "desfaz na hora e o próximo acesso pede "
                         "o código.", tamanho=11)
         def esquecer_aparelhos():
             subprocess.run(self._ponte("--esquecer"),
@@ -4394,7 +4616,7 @@ class Ajustes(tk.Tk):
         tk.Frame(cp, bg=self.CARD, height=6).pack()
 
         # --- AirDrop de verdade (opcional, só no PC com Mint) ---
-        c = self._cartao(corpo, "AirDrop de verdade (PC)")
+        c = self._cartao(corpo, "AirDrop de verdade")
         estado = {}
         try:
             saida = subprocess.run(self._airdrop_real("estado", "--json"),
@@ -4414,14 +4636,17 @@ class Ajustes(tk.Tk):
                 self.after(0, self._recarregar_airdrop)
             threading.Thread(target=trabalho, daemon=True).start()
         self._toggle(c, "airdrop_real", "AirDrop de verdade",
-                     "Este PC aparece na tela de compartilhar do "
-                     "iPhone/iPad, igual a um Mac. Depende da placa "
-                     "Wi-Fi; no modo exclusivo o Wi-Fi comum cai "
-                     "enquanto estiver ligado.",
+                     ("Aqui dentro não funciona: o UTM não "
+                      "entrega a placa Wi-Fi do iPad pro "
+                      "sistema. Use o LocalSend abaixo."
+                      if _no_utm() else
+                      "Este computador aparece na tela de "
+                      "compartilhar do iPhone, igual a um Mac. "
+                      "Depende da placa Wi-Fi; enquanto estiver "
+                      "ligado, o Wi-Fi comum pode cair."),
                      False, ao_mudar=alternar)
-        self._info(c, "Ferramenta",
-                   "Owly instalado" if instalado else
-                   "Owly ainda não instalado")
+        self._info(c, "Pronto pra usar",
+                   "Sim" if instalado else "Ainda não instalado")
         self._info(c, "Recebidos em", "Downloads/AirDrop")
         # nome deste aparelho
         self._divisoria(c)
@@ -4466,15 +4691,20 @@ class Ajustes(tk.Tk):
                 ("Recusar", lambda: responder("recusar"),
                  "#e9e9ee" if not _escuro(self) else "#3a3a3c",
                  self.TXT)])
-        self._texto(c, "Sendo sincero: isto usa o Owly, ferramenta de "
-                       "código aberto que fala o enlace do AirDrop. "
-                       "Funciona com o iPhone/iPad em “Todos” ou "
-                       "“Todos por 10 minutos” — “somente contatos” "
-                       "exige certificados da Apple. Dentro de "
-                       "máquina virtual (UTM no iPad) não funciona, "
-                       "porque a VM não tem acesso direto à placa "
-                       "Wi-Fi. Se a placa deste PC não servir, use o "
-                       "LocalSend abaixo.", tamanho=11)
+        if _no_utm():
+            self._texto(c, "Funciona com o iPhone em \u201cTodos\u201d ou "
+                           "\u201cTodos por 10 minutos\u201d. Dentro do UTM "
+                           "não funciona, porque o sistema não "
+                           "alcança a placa Wi-Fi do iPad; aqui o "
+                           "caminho é o LocalSend abaixo.",
+                        tamanho=11)
+        else:
+            self._texto(c, "Funciona com o iPhone em \u201cTodos\u201d ou "
+                           "\u201cTodos por 10 minutos\u201d; \u201csomente "
+                           "contatos\u201d não funciona neste caminho. "
+                           "Se a placa Wi-Fi deste computador não "
+                           "servir, use o LocalSend abaixo.",
+                        tamanho=11)
         botoes_airdrop = []
         if not instalado:
             botoes_airdrop.append(
@@ -4499,11 +4729,12 @@ class Ajustes(tk.Tk):
         c2 = self._cartao(corpo, "Plano B: LocalSend")
         self._info(c2, "Como funciona", "LocalSend (gratuito, código aberto)")
         self._info(c2, "Recebidos em", "Downloads/AirDrop")
-        self._texto(c2, "Se a placa Wi-Fi não colaborar com o AirDrop de "
-                        "verdade, o LocalSend transfere pelo mesmo "
-                        "Wi-Fi com o app gratuito no iPhone/iPad, com "
-                        "o progresso na Ilha Dinâmica. Funciona em "
-                        "qualquer rede — mas não é AirDrop, é o plano B.",
+        self._texto(c2, "Se o AirDrop de verdade não funcionar "
+                        "aqui, o LocalSend transfere pela mesma "
+                        "rede com o app gratuito no iPhone, com o "
+                        "progresso na Ilha Dinâmica. Funciona em "
+                        "qualquer rede — mas não é AirDrop, é o "
+                        "plano B.",
                     tamanho=11)
         self._botao(c2, "Abrir o LocalSend", lambda: subprocess.Popen(
             ["python3", os.path.join(self._proj(), "apps", "airdrop.py")]))
@@ -4524,9 +4755,9 @@ class Ajustes(tk.Tk):
                      ("stage", "Stage Manager")],
                     lambda v: xfconf("xfwm4", "/general/workspace_count",
                                      "4" if v == "stage" else "2"))
-        self._texto(c, "O Stage Manager aqui usa áreas de trabalho "
-                        "extras para agrupar janelas, no espírito "
-                        "do iPadOS.", tamanho=11)
+        self._texto(c, "O Stage Manager aqui usa áreas de "
+                        "trabalho extras para agrupar as janelas "
+                        "de cada assunto.", tamanho=11)
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(corpo, "Janelas divididas")
         self._toggle(c2, "janelas_divididas", "Janelas divididas ao abrir",
@@ -4610,8 +4841,10 @@ class Ajustes(tk.Tk):
         opcoes = list(_ci.papeis_disponiveis())
         conhecidos = {os.path.realpath(p) for _n, p in opcoes}
         suas = []
-        for pasta in (os.path.expanduser("~/Pictures"),
-                      os.path.expanduser("~/Pictures/papeis-de-parede")):
+        from configuracoes import pastas_usuario as _pastas_img
+        for pasta in ([p for p in _pastas_img("imagens")]
+                      + [os.path.join(p, "papeis-de-parede")
+                         for p in _pastas_img("imagens")]):
             try:
                 nomes = os.listdir(pasta)
             except Exception:
@@ -4771,15 +5004,17 @@ class Ajustes(tk.Tk):
 
         def adicionar(_e=None):
             from macbook import (abrir_arquivo, salvar_arquivo)
+            from configuracoes import (pasta_usuario as _pasta_img,
+                                       pastas_usuario as _pastas_img)
             caminho = abrir_arquivo(
                 title="Papel de parede",
-                initialdir=os.path.expanduser("~/Pictures"),
+                initialdir=_pasta_img("imagens"),
                 filetypes=[("Imagens", "*.jpg *.jpeg *.png *.webp")])
             if not caminho:
                 return
-            pasta = os.path.expanduser("~/Pictures/papeis-de-parede")
+            pasta = _pasta_img("imagens", "papeis-de-parede")
             if os.path.dirname(os.path.abspath(caminho)) not in (
-                    os.path.expanduser("~/Pictures"), pasta):
+                    tuple(_pastas_img("imagens")) + (pasta,)):
                 # copia pra dentro: assim ela fica na grade
                 os.makedirs(pasta, exist_ok=True)
                 destino = os.path.join(pasta, os.path.basename(caminho))
@@ -5333,11 +5568,13 @@ class Ajustes(tk.Tk):
         # moldura arredondada dos campos de Usuarios, com foco
         # forcado no clique. Estado/erro/sucesso viram pilula de
         # uma linha com altura reservada (antes texto solto que
-        # empurrava o botao), e o Face ID ganha o cartao dele,
-        # sem botao falso.
+        # empurrava o botao). Sem cartao de biometria: nao
+        # existe Face ID funcionando aqui, nem no PC nem no
+        # UTM, entao a pagina nao menciona (2026-12-26).
         c = self._cartao(corpo, "Código deste computador")
-        self._texto(c, "Guardado com hash — nunca o código puro. "
-                       "Vale na tela de bloqueio deste computador.")
+        self._texto(c, "O código fica guardado de forma segura "
+                       "neste computador — nem o sistema sabe "
+                       "qual é. Vale na tela de bloqueio.")
         entrada = self._campo_usuario(c, "Novo código", senha=True)
         self._texto(c, "Só números (0 a 9), pelo menos 4.",
                     tamanho=11)
@@ -5419,26 +5656,45 @@ class Ajustes(tk.Tk):
         BotaoPilula(botoes, self.CARD, "Definir código", definir,
                     cor=self.AZUL).pack(side="left")
         tk.Frame(c, bg=self.CARD, height=6).pack()
-        c2 = self._cartao(corpo, "Biometria")
-        self._info(c2, "Face ID", "Do iPad, não entra no UTM")
-        tk.Frame(c2, bg=self.CARD, height=6).pack()
 
     def _sec_privacidade(self, corpo):
-        # título da seção não repete o da página e os dois
-        # assuntos da parede de texto viram dois cartões:
-        # o que sai daqui e o que é do iPad (mesmos fatos)
+        # sem promessa falsa: ponte/airdrop/atualizacao saem
+        # pela rede quando o Gustavo usa; camera/microfone so
+        # aparecem medidos no PC, e no UTM sao do iPad mesmo.
         c = self._cartao(corpo, "O que sai deste computador")
-        self._texto(c, "Nada é enviado para fora. A única pesquisa é a "
-                       "de atualização, no repositório do GitHub.")
-        self._info(c, "Atualizações", "GitHub (programacaogu/computador-retro)")
+        self._texto(c, "Suas configurações ficam neste "
+                       "computador. Ele só usa a rede quando "
+                       "você usa algo que precisa dela: procurar "
+                       "atualização, Ponte iPhone, AirDrop, "
+                       "LocalSend e os apps que você abrir.")
+        self._info(c, "Atualizações",
+                   "GitHub (programacaogu/computador-retro)")
         self._info(c, "Suas configurações", "Ficam neste computador")
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(corpo, "Câmera, microfone e localização")
-        self._texto(c2, "São do iPad e não entram no UTM — por isso não "
-                        "há permissões falsas aqui.")
-        self._info(c2, "Câmera", "Do iPad, não entra no UTM")
-        self._info(c2, "Microfone", "Do iPad, não entra no UTM")
-        self._info(c2, "Localização", "Do iPad, não entra no UTM")
+        if _no_utm():
+            self._texto(c2, "São do iPad e não entram no UTM — "
+                            "por isso não há interruptores falsos "
+                            "aqui.")
+            self._info(c2, "Câmera", "Do iPad, não entra no UTM")
+            self._info(c2, "Microfone", "Do iPad, não entra no UTM")
+            self._info(c2, "Localização", "Do iPad, não entra no UTM")
+        else:
+            self._texto(c2, "Medido neste computador agora. Não "
+                            "há interruptores de permissão nesta "
+                            "página, então nenhum é fingido aqui.")
+            self._info(c2, "Câmera",
+                       "Encontrada neste computador"
+                       if _tem_camera() else
+                       "Nenhuma encontrada neste computador")
+            mic = _tem_microfone()
+            self._info(c2, "Microfone",
+                       "Encontrado neste computador" if mic
+                       else "Nenhum encontrado neste computador"
+                       if mic is False else
+                       "Não consegui medir agora")
+            self._info(c2, "Localização",
+                       "Sem interruptor nesta página")
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
     def _sec_game(self, corpo):
@@ -5661,7 +5917,7 @@ class Ajustes(tk.Tk):
         c = self._cartao(corpo, "Suporte")
         tem = shutil.which("waydroid")
         self._info(c, "Suporte a .apk",
-                   "Waydroid instalado" if tem else "Ainda não instalado")
+                   "Instalado" if tem else "Ainda não instalado")
         try:
             import android as _android
             self._info(c, "Google Play Services",
@@ -5670,8 +5926,9 @@ class Ajustes(tk.Tk):
             self._info(c, "Google Play Services", "instalador pronto")
         self._info(c, "Como abre",
                    "Clicar num .apk instala e abre o app")
-        self._texto(c, "O Android roda pelo Waydroid, um Android de "
-                       "verdade dentro deste sistema.", tamanho=11)
+        self._texto(c, "É um Android de verdade, rodando num "
+                       "espaço separado só pra ele dentro deste "
+                       "sistema.", tamanho=11)
         def _abrir_apk():
             try:
                 subprocess.Popen(
@@ -5712,29 +5969,46 @@ class Ajustes(tk.Tk):
              self.TXT)])
         self._estado_oculto(c, "apk")
         tk.Frame(c, bg=self.CARD, height=6).pack()
-        c2 = self._cartao(corpo, "Google Play Services e iPad")
+        c2 = self._cartao(corpo, "Google Play Services")
         self._info(c2, "De onde vem",
-                   "Imagem GAPPS oficial do Waydroid")
-        self._info(c2, "Play Store", "Vem junto na mesma imagem")
-        self._texto(c2, "Depois de instalar, o Google pede para "
-                        "registrar o aparelho em "
-                        "google.com/android/uncertified — o "
-                        "instalador mostra o código. No UTM SE do "
-                        "iPad pode não rodar: o kernel pode não ter "
-                        "a peça que o Android precisa; num "
-                        "computador comum costuma funcionar.",
-                    tamanho=11)
+                   "Pacote oficial com os serviços do Google")
+        self._info(c2, "Play Store", "Vem junto no mesmo pacote")
+        if _no_utm():
+            self._texto(c2, "Depois de instalar, o Google pede "
+                            "para registrar o aparelho em "
+                            "google.com/android/uncertified — o "
+                            "instalador mostra o código. No UTM "
+                            "SE do iPad pode não rodar: falta uma "
+                            "peça que o Android precisa e que o "
+                            "UTM não entrega.", tamanho=11)
+        else:
+            self._texto(c2, "Depois de instalar, o Google pede "
+                            "para registrar o aparelho em "
+                            "google.com/android/uncertified — o "
+                            "instalador mostra o código. Num "
+                            "computador comum costuma funcionar.",
+                        tamanho=11)
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
     def _sec_ipa(self, corpo):
         c = self._cartao(corpo, "Suporte")
         self._info(c, "Suporte a .ipa", "Só informações do arquivo")
         self._info(c, "O que dá pra ver", "Nome, versão e ícone")
-        self._info(c, "No aparelho de verdade",
+        self._info(c, "Pra usar no aparelho Apple",
                    "AltStore ou SideStore, grátis")
-        self._texto(c, "App de iPhone/iPad não roda neste sistema: "
-                       "o iOS é fechado e não existe emulador dele "
-                       "pra este sistema nem pro UTM.", tamanho=11)
+        if _no_utm():
+            self._texto(c, "App de iPhone/iPad não roda aqui "
+                           "dentro: o sistema da Apple é fechado "
+                           "e não existe um jeito de rodar ele "
+                           "no UTM. Aqui só dá pra ver as "
+                           "informações do arquivo.", tamanho=11)
+        else:
+            self._texto(c, "App de iPhone não roda neste "
+                           "computador: o sistema da Apple é "
+                           "fechado e não existe um jeito de "
+                           "rodar ele aqui. Neste computador só "
+                           "dá pra ver as informações do "
+                           "arquivo.", tamanho=11)
         def _abrir_ipa():
             try:
                 subprocess.Popen(
@@ -5762,13 +6036,13 @@ class Ajustes(tk.Tk):
                 break
         self._info(c, "Suporte a .exe",
                    f"Instalado ({versao})" if wine else "Ainda não instalado")
-        self._info(c, "Arquitetura", platform.machine())
         self._info(c, "Como abre",
                    "Clicar num .exe abre o programa")
-        self._texto(c, "O detalhe que faz funcionar: o Wine traduz o "
-                       "Windows para este sistema e precisa das duas "
-                       "partes juntas, o programa e o instalador "
-                       "(quase sempre 32-bit).", tamanho=11)
+        self._texto(c, "Um tradutor faz o programa do Windows "
+                       "entender este sistema. Ele precisa das "
+                       "partes antiga e nova juntas, porque "
+                       "muito instalador ainda é da antiga.",
+                    tamanho=11)
         botoes = self._botoes_linha(c, [
             ("Instalar suporte a .exe", self._instalar_exe,
              self.AZUL, "#ffffff"),
@@ -5780,15 +6054,21 @@ class Ajustes(tk.Tk):
         self._estado_oculto(c, "exe")
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(corpo, "Onde funciona")
-        self._info(c2, "PC ou Codespaces x86_64",
-                   "Muitos .exe rodam de verdade")
-        self._info(c2, "Provado aqui", "7-Zip oficial instalado")
-        self._info(c2, "UTM SE do iPad (ARM64)",
-                   "Só programa simples, mais lento")
-        self._texto(c2, "No iPad o .exe de PC ainda precisa de "
-                        "tradução de processador (box64/Hangover); "
-                        "jogo pesado não vem incluído e continua "
-                        "improvável no iPad.", tamanho=11)
+        if _no_utm():
+            self._info(c2, "Aqui no UTM SE do iPad",
+                       "Só programa simples, mais lento")
+            self._texto(c2, "No iPad o .exe de PC ainda precisa "
+                            "de uma tradução a mais, porque o "
+                            "processador é de outro tipo. Jogo "
+                            "pesado não vem incluído e continua "
+                            "improvável no iPad.", tamanho=11)
+        else:
+            self._info(c2, "Neste computador",
+                       "Muitos .exe rodam de verdade")
+            self._texto(c2, "Programa simples costuma rodar bem. "
+                            "Jogo pesado pode não rodar, ou "
+                            "rodar devagar — depende do jogo.",
+                        tamanho=11)
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
     def _instalar_exe(self):
@@ -5819,8 +6099,7 @@ class Ajustes(tk.Tk):
                          f"bash {script}"])
                     resultado["texto"] = (
                         "A instalação abriu numa janela. Quando "
-                        "terminar, clique num .exe ou rode "
-                        "./abrir-exe programa.exe")
+                        "terminar, clique num .exe pra abrir.")
                     resultado["cor"] = "#30d158"
                 else:
                     r = subprocess.run(
@@ -5855,7 +6134,7 @@ class Ajustes(tk.Tk):
                 return
             pontos[0] = pontos[0] % 3 + 1
             self._definir_estado(
-                "exe", "Instalando o Wine" + "." * pontos[0] +
+                "exe", "Instalando o suporte a .exe" + "." * pontos[0] +
                 " Isso leva alguns minutos e precisa de internet. "
                 "Não feche esta janela.", "#ff9f0a")
             self.after(420, acompanhar)
@@ -5899,7 +6178,7 @@ class Ajustes(tk.Tk):
                        "num arquivo só: papel de parede (a imagem vai "
                        "dentro), dock, ícones, tela de bloqueio, "
                        "aparência, memória virtual, modos e o Muse. "
-                       "Senhas e chaves de API NUNCA entram no arquivo. "
+                       "Senhas e chaves secretas NUNCA entram no arquivo. "
                        "Depois é só mandar esse arquivo aqui no chat "
                        "pra ele virar o padrão do sistema.", tamanho=11)
         # Exportar e o primario (azul), Importar o secundario
@@ -5934,15 +6213,15 @@ class Ajustes(tk.Tk):
             lambda _e: self._desenhar_estado_export())
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(corpo, "O que vai dentro do arquivo")
-        for item in ["manifest.json — o que é o arquivo",
-                     "config.json — aparência, memória virtual, modos, dock e apps",
-                     "muse.json — modo do agente (sem a chave)",
-                     "tela-bloqueio.json — relógio, widgets, nome e foto",
-                     "foco.json — modos de Foco",
-                     "atalhos-usuario.json — atalhos criados por você",
-                     "launcher.json — seus ícones personalizados",
-                     "papel-de-parede.jpg — a imagem do fundo",
-                     "foto-usuario — sua foto, se tiver"]:
+        for item in ["Aparência — claro ou escuro, cor, vidro e texto",
+                     "Memória virtual e modos — os tamanhos escolhidos",
+                     "Dock e apps — posição e ícones personalizados",
+                     "Tela de bloqueio — relógio, widgets, nome e foto",
+                     "Foco — os modos que você criou",
+                     "Atalhos — os atalhos criados por você",
+                     "Muse — o modo do agente, sem a chave secreta",
+                     "Papel de parede — a imagem do fundo",
+                     "Sua foto — se você tiver uma"]:
             self._info(c2, item.split(" — ")[0], item.split(" — ")[1])
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
@@ -6051,10 +6330,15 @@ class Ajustes(tk.Tk):
                           ("sem_data", "Sem data")])
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(painel, "Widgets e usuário")
-        for chave, nome in [("widget_clima", "Clima"),
-                            ("widget_bateria", "Bateria"),
-                            ("widget_calendario", "Calendário")]:
+        widgets_bloq = []
+        if _tem_bateria():
+            widgets_bloq.append(("widget_bateria", "Bateria"))
+        widgets_bloq.append(("widget_calendario", "Calendário"))
+        for chave, nome in widgets_bloq:
             self._toggle_bloq(c2, chave, nome)
+        self._texto(c2, "O Calendário só aparece na tela de "
+                        "bloqueio quando há evento hoje.",
+                    tamanho=11)
         linha = tk.Frame(c2, bg=self.CARD); linha.pack(fill="x", padx=8, pady=6)
         tk.Label(linha, text="Seu nome", bg=self.CARD, fg=self.TXT,
                  font=("Noto Sans", self.fonte)).pack(side="left")
@@ -6103,16 +6387,18 @@ class Ajustes(tk.Tk):
 
     def _foto_bloqueio(self):
         from macbook import (abrir_arquivo, salvar_arquivo)
+        from configuracoes import pasta_usuario as _pasta_img
         caminho = abrir_arquivo(
-            title="Sua foto", initialdir=os.path.expanduser("~/Pictures"),
+            title="Sua foto", initialdir=_pasta_img("imagens"),
             filetypes=[("Imagens", "*.jpg *.jpeg *.png *.webp")])
         if caminho:
             self._bloq_mudou("foto", caminho)
 
     def _papel_bloqueio(self):
         from macbook import (abrir_arquivo, salvar_arquivo)
+        from configuracoes import pasta_usuario as _pasta_img
         caminho = abrir_arquivo(
-            title="Papel de parede", initialdir=os.path.expanduser("~/Pictures"),
+            title="Papel de parede", initialdir=_pasta_img("imagens"),
             filetypes=[("Imagens", "*.jpg *.jpeg *.png *.webp")])
         if caminho:
             self.cfg["papel_parede"] = caminho; salvar_config(self.cfg)
@@ -6173,8 +6459,8 @@ class Ajustes(tk.Tk):
         self.previa_bloq.create_text(w/2, 105, text=_agora_demo().strftime("%H:%M"),
                                      fill=cor, font=fonte_relogio)
         widgets = []
-        if self.bloq.get("widget_clima"): widgets.append("Clima")
-        if self.bloq.get("widget_bateria"): widgets.append("Bateria")
+        if _tem_bateria() and self.bloq.get("widget_bateria"):
+            widgets.append("Bateria")
         if self.bloq.get("widget_calendario"): widgets.append("Calendário")
         if widgets:
             self.previa_bloq.create_rectangle(
@@ -6186,9 +6472,11 @@ class Ajustes(tk.Tk):
                                              font=("Noto Sans", 11))
         self.previa_bloq.create_oval(w/2-26, h-118, w/2+26, h-66,
                                      fill="#2f7df6", outline="white", width=2)
-        self.previa_bloq.create_text(w/2, h-92, text=nome[0].upper(),
-                                     fill="white",
-                                     font=("Noto Sans", 20, "bold"))
+        self.previa_bloq.create_oval(w/2-8, h-108, w/2+8, h-92,
+                                     fill="white", outline="")
+        self.previa_bloq.create_arc(w/2-17, h-92, w/2+17, h-58,
+                                    start=0, extent=180,
+                                    fill="white", outline="")
         self.previa_bloq.create_text(w/2, h-48, text=nome, fill="white",
                                      font=("Noto Sans", 12, "bold"))
         self.previa_bloq.create_text(w/2, h-24,
@@ -6198,10 +6486,11 @@ class Ajustes(tk.Tk):
     def _sec_atualizacoes(self, corpo):
         c = self._cartao(corpo, "Atualização de Software")
         self._info(c, "Versão atual", versao_atual())
-        self._info(c, "Repositório", "github.com/programacaogu/computador-retro")
+        self._info(c, "De onde vem",
+                   "GitHub: programacaogu/computador-retro")
         self._toggle(c, "atualizacoes_automaticas",
                      "Atualizações automáticas ao ligar",
-                     "Pesquisa o GitHub e instala a versão mais recente.", True)
+                     "Procura no GitHub e instala a versão mais recente.", True)
         # divisoria antes do estado, igual as outras linhas do
         # grupo (antes o texto flutuava colado na descricao do
         # interruptor, sem fio separando)
@@ -6307,7 +6596,7 @@ class Ajustes(tk.Tk):
                 return
             pontos[0] = pontos[0] % 3 + 1
             self._definir_status_update(
-                "Pesquisando o repositório no GitHub"
+                "Procurando versão nova no GitHub"
                 + "." * pontos[0], "#ff9f0a")
             self.after(420, acompanhar)
 

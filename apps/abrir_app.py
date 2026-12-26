@@ -204,6 +204,74 @@ def acordar_comprimido(fonte, args):
     return False
 
 
+def _trazer_pra_frente(pid):
+    """Mapeia/levanta/ativa as janelas do processo ja aberto.
+
+    So windowactivate nao restaurava app minimizado do Retro:
+    a janela e overrideredirect (o xfwm4 nao gerencia) e o
+    _NET_ACTIVE_WINDOW nao mapeia nada -- clicar no icone da
+    Dock com o app minimizado nao mostrava nada (medido
+    2026-12-26 noite). windowmap traz a janela e a pilula de
+    minimizada some sozinha ao ver a janela de volta. As
+    janelas do processo sao achadas pelo _NET_WM_PID que o
+    macbook.marcar_pid_x poe (janela Tk nao marca sozinha;
+    sem a marca, search --pid vinha vazio e passados 20 s o
+    clique abria outra copia do app)."""
+    if not os.environ.get("DISPLAY"):
+        return
+    # App do Retro minimizado vira a pilula "<app> (minimizada)"
+    # e so ele mesmo se restaura (janela overrideredirect
+    # withdrawn mapeada por fora o Tk desmapeia de volta): o
+    # pedido vai como propriedade _RETRO_RESTAURAR na pilula,
+    # que o vigia dela confere a cada 500 ms.
+    try:
+        r = subprocess.run(
+            ["xdotool", "search", "--pid", str(pid)],
+            capture_output=True, text=True, timeout=3)
+        wids = [w for w in r.stdout.split() if w.isdigit()]
+    except (OSError, subprocess.TimeoutExpired):
+        wids = []
+    pilulas = []
+    for wid in wids:
+        try:
+            nome = subprocess.run(
+                ["xdotool", "getwindowname", wid],
+                capture_output=True, text=True,
+                timeout=3).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            nome = ""
+        if nome.lower().endswith("(minimizada)"):
+            pilulas.append(int(wid))
+    if pilulas:
+        try:
+            import ctypes
+            x11 = ctypes.CDLL("libX11.so.6")
+            x11.XOpenDisplay.restype = ctypes.c_void_p
+            disp = x11.XOpenDisplay(None)
+            if disp:
+                atomo = x11.XInternAtom(
+                    ctypes.c_void_p(disp),
+                    b"_RETRO_RESTAURAR", False)
+                valor = (ctypes.c_ulong * 1)(1)
+                for wid in pilulas:
+                    x11.XChangeProperty(
+                        ctypes.c_void_p(disp),
+                        ctypes.c_ulong(wid),
+                        ctypes.c_ulong(atomo),
+                        ctypes.c_ulong(6), 32, 0, valor, 1)
+                x11.XFlush(ctypes.c_void_p(disp))
+                x11.XCloseDisplay(ctypes.c_void_p(disp))
+        except Exception:
+            pass
+    try:
+        subprocess.run(
+            ["xdotool", "search", "--pid", str(pid),
+             "windowmap", "windowraise", "windowactivate"],
+            capture_output=True, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def _acordar_familia(base, pid, info):
     """WILLNEED + SIGCONT na familia + janela pra frente."""
     familia = info.get("familia") or [pid]
@@ -234,14 +302,7 @@ def _acordar_familia(base, pid, info):
     # Traz a janela pra frente (minimizada nao reaparece
     # sozinha). Sem xdotool/display, acordar ja vale:
     # o app volta do ponto onde estava.
-    if os.environ.get("DISPLAY"):
-        try:
-            subprocess.run(
-                ["xdotool", "search", "--pid", str(pid),
-                 "windowactivate"], capture_output=True,
-                timeout=3)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+    _trazer_pra_frente(pid)
 
 
 def _registro_comprimidos():
@@ -417,6 +478,108 @@ def acordar_programa(nomes, tokens=()):
     return 0
 
 
+def _ja_aberto(fonte, args):
+    """App ja aberto nao abre em dobro: traz pra frente.
+
+    Clicar de novo no icone da Dock (ou Biblioteca/Spotlight/
+    Tela de Inicio, todos passam por aqui) abria uma SEGUNDA
+    copia do mesmo app — medido 2026-12-26: clique duplo
+    rapido = 2 Notas, terceiro clique = 3, RAM multiplicada
+    no Core 2 Duo de 4 GB com HD lento, onde o clique
+    impaciente enquanto a janela nao aparece e o normal.
+    Igual ao Mac: se o mesmo arquivo com os mesmos argumentos
+    ja esta aberto, o clique so traz a janela pra frente
+    (e acorda com SIGCONT se estiver congelado fora do
+    registro do guardiao). Trava em
+    ~/.config/computador-retro/abertos/<hash>.pid gravada
+    ANTES de executar, pra corrida do clique duplo rapido
+    (a primeira janela ainda nem apareceu) tambem cair aqui;
+    pid reusado nao segura ninguem (cmdline conferido) e
+    processo vivo sem janela ha mais de 20 s (travado/morto
+    por dentro) nao bloqueia reabrir. Excecoes, que tem que
+    rodar de novo a cada clique: Spotlight (alternancia de
+    fechar), executar atalho, rodar app Muft e Terminal
+    (varias janelas de proposito). Desliga com
+    COMPUTADOR_RETRO_SEM_INSTANCIA_UNICA=1.
+    Retorna o caminho da trava se este processo e o dono
+    (limpar ao sair), ou None se ja estava aberto."""
+    nome = os.path.basename(fonte)
+    if os.environ.get("COMPUTADOR_RETRO_SEM_INSTANCIA_UNICA") == "1":
+        return ""
+    if nome == "terminal.py":
+        return ""
+    if nome == "apps_v9.py" and list(args)[:1] == ["spotlight"]:
+        return ""
+    if nome == "atalhos_usuario.py" and \
+            list(args)[:1] == ["executar"]:
+        return ""
+    if nome == "muft_playground.py" and list(args)[:1] == ["rodar"]:
+        return ""
+    chave = hashlib.sha1(
+        (fonte + "\0" + "\0".join(args)).encode("utf-8")
+    ).hexdigest()[:16]
+    pasta = os.path.join(os.path.expanduser("~"), ".config",
+                         "computador-retro", "abertos")
+    trava = os.path.join(pasta, chave + ".pid")
+    try:
+        with open(trava, encoding="utf-8") as f:
+            pid = int(f.read().strip())
+    except Exception:
+        pid = None
+    if pid and pid != os.getpid():
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                cmd = [p.decode("utf-8", "replace")
+                       for p in f.read().split(b"\0") if p]
+        except OSError:
+            cmd = []
+        # o processo aberto e `abrir_app.py fonte args...`
+        if fonte in cmd and \
+                cmd[cmd.index(fonte) + 1:] == list(args):
+            idade = None
+            try:
+                idade = time.time() - os.path.getmtime(trava)
+            except OSError:
+                pass
+            janela = False
+            if os.environ.get("DISPLAY"):
+                try:
+                    r = subprocess.run(
+                        ["xdotool", "search", "--pid", str(pid)],
+                        capture_output=True, text=True, timeout=3)
+                    janela = bool(r.stdout.strip())
+                except (OSError, subprocess.TimeoutExpired):
+                    janela = False
+            if janela or (idade is not None and idade < 20):
+                try:
+                    os.kill(pid, signal.SIGCONT)
+                except OSError:
+                    pass
+                if janela:
+                    _trazer_pra_frente(pid)
+                return None    # ja estava aberto: nao abre copia
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        tmp = trava + f".tmp{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+        os.replace(tmp, trava)
+    except Exception:
+        return ""
+    return trava
+
+
+def _limpar_trava(trava):
+    if not trava:
+        return
+    try:
+        with open(trava, encoding="utf-8") as f:
+            if int(f.read().strip()) == os.getpid():
+                os.remove(trava)
+    except Exception:
+        pass
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -456,6 +619,9 @@ def main():
     fonte = os.path.abspath(sys.argv[1])
     if acordar_comprimido(fonte, sys.argv[2:]):
         return 0    # ja estava aberto, comprimido: acordou
+    trava = _ja_aberto(fonte, sys.argv[2:])
+    if trava is None:
+        return 0    # ja estava aberto: janela veio pra frente
     codigo = codigo_de(fonte)
     # Igual a rodar `python3 fonte.py ...`: argv[0] é a fonte e
     # a pasta dela é a primeira do sys.path (imports entre apps).
@@ -466,10 +632,21 @@ def main():
         sys.path[0] = pasta
     elif pasta not in sys.path:
         sys.path.insert(0, pasta)
+    # Blindagem ImageTk (2026-12-26): sem o pacote
+    # python3-pil.imagetk o app quebrava ao abrir; o macbook
+    # registra o PhotoImage de reserva pro processo inteiro
+    try:
+        import macbook as _macbook
+        _macbook.garantir_imagetk()
+    except Exception:
+        pass
     globais = {"__name__": "__main__", "__file__": fonte,
                "__package__": None, "__loader__": None,
                "__spec__": None, "__cached__": caminho_cache(fonte)}
-    exec(codigo, globais)
+    try:
+        exec(codigo, globais)
+    finally:
+        _limpar_trava(trava)
     return 0
 
 

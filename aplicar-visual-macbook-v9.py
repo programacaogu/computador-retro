@@ -47,9 +47,14 @@ def main():
     # atualizacao/home nova ficava com o nome do tema mas sem os botoes.
     subprocess.run([sys.executable, os.path.join(PROJ,"gerar-semaforo-v5.py"), HOME],
                    check=False)
-    # base v8 (aurora, desktop limpa, janelas arredondadas, semaforo CHM|)
+    # base v8 (aurora, desktop limpa, janelas arredondadas, semaforo CHM|).
+    # A Dock quem monta/preserva e este script (abaixo): o v8 nao
+    # cria a lista dele aqui, senao numa home nova o v9 preservaria
+    # a lista do v8 em vez da lista padrao certa.
     subprocess.run([sys.executable, os.path.join(PROJ,"aplicar-visual-macbook-v8.py"), HOME],
-                   check=False)
+                   check=False,
+                   env={**os.environ,
+                        "COMPUTADOR_RETRO_SEM_DOCK_V8": "1"})
     subprocess.run([sys.executable, os.path.join(PROJ,"gerar-icones-v9.py"), HOME], check=False)
     subprocess.run([sys.executable, os.path.join(PROJ,"gerar-cursor-mac.py"), HOME], check=False)
 
@@ -63,22 +68,65 @@ def main():
               f"Name={nome}\nExec=sh -c '{cmd}'\nIcon={icone}\n"
               "Categories=Utility;\nTerminal=false\n")
 
-    # Dock: so os principais; o resto fica na Biblioteca/Spotlight
+    # Dock: so os principais; o resto fica na Biblioteca/Spotlight.
+    # Dock ja personalizada NAO reseta (2026-12-26 noite): este
+    # script roda no atualizar-sistema.sh e antes apagava todos
+    # os launchers e voltava a lista padrao — app fixado pelo
+    # Gustavo e o Bambu Studio sumiam da Dock a cada atualizacao,
+    # e item removido pelo botao direito ressuscitava. Existindo
+    # DockItems com arquivos validos, a lista dele fica como esta
+    # (orfaos fixados entram antes da Lixeira); a lista padrao so
+    # nasce numa instalacao sem Dock configurada.
     launchers = os.path.join(HOME, ".config/plank/dock1/launchers")
     os.makedirs(launchers, exist_ok=True)
-    for old in os.listdir(launchers):
-        os.remove(os.path.join(launchers, old))
-    for i, chave in enumerate(DOCK):
-        write(f".config/plank/dock1/launchers/{i:02d}-{chave}.dockitem",
-              "[PlankDockItemPreferences]\n"
-              f"Launcher=file://{HOME}/.local/share/applications/liquid-{chave}.desktop\n")
+    import re as _re
+    preservados = []
+    try:
+        with open(os.path.join(HOME, ".config/plank/dock1/settings"),
+                  encoding="utf-8") as _f:
+            _texto = _f.read()
+        _m = _re.search(r"DockItems=\[(.*?)\]", _texto, _re.S)
+        preservados = (_re.findall(r"'([^']+\.dockitem)'",
+                                   _m.group(1)) if _m else [])
+        preservados = [n for n in preservados
+                       if os.path.exists(os.path.join(launchers, n))]
+        def _numero(n):
+            cabeca = n.split("-", 1)[0]
+            return int(cabeca) if cabeca.isdigit() else 999
+        for orfao in sorted(os.listdir(launchers)):
+            if orfao.endswith(".dockitem") \
+                    and orfao not in preservados:
+                pos = next((i for i, n in enumerate(preservados)
+                            if "lixeira" in n.lower()
+                            or _numero(n) > _numero(orfao)),
+                           len(preservados))
+                preservados.insert(pos, orfao)
+    except Exception:
+        preservados = []
+    if preservados:
+        # Lixeira sempre no fim (nao sai pelo botao direito);
+        # config antiga sem ela ganha a dela de volta
+        if not any("lixeira" in n.lower() for n in preservados):
+            write(".config/plank/dock1/launchers/16-lixeira.dockitem",
+                  "[PlankDockItemPreferences]\n"
+                  f"Launcher=file://{HOME}/.local/share/applications/liquid-lixeira.desktop\n")
+            preservados.append("16-lixeira.dockitem")
+        nomes_dock = preservados
+    else:
+        for old in os.listdir(launchers):
+            os.remove(os.path.join(launchers, old))
+        for i, chave in enumerate(DOCK):
+            write(f".config/plank/dock1/launchers/{i:02d}-{chave}.dockitem",
+                  "[PlankDockItemPreferences]\n"
+                  f"Launcher=file://{HOME}/.local/share/applications/liquid-{chave}.desktop\n")
+        nomes_dock = [f"{i:02d}-{c}.dockitem"
+                      for i, c in enumerate(DOCK)]
 
     # Tamanho/zoom da Dock tambem em arquivo (vale sem gsettings).
     # DockItems vai no arquivo tambem: sem ele o Plank relia a pasta
     # de launchers na ordem do disco e os icones abriam embaralhados
     # (Maps/Muse/YouTube na frente), mesmo com o gsettings certo.
-    dock_items = ", ".join(f"'{i:02d}-{c}.dockitem'"
-                           for i, c in enumerate(DOCK))
+    dock_items = ", ".join(f"'{n}'" for n in nomes_dock)
     write(".config/plank/dock1/settings",
           "[PlankDockPreferences]\nIconSize=50\nZoomEnabled=true\n"
           "ZoomPercent=155\nTheme=LiquidGlass\nPosition=3\n"
@@ -124,7 +172,7 @@ def main():
         "gsettings set $S zoom-percent 155; "
         "gsettings set $S theme LiquidGlass; "
         "gsettings set $S position 'bottom'; "
-        f"gsettings set $S dock-items \"[{','.join(chr(39)+f'{i:02d}-{c}.dockitem'+chr(39) for i,c in enumerate(DOCK))}]\"; "
+        f"gsettings set $S dock-items \"[{','.join(chr(39)+n+chr(39) for n in nomes_dock)}]\"; "
         "gsettings set org.gnome.desktop.interface cursor-theme MacCursor; "
         "gsettings set org.gnome.desktop.interface cursor-size 32; "
         "xsetroot -cursor_name left_ptr 2>/dev/null; "
