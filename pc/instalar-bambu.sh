@@ -176,6 +176,216 @@ for a in "$@"; do
 done
 registrar "clique: modo forcado='${BAMBU_MODO:-}' arquivos=${#ARGS[@]}"
 
+# --- instalar biblioteca faltando: janela nativa ------------------
+# BAMBU_INSTALAR_PACOTES = grupos separados por ;, alternativas
+# por | (ex.: "libfuse2t64|libfuse2"). Escolhe o nome que EXISTE
+# nesta distro (apt-cache policy), instala com senha so em
+# memoria e progresso visivel, VERIFICA (dpkg/ldconfig) e so
+# entao reabre o Bambu. Falha mostra o erro real do apt e NAO
+# volta ao mesmo botao sem dizer o que aconteceu.
+if [ -n "${BAMBU_INSTALAR_PACOTES:-}" ]; then
+  registrar "instalador de biblioteca: $BAMBU_INSTALAR_PACOTES"
+  python3 - "$BAMBU_INSTALAR_PACOTES" "$LOG" <<'PY_INSTALADOR'
+import os, queue, subprocess, sys, threading
+grupos_txt, log = sys.argv[1], sys.argv[2]
+grupos = [[a.strip() for a in g.split("|") if a.strip()]
+          for g in grupos_txt.split(";") if g.strip()]
+SUDO = os.environ.get("BAMBU_SUDO_BIN", "sudo")
+APT = os.environ.get("BAMBU_APT_BIN", "apt-get")
+APTCACHE = os.environ.get("BAMBU_APT_CACHE_BIN", "apt-cache")
+DPKG = os.environ.get("BAMBU_DPKG_BIN", "dpkg-query")
+LDCONFIG = os.environ.get("BAMBU_LDCONFIG_BIN", "ldconfig")
+def registrar(msg):
+    try:
+        with open(log, "a", encoding="utf-8") as f:
+            f.write("instalador: %s\n" % msg)
+    except Exception:
+        pass
+try:
+    import tkinter as tk
+except Exception:
+    print("Sem janela gráfica para pedir a senha.", file=sys.stderr)
+    sys.exit(2)
+fila = queue.Queue()
+resultado = {"codigo": 2}
+raiz = tk.Tk()
+raiz.title("Instalar biblioteca do Bambu Studio")
+raiz.configure(bg="#f5f5f7")
+raiz.attributes("-topmost", True)
+nomes = ", ".join(" ou ".join(g) for g in grupos)
+tk.Label(raiz, text="Instalar a biblioteca que falta",
+         font=("Sans", 15, "bold"), bg="#f5f5f7",
+         fg="#1d1d1f").pack(anchor="w", padx=20, pady=(16, 4))
+tk.Label(raiz, text="O Bambu Studio precisa de: %s. Vou instalar "
+         "o nome certo para este Mint, conferir se entrou de "
+         "verdade e abrir o Bambu em seguida." % nomes,
+         font=("Sans", 11), wraplength=520, justify="left",
+         bg="#f5f5f7", fg="#1d1d1f").pack(anchor="w", padx=20, pady=4)
+tk.Label(raiz, text="Sua senha do PC (fica só na memória):",
+         font=("Sans", 11), bg="#f5f5f7",
+         fg="#1d1d1f").pack(anchor="w", padx=20, pady=(10, 2))
+senha = tk.Entry(raiz, show="\u2022", font=("Sans", 12), width=34)
+senha.pack(anchor="w", padx=20)
+senha.focus_set()
+estado = tk.Label(raiz, text="", font=("Sans", 11), wraplength=520,
+                  justify="left", bg="#f5f5f7", fg="#1d1d1f")
+estado.pack(anchor="w", padx=20, pady=(10, 2))
+saida = tk.Text(raiz, height=9, width=64, font=("Monospace", 8),
+                bg="#ececf0", fg="#333336", state="disabled")
+saida.pack(padx=20, pady=4)
+botoes = tk.Frame(raiz, bg="#f5f5f7")
+botoes.pack(anchor="e", padx=20, pady=(8, 16))
+def mostrar_linha(linha):
+    saida.configure(state="normal")
+    saida.insert("end", linha + "\n")
+    saida.see("end")
+    saida.configure(state="disabled")
+def rodar(cmd, senha_txt, rotulo):
+    fila.put(("estado", rotulo))
+    registrar("rodando: %s" % " ".join(cmd))
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True,
+                                env=env)
+    except Exception as e:
+        fila.put(("linha", "Não consegui rodar %s: %s" % (cmd[0], e)))
+        return 127
+    try:
+        proc.stdin.write(senha_txt + "\n")
+        proc.stdin.close()
+    except Exception:
+        pass
+    ultimas = []
+    for linha in proc.stdout:
+        linha = linha.rstrip()
+        if linha:
+            ultimas.append(linha)
+            fila.put(("linha", linha))
+    proc.wait()
+    registrar("%s terminou com codigo %s" % (cmd[1] if len(cmd) > 1 else cmd[0], proc.returncode))
+    return proc.returncode, ultimas
+def existe(pacote):
+    try:
+        r = subprocess.run([APTCACHE, "policy", pacote],
+                           capture_output=True, text=True, timeout=30)
+    except Exception:
+        return True
+    for linha in r.stdout.splitlines():
+        if "Candidate:" in linha or "Candidato:" in linha:
+            return "(none)" not in linha and "nenhum" not in linha.lower()
+    return False
+def trabalhador(senha_txt):
+    r = rodar([SUDO, "-S", "-v"], senha_txt, "Conferindo a senha...")
+    if r[0] != 0:
+        fila.put(("erro", "A senha não foi aceita. Confira e tente de novo; nada foi instalado."))
+        return
+    r = rodar([SUDO, "-S", APT, "update"], senha_txt,
+              "Atualizando a lista de pacotes...")
+    if r[0] != 0:
+        fila.put(("erro", "Não consegui atualizar a lista de pacotes (internet?). Erro do apt:\n" + "\n".join(r[1][-4:])))
+        return
+    escolhidos = []
+    for grupo in grupos:
+        achado = next((p for p in grupo if existe(p)), None)
+        if not achado:
+            fila.put(("erro", "Nenhum destes pacotes existe nesta versão do Mint: %s. Nada foi instalado; o registro guarda os detalhes." % ", ".join(grupo)))
+            registrar("sem candidato para %s" % grupo)
+            return
+        escolhidos.append(achado)
+        fila.put(("linha", "Nome certo neste Mint: %s" % achado))
+    r = rodar([SUDO, "-S", APT, "install", "-y"] + escolhidos,
+              senha_txt, "Instalando %s..." % ", ".join(escolhidos))
+    if r[0] != 0:
+        fila.put(("erro", "A instalação falhou. Erro real do apt:\n" + "\n".join(r[1][-5:])))
+        return
+    fila.put(("estado", "Conferindo se entrou de verdade..."))
+    for pacote in escolhidos:
+        try:
+            q = subprocess.run([DPKG, "-W", "-f=${Status}", pacote],
+                               capture_output=True, text=True, timeout=30)
+            ok = "installed" in q.stdout
+        except Exception:
+            ok = False
+        registrar("verificacao %s: %s" % (pacote, "ok" if ok else "FALHOU"))
+        if not ok:
+            fila.put(("erro", "O apt disse que instalou, mas o pacote %s não consta como instalado. Não vou fingir sucesso; o registro tem a saida completa." % pacote))
+            return
+    if any(p.startswith("libfuse2") for p in escolhidos):
+        try:
+            ld = subprocess.run([LDCONFIG, "-p"], capture_output=True,
+                                text=True, timeout=30)
+            if "libfuse.so.2" not in ld.stdout:
+                fila.put(("erro", "O pacote entrou, mas a biblioteca libfuse.so.2 ainda não aparece no sistema. Reinicie o PC e tente abrir o Bambu; se voltar, me mande foto desta janela."))
+                return
+        except Exception:
+            pass
+    fila.put(("sucesso", "Biblioteca instalada e conferida: %s. Abrindo o Bambu Studio..." % ", ".join(escolhidos)))
+def instalar():
+    txt = senha.get()
+    if not txt:
+        estado.configure(text="Digite a senha primeiro.", fg="#b00020")
+        return
+    botao_instalar.configure(state="disabled")
+    estado.configure(text="Começando...", fg="#1d1d1f")
+    threading.Thread(target=trabalhador, args=(txt,), daemon=True).start()
+def cancelar():
+    resultado["codigo"] = 2
+    raiz.destroy()
+botao_cancelar = tk.Button(botoes, text="Cancelar", command=cancelar)
+botao_cancelar.pack(side="left", padx=4)
+botao_instalar = tk.Button(botoes, text="Instalar e abrir o Bambu",
+                           command=instalar, bg="#0a84ff", fg="white",
+                           font=("Sans", 11, "bold"))
+botao_instalar.pack(side="left", padx=4)
+def vigiar():
+    try:
+        while True:
+            tipo, msg = fila.get_nowait()
+            if tipo == "linha":
+                mostrar_linha(msg)
+            elif tipo == "estado":
+                estado.configure(text=msg, fg="#1d1d1f")
+            elif tipo == "erro":
+                estado.configure(text=msg, fg="#b00020")
+                botao_instalar.configure(state="normal")
+                registrar("erro mostrado: " + msg.replace("\n", " | "))
+                marcador = os.environ.get("BAMBU_JANELA_MARCADOR")
+                if marcador:
+                    open(marcador, "w").write("ERRO\n" + msg + "\n")
+            elif tipo == "sucesso":
+                estado.configure(text=msg, fg="#0a7d2c")
+                resultado["codigo"] = 0
+                marcador = os.environ.get("BAMBU_JANELA_MARCADOR")
+                if marcador:
+                    open(marcador, "w").write("SUCESSO\n" + msg + "\n")
+                raiz.after(900, raiz.destroy)
+    except queue.Empty:
+        pass
+    raiz.after(120, vigiar)
+raiz.after(120, vigiar)
+raiz.update_idletasks()
+x = max(0, (raiz.winfo_screenwidth() - raiz.winfo_reqwidth()) // 2)
+y = max(0, (raiz.winfo_screenheight() - raiz.winfo_reqheight()) // 4)
+raiz.geometry("+%d+%d" % (x, y))
+auto = os.environ.get("BAMBU_INSTALADOR_SENHA_AUTO")
+if auto:
+    senha.insert(0, auto)
+    raiz.after(400, instalar)
+raiz.mainloop()
+sys.exit(resultado["codigo"])
+PY_INSTALADOR
+  COD_INSTALADOR=$?
+  registrar "instalador terminou com codigo $COD_INSTALADOR"
+  if [ "$COD_INSTALADOR" = 0 ]; then
+    unset BAMBU_INSTALAR_PACOTES
+    exec "$EU" "${ARGS[@]}"
+  fi
+  exit 0
+fi
+
+
 # --- janela visivel (erro/aviso): tkinter, com reservas ----------
 # mostrar_janela TITULO TEXTO ROTULO_BOTAO ARQ_CONSERTO ARQ_DETALHE
 mostrar_janela() {
@@ -324,13 +534,13 @@ escrever_conserto() {
         echo '"$INST" --reinstalar --home "$CASA" && exec "$EU"'
         ;;
       pacotes)
-        echo "EU=$(printf '%q' "$EU"); export EU"
-        echo 'for t in xfce4-terminal gnome-terminal konsole xterm; do'
-        echo '  if command -v "$t" >/dev/null 2>&1; then'
-        echo "    exec \"\$t\" -e bash -c 'sudo apt-get update && sudo apt-get install -y $extra; echo; read -p \"Enter para fechar e tentar abrir o Bambu \" _; \"\$EU\"'"
-        echo '  fi'
-        echo 'done'
-        echo "echo 'Sem terminal para instalar: $extra' >&2; exit 1"
+        # Janela nativa do proprio abridor (senha + progresso +
+        # verificacao). Antes abria terminal com
+        # "apt-get install -y libfuse2t64 libfuse2": os dois nomes
+        # sao ALTERNATIVAS (um nao existe em cada Mint), o apt
+        # derrubava a transacao inteira, a tela piscava e voltava
+        # o mesmo botao (loop relatado 2026-12-26 19:28).
+        echo "exec env BAMBU_INSTALAR_PACOTES=$(printf '%q' "$extra") $(printf '%q' "$EU")$args_q"
         ;;
       abrir-casa)
         echo "exec xdg-open $(printf '%q' "$CASA")"
@@ -465,7 +675,7 @@ diagnosticar() { # ARQ_TENTATIVA CODIGO MODO
     if [ "$modo" = "normal" ]; then
       ROTULO="Abrir sem FUSE (extraído)"; ACAO="modo"; EXTRA="extraido"
     else
-      ROTULO="Instalar a biblioteca que falta"; ACAO="pacotes"; EXTRA="libfuse2t64 libfuse2"
+      ROTULO="Instalar a biblioteca que falta"; ACAO="pacotes"; EXTRA="libfuse2t64|libfuse2"
     fi
   elif grep -qiE 'GLIBC_[0-9.]+.not found|GLIBCXX' "$arq" 2>/dev/null; then
     MOTIVO="A versão baixada e para outra base do Ubuntu/Mint (biblioteca do sistema incompatível). Reinstalar baixa a variante certa para este PC."
@@ -475,12 +685,12 @@ diagnosticar() { # ARQ_TENTATIVA CODIGO MODO
     case "$lib" in
       libGL.so*) EXTRA="libgl1" ;;
       libEGL.so*) EXTRA="libegl1" ;;
-      libgtk-3*) EXTRA="libgtk-3-0t64 libgtk-3-0" ;;
+      libgtk-3*) EXTRA="libgtk-3-0t64|libgtk-3-0" ;;
       libwebkit2gtk-4.1*) EXTRA="libwebkit2gtk-4.1-0" ;;
       libwebkit2gtk-4.0*) EXTRA="libwebkit2gtk-4.0-37" ;;
-      libcurl*) EXTRA="libcurl4t64 libcurl4" ;;
-      libssl*|libcrypto*) EXTRA="libssl3t64 libssl3" ;;
-      *) EXTRA="libfuse2t64 libgl1 libegl1" ;;
+      libcurl*) EXTRA="libcurl4t64|libcurl4" ;;
+      libssl*|libcrypto*) EXTRA="libssl3t64|libssl3" ;;
+      *) EXTRA="libfuse2t64|libfuse2;libgl1;libegl1" ;;
     esac
   elif grep -qiE 'permission denied' "$arq" 2>/dev/null; then
     MOTIVO="O sistema negou permissão para executar o Bambu (pasta sem permissão de execução)."

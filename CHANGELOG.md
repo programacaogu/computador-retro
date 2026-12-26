@@ -1,5 +1,21 @@
 # Novidades do Computador Retrô
 
+## v10.13.5 — publicado no GitHub em 2026-12-26 (relato do Gustavo 19:28)
+
+- **Loop da biblioteca do Bambu**: o botão "Instalar a biblioteca
+  que falta" abria terminal com `apt-get install -y libfuse2t64
+  libfuse2` — os dois nomes são alternativas (um não existe em
+  cada Mint), o apt derrubava a transação inteira, a tela piscava
+  e voltava o mesmo botão. Agora janela nativa com senha só em
+  memória e progresso visível: escolhe o nome que existe nesta
+  distro (apt-cache policy; grupos de alternativas também pra
+  gtk/curl/ssl), instala, verifica de verdade (dpkg-query e
+  libfuse.so.2 no ldconfig) e abre o Bambu sozinho. Falha mostra
+  o erro real do apt em português e não relança no mesmo pedido
+  sem dizer o que aconteceu. Teste Xvfb sem compositor com
+  apt/sudo stub: sucesso instala só libfuse2 e reabre; apt
+  falhando mostra o erro; nenhum candidato avisa sem instalar.
+
 ## v10.13.4 — publicado no GitHub em 2026-12-26 (relato do Gustavo 19:09)
 
 - **App Store nova com a loja do Linux**: app Retrô cara Apple
