@@ -34,10 +34,16 @@ try:
 except Exception:
     CFG, PAPEL = {}, None
 
-from macbook import agora as _agora_demo
+from macbook import agora as _agora_demo, formatar_hora
+try:
+    import usuarios as _usuarios
+except Exception:
+    _usuarios = None
 
 def _hora():
-    return _agora_demo().strftime('%H:%M')
+    # formato de Ajustes > Data e Hora (24/12h), sem segundos
+    # no relogio grande, igual ao MacBook
+    return formatar_hora(_agora_demo(), segundos=False)
 
 DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
         "sexta-feira", "sábado", "domingo"]
@@ -87,7 +93,10 @@ def widgets():
                 eventos = json.load(f)
             hoje = datetime.date.today().isoformat()
             if eventos.get(hoje):
-                linhas.append(f"Hoje: {eventos[hoje][0]}")
+                primeiro = eventos[hoje][0]
+                if isinstance(primeiro, dict):
+                    primeiro = primeiro.get("titulo") or ""
+                linhas.append(f"Hoje: {primeiro}")
         except Exception:
             pass
     return linhas
@@ -121,8 +130,12 @@ def fundo(w, h, desfocar_mais=0, escurecer_mais=0):
                           sombra.resize((w, h)))
     return img
 
-def avatar(diametro=88):
-    foto = os.path.expanduser(CFG.get("foto") or "")
+def avatar(diametro=88, usuario=None):
+    foto = ""
+    if usuario is not None and _usuarios is not None:
+        foto = _usuarios.foto_caminho(usuario)
+    if not foto:
+        foto = os.path.expanduser(CFG.get("foto") or "")
     if foto and os.path.isfile(foto) and Image:
         img = Image.open(foto).convert("RGB")
         lado = min(img.size)
@@ -134,6 +147,163 @@ def avatar(diametro=88):
         img.putalpha(mascara)
         return ImageTk.PhotoImage(img)
     return None
+
+
+# ---- vidro desenhado em PIL (cache: nada redesenha por tecla) ----
+_CACHE_VIDRO = {}
+
+
+def _rgb(cor):
+    cor = (cor or "#2f7df6").lstrip("#")
+    return tuple(int(cor[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _mistura(a, b, t):
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def _gradiente_vertical(largura, altura, topo, base):
+    faixa = Image.new("RGB", (1, altura))
+    px = faixa.load()
+    for y in range(altura):
+        px[0, y] = _mistura(topo, base, y / max(altura - 1, 1))
+    return faixa.resize((largura, altura))
+
+
+def _vidro(chave, desenhar):
+    if chave not in _CACHE_VIDRO:
+        _CACHE_VIDRO[chave] = ImageTk.PhotoImage(desenhar())
+    return _CACHE_VIDRO[chave]
+
+
+def pilula_vidro(largura, altura, estado="normal", raio=None,
+                 plano=False):
+    """Pílula Liquid Glass: gradiente, fio de luz no topo, sombra macia.
+    Devolve imagem com 10px de respiro pra sombra (centrar no canvas)."""
+    def desenhar():
+        e, pad = 3, 10
+        W, H = (largura + 2 * pad) * e, (altura + 2 * pad) * e
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        caixa = [pad * e, pad * e, W - pad * e, H - pad * e]
+        r_px = (altura // 2 if raio is None else raio) * e
+        sombra = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(sombra).rounded_rectangle(
+            [caixa[0], caixa[1] + 4 * e, caixa[2], caixa[3] + 4 * e],
+            r_px, fill=(2, 8, 18, 110))
+        img.alpha_composite(sombra.filter(ImageFilter.GaussianBlur(5 * e)))
+        if plano:
+            # interior chapado = cor exata do Entry, sem retangulo
+            cores = {"erro": (58, 36, 46), "foco": (33, 54, 82),
+                     "normal": (29, 48, 73)}
+            topo = base = cores.get(estado, cores["normal"])
+            borda = ((255, 150, 140, 220) if estado == "erro" else
+                     (190, 220, 255, 235) if estado == "foco" else
+                     (150, 190, 235, 190))
+        elif estado == "erro":
+            topo, base, borda = (74, 42, 52), (46, 28, 40), (255, 150, 140, 220)
+        elif estado == "foco":
+            topo, base, borda = (44, 66, 102), (26, 42, 68), (190, 220, 255, 235)
+        else:
+            topo, base, borda = (38, 58, 90), (24, 40, 64), (150, 190, 235, 190)
+        corpo = _gradiente_vertical(W, H, topo, base).convert("RGBA")
+        corpo.putalpha(232)
+        mascara = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(mascara).rounded_rectangle(caixa, r_px, fill=255)
+        img.paste(corpo, (0, 0), mascara)
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle(caixa, r_px, outline=borda, width=e)
+        # fio de luz só no topo, como vidro (sem gloss velho)
+        if r_px >= altura * e // 2:
+            d.arc([caixa[0] + e, caixa[1] + e, caixa[2] - e, caixa[3] - e],
+                  195, 345, fill=(255, 255, 255, 90), width=e)
+        else:
+            d.line([caixa[0] + r_px, caixa[1] + e,
+                    caixa[2] - r_px, caixa[1] + e],
+                   fill=(255, 255, 255, 70), width=e)
+        return img.resize((largura + 2 * pad, altura + 2 * pad),
+                          Image.LANCZOS)
+    return _vidro(("pilula", largura, altura, estado, raio, plano),
+                  desenhar)
+
+
+def disco_vidro(raio, estado="normal"):
+    """Tecla redonda de vidro do teclado numérico (3 estados em cache)."""
+    def desenhar():
+        e, pad = 3, 8
+        lado = (raio * 2 + 2 * pad) * e
+        img = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
+        caixa = [pad * e, pad * e, lado - pad * e, lado - pad * e]
+        sombra = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
+        ImageDraw.Draw(sombra).ellipse(
+            [caixa[0], caixa[1] + 3 * e, caixa[2], caixa[3] + 3 * e],
+            fill=(2, 8, 18, 100))
+        img.alpha_composite(sombra.filter(ImageFilter.GaussianBlur(4 * e)))
+        if estado == "apertado":
+            topo, base, borda = (96, 140, 200), (62, 98, 152), (210, 232, 255, 240)
+        elif estado == "hover":
+            topo, base, borda = (58, 86, 128), (38, 60, 94), (190, 220, 255, 230)
+        else:
+            topo, base, borda = (46, 70, 108), (30, 48, 76), (150, 190, 235, 185)
+        corpo = _gradiente_vertical(lado, lado, topo, base).convert("RGBA")
+        corpo.putalpha(228)
+        mascara = Image.new("L", (lado, lado), 0)
+        ImageDraw.Draw(mascara).ellipse(caixa, fill=255)
+        img.paste(corpo, (0, 0), mascara)
+        d = ImageDraw.Draw(img)
+        d.ellipse(caixa, outline=borda, width=e)
+        d.arc([caixa[0] + e, caixa[1] + e, caixa[2] - e, caixa[3] - e],
+              200, 340, fill=(255, 255, 255, 85), width=e)
+        return img.resize((raio * 2 + 2 * pad, raio * 2 + 2 * pad),
+                          Image.LANCZOS)
+    return _vidro(("disco", raio, estado), desenhar)
+
+
+def avatar_pessoa(cor, diametro):
+    """Avatar sem foto: pessoa desenhada (cabeça + ombros), SEM inicial,
+    igual aos Ajustes. Gradiente da cor do usuário + anel fino + sombra."""
+    def desenhar():
+        e, pad = 3, 10
+        lado = (diametro + 2 * pad) * e
+        img = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
+        caixa = [pad * e, pad * e, lado - pad * e, lado - pad * e]
+        sombra = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
+        ImageDraw.Draw(sombra).ellipse(
+            [caixa[0], caixa[1] + 5 * e, caixa[2], caixa[3] + 5 * e],
+            fill=(2, 8, 18, 120))
+        img.alpha_composite(sombra.filter(ImageFilter.GaussianBlur(6 * e)))
+        base = _rgb(cor)
+        corpo = _gradiente_vertical(
+            lado, lado, _mistura(base, (255, 255, 255), 0.28),
+            _mistura(base, (0, 0, 0), 0.18)).convert("RGBA")
+        mascara = Image.new("L", (lado, lado), 0)
+        ImageDraw.Draw(mascara).ellipse(caixa, fill=255)
+        img.paste(corpo, (0, 0), mascara)
+        # pessoa branca suave recortada pelo círculo
+        pessoa = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
+        dp = ImageDraw.Draw(pessoa)
+        cx = lado / 2
+        r_cabeca = diametro * e * 0.19
+        cy_cabeca = pad * e + diametro * e * 0.38
+        dp.ellipse([cx - r_cabeca, cy_cabeca - r_cabeca,
+                    cx + r_cabeca, cy_cabeca + r_cabeca],
+                   fill=(255, 255, 255, 242))
+        dp.ellipse([cx - diametro * e * 0.34,
+                    pad * e + diametro * e * 0.60,
+                    cx + diametro * e * 0.34,
+                    pad * e + diametro * e * 1.22],
+                   fill=(255, 255, 255, 242))
+        pessoa.putalpha(Image.composite(
+            pessoa.getchannel("A"), Image.new("L", (lado, lado), 0),
+            mascara))
+        img.alpha_composite(pessoa)
+        d = ImageDraw.Draw(img)
+        d.ellipse(caixa, outline=(255, 255, 255, 215), width=2 * e)
+        d.arc([caixa[0] + 2 * e, caixa[1] + 2 * e,
+               caixa[2] - 2 * e, caixa[3] - 2 * e],
+              200, 340, fill=(255, 255, 255, 70), width=e)
+        return img.resize((diametro + 2 * pad, diametro + 2 * pad),
+                          Image.LANCZOS)
+    return _vidro(("avatar", cor, diametro), desenhar)
 
 
 def main():
@@ -154,52 +324,106 @@ def main():
                        bg="#06121f")
     canvas.pack(fill="both", expand=True)
     refs = []
+    fundos = {}  # fundo desfocado em cache: Esc/trocar usuário não
+    # re-desfoca 1920x1200 de novo (leve pro Core 2 Duo/UTM SE)
     estado = {"tela": "senha" if comecar_senha else "bloqueio",
-              "relogio": None, "relogio_sombra": None, "senha": None}
+              "relogio": None, "relogio_sombra": None, "senha": None,
+              "erro": None, "campo_pilula": None, "relogio_texto": ""}
+    # usuarios de verdade: quem esta selecionado na tela de senha
+    lista_usuarios = []
+    selecionado = {"id": None}
+    if _usuarios is not None:
+        try:
+            lista_usuarios = _usuarios.listar()
+            selecionado["id"] = _usuarios.atual()["id"]
+        except Exception:
+            lista_usuarios = []
+
+    def usuario_selecionado():
+        for u in lista_usuarios:
+            if u["id"] == selecionado["id"]:
+                return u
+        return lista_usuarios[0] if lista_usuarios else None
+
     nome = CFG.get("nome") or "Gustavo"
     cor = CFG.get("relogio_cor", "#ffffff")
 
     def _fundo(desfocar_mais=0, escurecer_mais=0):
-        img = fundo(w, h, desfocar_mais, escurecer_mais)
-        if img is not None:
-            photo = ImageTk.PhotoImage(img); refs.append(photo)
-            canvas.create_image(0, 0, anchor="nw", image=photo)
+        chave = (desfocar_mais, escurecer_mais)
+        if chave not in fundos:
+            img = fundo(w, h, desfocar_mais, escurecer_mais)
+            fundos[chave] = ImageTk.PhotoImage(img) if img else None
+        if fundos[chave] is not None:
+            canvas.create_image(0, 0, anchor="nw", image=fundos[chave])
+
+    def _limpar():
+        # campo antigo morre de verdade (sem fantasma/acúmulo) e as
+        # fotos da tela anterior saem da memória
+        if estado["senha"] is not None:
+            try:
+                estado["senha"].destroy()
+            except Exception:
+                pass
+            estado["senha"] = None
+        refs.clear()
+        canvas.delete("all")
 
     def desenhar_bloqueio():
         """Tela 1 (bloqueio): data, relogio, widgets. SEM avatar,
         SEM nome, SEM campo de senha — isso e a outra tela."""
-        estado["tela"] = "bloqueio"; estado["senha"] = None
-        canvas.delete("all"); _fundo()
+        estado["tela"] = "bloqueio"
+        _limpar(); _fundo()
         data = texto_data()
         if data:
-            canvas.create_text(w/2, h*0.135 + 2, text=data,
-                               fill="#0a1420",
+            # sombra macia de 1px (antes 2-3px preto duro = crescent)
+            canvas.create_text(w/2, h*0.135 + 1, text=data,
+                               fill="#16283f",
                                font=("Noto Sans", 20, "bold"))
             canvas.create_text(w/2, h*0.135, text=data, fill=cor,
                                font=("Noto Sans", 20, "bold"))
+        estado["relogio_texto"] = _hora()
         estado["relogio_sombra"] = canvas.create_text(
-            w/2, h*0.25 + 3, text=_hora(), fill="#0a1420",
-            font=fonte_relogio())
+            w/2, h*0.25 + 2, text=estado["relogio_texto"],
+            fill="#16283f", font=fonte_relogio())
         estado["relogio"] = canvas.create_text(
-            w/2, h*0.25, text=_hora(), fill=cor, font=fonte_relogio())
+            w/2, h*0.25, text=estado["relogio_texto"], fill=cor,
+            font=fonte_relogio())
         linhas = widgets()
         if linhas:
-            largura, altura = 460, 34 * len(linhas) + 24
+            largura, altura = 460, 38 * len(linhas) + 20
             x0, y0 = w/2 - largura/2, h*0.40
-            from liquid import _rr
-            _rr(canvas, x0, y0 + 3, x0 + largura, y0 + altura + 3, 28,
-                fill="#0a1626", outline="")
-            _rr(canvas, x0, y0, x0 + largura, y0 + altura, 28,
-                fill="#243a5c", outline="#8fb3e8", width=1)
+            if Image:
+                canvas.create_image(w/2, y0 + altura/2,
+                                    image=pilula_vidro(largura, altura, raio=24))
+            else:
+                from liquid import _rr
+                _rr(canvas, x0, y0, x0 + largura, y0 + altura, 24,
+                    fill="#243a5c", outline="#8fb3e8", width=1)
             for i, linha in enumerate(linhas):
-                canvas.create_text(x0 + 26, y0 + 30 + i * 34, text=linha,
+                if i:
+                    canvas.create_line(x0 + 24, y0 + 10 + i * 38,
+                                       x0 + largura - 24, y0 + 10 + i * 38,
+                                       fill="#5b7ca8")
+                canvas.create_text(x0 + 26, y0 + 29 + i * 38, text=linha,
                                    fill="white", anchor="w",
                                    font=("Noto Sans", 15))
-        from liquid import _rr
-        _rr(canvas, w/2 - 232, h*0.86, w/2 + 232, h*0.86 + 40, 20,
-            fill="#16283f", outline="#7ea6d8", width=1)
-        canvas.create_text(w/2, h*0.86 + 20,
-                           text="Clique ou pressione Enter para desbloquear",
+        # pílula de vidro medida no texto (antes largura fixa com sobra)
+        aviso = "Clique ou pressione Enter para desbloquear"
+        try:
+            import tkinter.font as tkfont
+            largura_aviso = tkfont.Font(
+                family="Noto Sans", size=14).measure(aviso) + 52
+        except Exception:
+            largura_aviso = 464
+        if Image:
+            canvas.create_image(w/2, h*0.86 + 21,
+                                image=pilula_vidro(largura_aviso, 42))
+        else:
+            from liquid import _rr
+            _rr(canvas, w/2 - largura_aviso/2, h*0.86,
+                w/2 + largura_aviso/2, h*0.86 + 42, 21,
+                fill="#16283f", outline="#7ea6d8", width=1)
+        canvas.create_text(w/2, h*0.86 + 21, text=aviso,
                            fill="#eaf2ff", font=("Noto Sans", 14))
 
     def desenhar_senha():
@@ -207,66 +431,203 @@ def main():
         campo de senha. Nada de relogio grande aqui."""
         estado["tela"] = "senha"
         estado["relogio"] = estado["relogio_sombra"] = None
-        canvas.delete("all"); _fundo(desfocar_mais=14, escurecer_mais=0.28)
-        cx, cy, r = w/2, h*0.24, 46
-        foto = avatar(r * 2)
-        canvas.create_oval(cx-r, cy-r+5, cx+r, cy+r+5, fill="#0a1420",
-                           outline="")
+        _limpar(); _fundo(desfocar_mais=14, escurecer_mais=0.28)
+        cx, cy, r = w/2, h*0.24, 48
+        usuario = usuario_selecionado()
+        nome = usuario["nome"] if usuario else nome
+        foto = avatar(r * 2, usuario)
         if foto:
             refs.append(foto)
+            canvas.create_oval(cx-r, cy-r+4, cx+r, cy+r+4,
+                               fill="#0d1c30", outline="")
             canvas.create_image(cx, cy, image=foto)
-            canvas.create_oval(cx-r, cy-r, cx+r, cy+r, outline="white",
-                               width=2)
+            canvas.create_oval(cx-r, cy-r, cx+r, cy+r,
+                               outline="#eaf2ff", width=2)
+        elif Image:
+            # pessoa desenhada, SEM inicial (igual aos Ajustes)
+            canvas.create_image(
+                cx, cy, image=avatar_pessoa(
+                    (usuario or {}).get("cor", "#2f7df6"), r * 2))
         else:
-            canvas.create_oval(cx-r, cy-r, cx+r, cy+r, fill="#2f7df6",
-                               outline="white", width=2)
-            canvas.create_text(cx, cy, text=nome[0].upper(), fill="white",
-                               font=("Noto Sans", 46, "bold"))
-        canvas.create_text(cx, cy + r + 38, text=nome, fill="#0a1420",
+            canvas.create_oval(cx-r, cy-r, cx+r, cy+r,
+                               fill=(usuario or {}).get("cor", "#2f7df6"),
+                               outline="#eaf2ff", width=2)
+        canvas.create_text(cx, cy + r + 41, text=nome, fill="#16283f",
                            font=("Noto Sans", 25, "bold"))
-        canvas.create_text(cx, cy + r + 36, text=nome, fill="white",
+        canvas.create_text(cx, cy + r + 40, text=nome, fill="white",
                            font=("Noto Sans", 25, "bold"))
         from liquid import _rr, somente_numeros
-        _rr(canvas, cx - 130, cy + r + 58, cx + 130, cy + r + 102, 22,
-            fill="#16283f", outline="#7ea6d8", width=1)
+        # campo alinhado com a largura do teclado (256px), vidro com
+        # estado de foco/erro; o Entry mora dentro, sem canto quadrado
+        y_campo = cy + r + 88
+        if Image:
+            estado["campo_pilula"] = canvas.create_image(
+                cx, y_campo, image=pilula_vidro(256, 48, plano=True), tags="campo")
+        else:
+            estado["campo_pilula"] = None
+            _rr(canvas, cx - 128, y_campo - 24, cx + 128, y_campo + 24,
+                24, fill="#16283f", outline="#7ea6d8", width=1)
         senha = tk.Entry(root, show="●", font=("Noto Sans", 17),
-                         relief="flat", bg="#16283f", fg="white",
-                         insertbackground="white", justify="center",
-                         highlightthickness=0)
+                         relief="flat", bg="#1d3049", fg="white",
+                         insertbackground="white", insertwidth=2,
+                         justify="center", highlightthickness=0,
+                         cursor="xterm")
         somente_numeros(senha)  # so digitos 0-9, nem colando entra letra
-        canvas.create_window(cx, cy + r + 80, window=senha,
-                             width=232, height=36)
+        canvas.create_window(cx, y_campo, window=senha,
+                             width=232, height=40, tags="campo")
         estado["senha"] = senha
-        canvas.create_text(cx, cy + r + 122,
-                           text="Senha só com números",
-                           fill="#dbeafe", font=("Noto Sans", 13))
-        # teclado numerico redondinho estilo iPhone (clicavel)
+
+        def _campo_estado(nome_estado):
+            try:
+                senha.config(bg={"erro": "#3a242e", "foco": "#213652"}.get(
+                    nome_estado, "#1d3049"))
+            except Exception:
+                pass
+            if estado["campo_pilula"] is not None and Image:
+                try:
+                    canvas.itemconfigure(
+                        estado["campo_pilula"],
+                        image=pilula_vidro(256, 48, nome_estado, plano=True))
+                except Exception:
+                    pass
+        estado["campo_estado"] = _campo_estado
+        senha.bind("<FocusIn>", lambda _e: _campo_estado("foco"))
+        senha.bind("<FocusOut>", lambda _e: _campo_estado("normal"))
+        senha.bind("<Button-1>",
+                   lambda _e: senha.after(10, senha.focus_force))
+        estado["erro"] = canvas.create_text(
+            cx, cy + r + 130, text="Senha só com números",
+            fill="#dbeafe", font=("Noto Sans", 13))
+        # teclado numerico redondinho estilo iPhone (clicavel), vidro
+        # com hover/apertado em cache; ⌫ e ✓ desenhados (glifo era miudo)
         def tecla(rotulo, coluna, linha, acao):
             tx = cx + (coluna - 1) * 92
-            ty = cy + r + 172 + linha * 84
-            raio_t = 33
-            circulo = canvas.create_oval(
-                tx - raio_t, ty - raio_t, tx + raio_t, ty + raio_t,
-                fill="#22344f", outline="#7ea6d8", width=1)
-            texto_t = canvas.create_text(
-                tx, ty, text=rotulo, fill="white",
-                font=("Noto Sans", 22 if rotulo.isdigit() else 18))
+            ty = cy + r + 180 + linha * 84
+            raio_t = 36
+            if Image:
+                circulo = canvas.create_image(
+                    tx, ty, image=disco_vidro(raio_t))
+            else:
+                circulo = canvas.create_oval(
+                    tx - raio_t, ty - raio_t, tx + raio_t, ty + raio_t,
+                    fill="#22344f", outline="#7ea6d8", width=1)
+            itens = [circulo]
+            if rotulo == "apagar":
+                itens.append(canvas.create_polygon(
+                    tx - 15, ty, tx - 6, ty - 10, tx + 15, ty - 10,
+                    tx + 15, ty + 10, tx - 6, ty + 10,
+                    fill="", outline="white", width=2, joinstyle="round"))
+                itens.append(canvas.create_line(
+                    tx - 1, ty - 5, tx + 9, ty + 5, fill="white",
+                    width=2, capstyle="round"))
+                itens.append(canvas.create_line(
+                    tx + 9, ty - 5, tx - 1, ty + 5, fill="white",
+                    width=2, capstyle="round"))
+            elif rotulo == "confirmar":
+                itens.append(canvas.create_line(
+                    tx - 11, ty + 1, tx - 3, ty + 9, tx + 13, ty - 9,
+                    fill="white", width=3, capstyle="round",
+                    joinstyle="round"))
+            else:
+                itens.append(canvas.create_text(
+                    tx, ty, text=rotulo, fill="white",
+                    font=("Noto Sans", 23)))
+
+            def _trocar(nome_estado):
+                if Image:
+                    try:
+                        canvas.itemconfigure(
+                            circulo, image=disco_vidro(raio_t, nome_estado))
+                    except Exception:
+                        pass
             def apertar(_e=None):
-                canvas.itemconfigure(circulo, fill="#3d5a85")
+                _trocar("apertado")
                 acao()
-                canvas.after(140, lambda: canvas.itemconfigure(
-                    circulo, fill="#22344f"))
-                senha.focus_set()
-            canvas.tag_bind(circulo, "<Button-1>", apertar)
-            canvas.tag_bind(texto_t, "<Button-1>", apertar)
+                # ✓ certo destroi a janela: nada de focus depois disso
+                try:
+                    if not root.winfo_exists():
+                        return
+                except Exception:
+                    return
+                canvas.after(140, lambda: _trocar("normal"))
+                try:
+                    senha.focus_set()
+                except Exception:
+                    pass
+            for item in itens:
+                canvas.tag_bind(item, "<Button-1>", apertar)
+                canvas.tag_bind(item, "<Enter>", lambda _e: (
+                    _trocar("hover"),
+                    canvas.config(cursor="hand2")))
+                canvas.tag_bind(item, "<Leave>", lambda _e: (
+                    _trocar("normal"),
+                    canvas.config(cursor="left_ptr")))
         for i, digito in enumerate("123456789"):
             tecla(digito, i % 3, i // 3,
                   lambda d=digito: senha.insert("end", d))
-        tecla("⌫", 0, 3, lambda: senha.delete(
+        tecla("apagar", 0, 3, lambda: senha.delete(
             max(len(senha.get()) - 1, 0), "end"))
         tecla("0", 1, 3, lambda: senha.insert("end", "0"))
-        tecla("✓", 2, 3, sair)
-        canvas.create_text(cx, h*0.95, text="Esc volta para a tela de bloqueio",
+        tecla("confirmar", 2, 3, sair)
+        if len(lista_usuarios) > 1:
+            # trocar de usuario aqui mesmo, num cartao de vidro:
+            # avatar-pessoa + nome de cada um, clicou seleciona
+            y_sel = min(max(cy + r + 180 + 3 * 84 + 86, h * 0.84),
+                        h - 96)
+            largura = len(lista_usuarios) * 116
+            if Image:
+                canvas.create_image(
+                    cx, y_sel - 4,
+                    image=pilula_vidro(max(largura + 44, 300), 148, raio=24))
+            canvas.create_text(cx, y_sel - 56, text="Entrar como",
+                               fill="#dbeafe", font=("Noto Sans", 13))
+            for i, u in enumerate(lista_usuarios):
+                ux = cx - largura / 2 + 58 + i * 116
+                escolhido = u["id"] == selecionado["id"]
+                foto_u = avatar(54, u)
+                if foto_u:
+                    refs.append(foto_u)
+                    circulo = canvas.create_image(ux, y_sel, image=foto_u)
+                    anel = canvas.create_oval(
+                        ux - 28, y_sel - 28, ux + 28, y_sel + 28,
+                        outline="white" if escolhido else "#7ea6d8",
+                        width=3 if escolhido else 1)
+                    itens = [circulo, anel]
+                elif Image:
+                    circulo = canvas.create_image(
+                        ux, y_sel,
+                        image=avatar_pessoa(u.get("cor", "#2f7df6"), 54))
+                    itens = [circulo]
+                    if escolhido:
+                        itens.append(canvas.create_oval(
+                            ux - 31, y_sel - 31, ux + 31, y_sel + 31,
+                            outline="white", width=3))
+                else:
+                    circulo = canvas.create_oval(
+                        ux - 27, y_sel - 27, ux + 27, y_sel + 27,
+                        fill=u.get("cor", "#2f7df6"),
+                        outline="white" if escolhido else "#7ea6d8",
+                        width=3 if escolhido else 1)
+                    itens = [circulo]
+                rotulo = canvas.create_text(
+                    ux, y_sel + 46, text=u["nome"],
+                    fill="white" if escolhido else "#b9c9de",
+                    font=("Noto Sans", 13,
+                          "bold" if escolhido else "normal"))
+                itens.append(rotulo)
+                def escolher(_e=None, uid=u["id"]):
+                    selecionado["id"] = uid
+                    desenhar_senha()
+                for item in itens:
+                    canvas.tag_bind(item, "<Button-1>", escolher)
+                    canvas.tag_bind(
+                        item, "<Enter>",
+                        lambda _e: canvas.config(cursor="hand2"))
+                    canvas.tag_bind(
+                        item, "<Leave>",
+                        lambda _e: canvas.config(cursor="left_ptr"))
+        canvas.create_text(cx, h*0.95,
+                           text="Esc volta para a tela de bloqueio",
                            fill="#b9c9de", font=("Noto Sans", 12))
         senha.focus_set()
         senha.bind("<Return>", lambda e: sair())
@@ -281,18 +642,52 @@ def main():
             root.update(); time.sleep(0.022)
         desenhar_senha()
 
-    def sair(_e=None):
+    def sair(_e=None, verificar=True):
+        if verificar and _usuarios is not None and lista_usuarios:
+            usuario = usuario_selecionado()
+            digitada = estado["senha"].get() if estado["senha"] else ""
+            if not _usuarios.verificar(usuario["id"], digitada):
+                if estado["erro"]:
+                    canvas.itemconfigure(
+                        estado["erro"], text="Senha incorreta",
+                        fill="#ffb3ab")
+                # erro visivel: campo vermelho e tremidinha curta,
+                # volta exato pro lugar (so visual)
+                if estado.get("campo_estado"):
+                    estado["campo_estado"]("erro")
+                for dx in (-8, 8, -6, 6, -3, 3, 0):
+                    canvas.move("campo", dx, 0)
+                    root.update(); time.sleep(0.03)
+                    canvas.move("campo", -dx, 0)
+                if estado.get("campo_estado"):
+                    estado["campo_estado"]("foco")
+                if estado["senha"]:
+                    estado["senha"].delete(0, "end")
+                    estado["senha"].focus_set()
+                return
+            if usuario["id"] != _usuarios.atual()["id"]:
+                # entra como o outro: guarda as coisas do atual e
+                # traz as dele antes de abrir a area de trabalho
+                try:
+                    _usuarios.trocar(usuario["id"], digitada)
+                except ValueError:
+                    return
         try:
             for a in [0.85, 0.65, 0.45, 0.25, 0.1]:
                 root.attributes("-alpha", a); root.update(); time.sleep(0.05)
         except Exception:
             pass
         root.destroy()
+        os._exit(0)
 
     def tick():
+        # so redesenha quando o minuto vira (nada por segundo)
         if estado["relogio"]:
-            canvas.itemconfigure(estado["relogio"], text=_hora())
-            canvas.itemconfigure(estado["relogio_sombra"], text=_hora())
+            agora = _hora()
+            if agora != estado["relogio_texto"]:
+                estado["relogio_texto"] = agora
+                canvas.itemconfigure(estado["relogio"], text=agora)
+                canvas.itemconfigure(estado["relogio_sombra"], text=agora)
         root.after(1000, tick)
 
     def clique(_e=None):
@@ -315,7 +710,7 @@ def main():
         desenhar_bloqueio()
     tick()
     if demo:
-        root.after(int(demo * 1000), sair)
+        root.after(int(demo * 1000), lambda: sair(verificar=False))
     root.mainloop()
 
 if __name__ == "__main__":
