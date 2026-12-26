@@ -146,9 +146,115 @@ def exportar_app(codigo, por_na_dock=False):
     return registro
 
 
+# ------------------------------------------------------------------
+# IA (Skydive) dentro do Muft: gerar codigo e pedir ajuda.
+# Com chave configurada (Configurar Muse), a pergunta vai pra IA
+# na nuvem de verdade; sem chave/sem internet, aviso honesto —
+# nunca modelo pronto se passando por IA.
+# ------------------------------------------------------------------
+SISTEMA_MUFT = (
+    "Você é o Muse, agente do Computador Retrô do Gustavo, e "
+    "programa em Muft, a linguagem própria dele (português simples). "
+    "Sintaxe do Muft: app \"Nome\" / cor \"#0071e3\" / variavel "
+    "pontos = 0 / variavel frutas = [\"maçã\", \"banana\"] / "
+    "tela \"Início\" { texto \"Olá\" grande; texto \"Pontos: "
+    "{pontos}\"; botao \"Clicar\" ao clicar { pontos = pontos + 1; "
+    "mostrar \"oi\" }; campo nome \"Seu nome\"; se pontos == 5 "
+    "entao { mostrar \"meta\" } senao { mostrar \"segue\" }; "
+    "repita 3 vezes { mostrar \"oi\" }; para cada fruta em frutas "
+    "{ texto fruta }; ir para \"Outra\" }. Uma instrução por linha, "
+    "blocos com { }. Nada de rede/arquivo/terminal: app Muft só "
+    "mostra tela, botão, campo, variável, lista e mensagem. "
+    "Exemplo válido:\n" + CODIGO_NOVO)
+
+
+def _extrair_codigo_muft(resposta):
+    """Codigo da resposta da IA: bloco ``` se houver, senao o texto
+    a partir do app \"...\". Devolve codigo validado ou None."""
+    m = re.search(r"```(?:muft)?\s*(.*?)```", resposta, re.S)
+    codigo = (m.group(1) if m else resposta).strip()
+    i = codigo.find('app "')
+    if i > 0:
+        codigo = codigo[i:]
+    if not codigo.startswith('app "'):
+        return None
+    try:
+        muft.carregar(codigo)
+    except Exception:
+        return None
+    return codigo
+
+
+def gerar_codigo_com_ia(pedido, codigo_atual=""):
+    """Pede codigo Muft pra IA. Devolve (codigo|None, mensagem).
+    Sem IA: (None, aviso honesto). Codigo invalido nao entra."""
+    import ias_nuvem
+    texto = (f"Pedido do Gustavo: {pedido}\n"
+             + (f"Código atual no editor:\n{codigo_atual}\n"
+                if codigo_atual.strip() else "")
+             + "Responda SÓ com o código Muft completo e válido, "
+               "sem explicação fora do código.")
+    resposta, provedor, avisos, motivo = ias_nuvem.perguntar(
+        texto, sistema=SISTEMA_MUFT, timeout=60)
+    if motivo == "sem_chave":
+        return None, ("Sem IA configurada, não consigo gerar código "
+                      "do seu jeito — e não vou fingir. Aperta "
+                      "Configurar IA, cola uma chave grátis e salva. "
+                      "As lições e exemplos seguem funcionando sem IA.")
+    if motivo == "falhou":
+        return None, ("Sua IA está configurada, mas não respondeu "
+                      "agora (" + " ".join(avisos) + "). Confere a "
+                      "internet/chave e tenta de novo; não inventei "
+                      "código nenhum.")
+    codigo = _extrair_codigo_muft(resposta)
+    if codigo is None:
+        return None, (f"A IA ({provedor}) respondeu, mas o código "
+                      "não passou no Muft, então não mexi no seu "
+                      "editor. Tenta pedir de novo, mais simples.")
+    return codigo, f"Código gerado pela IA ({provedor}) e conferido no Muft."
+
+
+def ajuda_com_ia(pergunta, codigo_atual=""):
+    """Explicacao/ajuda da IA sobre o codigo. (texto|None, msg)."""
+    import ias_nuvem
+    texto = (f"Pergunta do Gustavo: {pergunta}\n"
+             + (f"Código atual no editor:\n{codigo_atual}\n"
+                if codigo_atual.strip() else "")
+             + "Responda em português, curto e direto, ensinando.")
+    resposta, provedor, avisos, motivo = ias_nuvem.perguntar(
+        texto, sistema=SISTEMA_MUFT, timeout=60)
+    if motivo == "sem_chave":
+        return None, ("Sem IA configurada, não tenho quem responda "
+                      "isso de verdade. Aperta Configurar IA, cola "
+                      "uma chave grátis e salva. As lições seguem "
+                      "funcionando sem IA.")
+    if motivo == "falhou":
+        return None, ("Sua IA está configurada, mas não respondeu "
+                      "agora (" + " ".join(avisos) + ").")
+    return resposta, f"Resposta da IA ({provedor})."
+
+
 def criar_app_pelo_agente(pedido):
     """Agente/Skydive/Spotlight: 'cria um app no Muft...' cria o
-    projeto, salva, exporta e abre o Playground nele."""
+    projeto, salva, exporta e abre o Playground nele. Com IA
+    configurada, quem gera o codigo e a IA (validado no Muft);
+    sem IA, modelo pronto local — dito na resposta, sem fingir."""
+    # IA configurada gera o codigo do pedido (validado); sem IA
+    # ou se ela falhar, cai no modelo pronto dizendo isso
+    codigo_ia, msg_ia = gerar_codigo_com_ia(pedido)
+    if codigo_ia:
+        nome = muft.carregar(codigo_ia).nome
+        salvar_projeto(nome, codigo_ia)
+        exportar_app(codigo_ia)
+        subprocess.Popen(
+            [sys.executable,
+             os.path.join(PROJ, "apps/muft_playground.py"),
+             "--projeto", nome],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)
+        return (f"{msg_ia} Criei o app {nome} no Muft Playground, "
+                "já exportado pra Biblioteca e pro Launcher. Abri "
+                "o Playground pra você mexer e apertar Executar.")
     s = sem_acento(pedido)
     escolhido = None
     for chave, exemplo_id in (("quiz", "quiz"), ("pergunta", "quiz"),
@@ -177,7 +283,8 @@ def criar_app_pelo_agente(pedido):
          "--projeto", nome],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True)
-    return (f"Criei o app {nome} no Muft Playground, já exportado "
+    return (f"Criei o app {nome} no Muft Playground com um modelo "
+            "pronto local (sem IA: " + msg_ia + ") Já exportado "
             "pra Biblioteca e pro Launcher. Abri o Playground pra "
             "você mexer no código e apertar Executar.")
 
@@ -810,6 +917,125 @@ def app_playground(projeto_inicial=None):
                     cor=ROXO).pack(padx=22, anchor="w")
         tk.Frame(lat, bg="#f6f6fa", height=20).pack()
 
+    def pedir_ajuda_ia():
+        """Skydive dentro do Muft: gerar codigo / explicar, via IA
+        na nuvem configurada. Sem chave: aviso + Configurar IA."""
+        import threading
+        import ias_nuvem
+        janela_ia = tk.Toplevel(r)
+        janela_ia.title("Ajuda da IA (Skydive)")
+        janela_ia.configure(bg=FUNDO, cursor="arrow")
+        janela_ia.geometry("720x560")
+        janela_ia.transient(r)
+        est = ias_nuvem.estado()
+        tk.Label(janela_ia, text="Ajuda da IA (Skydive)",
+                 font=("Noto Sans", 20, "bold"), bg=FUNDO,
+                 fg=TEXTO).pack(anchor="w", padx=22, pady=(18, 2))
+        tk.Label(janela_ia, wraplength=660, justify="left",
+                 font=("Noto Sans", 12), bg=FUNDO,
+                 fg=VERDE if est["configurada"] else "#d70015",
+                 text=("IA na nuvem: "
+                       + " → ".join(est["provedores"])
+                       if est["configurada"] else
+                       "Sem IA configurada: sem chave eu não gero "
+                       "nem explico de verdade. Aperta Configurar "
+                       "IA, cola uma chave grátis e salva.")
+                 ).pack(anchor="w", padx=22)
+        campo = tk.Entry(janela_ia, font=("Noto Sans", 13),
+                         relief="flat", bg="white", fg=TEXTO,
+                         highlightthickness=1,
+                         highlightbackground=BORDA,
+                         highlightcolor=AZUL, cursor="xterm")
+        campo.pack(fill="x", padx=22, pady=(14, 4), ipady=8)
+        campo.insert(0, "cria um app de lista de compras")
+        tk.Label(janela_ia, wraplength=660, justify="left",
+                 font=("Noto Sans", 11), bg=FUNDO, fg=TEXTO2,
+                 text="Ex.: cria um app de quiz · adiciona um "
+                      "contador no meu código · explica o que é "
+                      "variavel · por que meu código deu erro?"
+                 ).pack(anchor="w", padx=22)
+        resposta = tk.Text(janela_ia, font=("Noto Sans", 12),
+                           bg="white", fg=TEXTO, relief="flat",
+                           highlightthickness=1,
+                           highlightbackground=BORDA, wrap="word",
+                           padx=12, pady=10, cursor="arrow")
+        # botoes fixos embaixo ANTES da resposta expansivel, senao
+        # o pack espreme a fileira pra fora da janela (foto 1822)
+        botoes_ia = tk.Frame(janela_ia, bg=FUNDO, cursor="arrow")
+        botoes_ia.pack(side="bottom", pady=(0, 18))
+        resposta.pack(fill="both", expand=True, padx=22, pady=12)
+        resposta.insert("end", "A resposta da IA aparece aqui.")
+        resposta.config(state="disabled")
+        ocupado = [False]
+
+        def mostrar(texto):
+            resposta.config(state="normal")
+            resposta.delete("1.0", "end")
+            resposta.insert("end", texto)
+            resposta.config(state="disabled")
+
+        def chamar(gerar):
+            if ocupado[0]:
+                return
+            pedido = campo.get().strip()
+            if not pedido:
+                mostrar("Escreve o pedido primeiro.")
+                return
+            ocupado[0] = True
+            mostrar("Perguntando pra IA…")
+            codigo = codigo_atual()
+            resultado = []
+
+            def trabalho():
+                if gerar:
+                    resultado.append(
+                        gerar_codigo_com_ia(pedido, codigo))
+                else:
+                    resultado.append(ajuda_com_ia(pedido, codigo))
+
+            def conferir():
+                if not resultado:
+                    janela_ia.after(150, conferir)
+                    return
+                ocupado[0] = False
+                conteudo, mensagem = resultado[0]
+                if gerar and conteudo:
+                    # so entra codigo validado; Ctrl+Z desfaz
+                    editor.delete("1.0", "end")
+                    editor.insert("1.0", conteudo)
+                    colorir()
+                    executar()
+                    mostrar(mensagem + "\n\nCódigo colocado no "
+                            "editor e rodando na prévia. Ctrl+Z "
+                            "volta pro código anterior.")
+                    status.config(text=mensagem, fg="#248a3d")
+                elif conteudo:
+                    mostrar(mensagem + "\n\n" + conteudo)
+                else:
+                    mostrar(mensagem)
+
+            threading.Thread(target=trabalho, daemon=True).start()
+            janela_ia.after(150, conferir)
+
+        BotaoPilula(botoes_ia, FUNDO, "Gerar código no editor",
+                    lambda: chamar(True), cor=ROXO,
+                    fonte=("Noto Sans", 12, "bold")).pack(
+                        side="left", padx=3)
+        BotaoPilula(botoes_ia, FUNDO, "Só explicar",
+                    lambda: chamar(False), cor=AZUL,
+                    fonte=("Noto Sans", 12, "bold")).pack(
+                        side="left", padx=3)
+        BotaoPilula(botoes_ia, FUNDO, "Configurar IA",
+                    ias_nuvem.abrir_configurar, cor="#e8e8ed",
+                    fg=TEXTO,
+                    fonte=("Noto Sans", 12, "bold")).pack(
+                        side="left", padx=3)
+        campo.bind("<Return>", lambda e: chamar(True))
+        janela_ia.bind("<Escape>", lambda e: janela_ia.destroy())
+        janela_ia.after(120, lambda: (janela_ia.focus_force(),
+                                      campo.focus_force(),
+                                      campo.selection_range(0, "end")))
+
     # rotulos curtos: os longos estouravam a largura e o ultimo
     # cortava na borda da janela ("Exportar pra Doc")
     _fonte_botao = ("Noto Sans", 12, "bold")
@@ -819,6 +1045,9 @@ def app_playground(projeto_inicial=None):
     BotaoPilula(botoes_topo, FUNDO, "Verificar", verificar,
                 cor=ROXO, fonte=_fonte_botao).pack(
                     side="left", padx=3)
+    BotaoPilula(botoes_topo, FUNDO, "Ajuda IA", pedir_ajuda_ia,
+                cor="#5e5ce6", fonte=_fonte_botao).pack(
+                    side="left", padx=3)
     BotaoPilula(botoes_topo, FUNDO, "Salvar", salvar,
                 cor="#e8e8ed", fg=TEXTO, fonte=_fonte_botao).pack(
                     side="left", padx=3)
@@ -826,7 +1055,9 @@ def app_playground(projeto_inicial=None):
                 lambda: exportar(False),
                 cor=AZUL, fonte=_fonte_botao).pack(
                     side="left", padx=3)
-    BotaoPilula(botoes_topo, FUNDO, "Exportar pra Dock",
+    # rotulo encurtado: com o Ajuda IA o topo estourava e este
+    # cortava na borda (foto skydive-ia-1822)
+    BotaoPilula(botoes_topo, FUNDO, "Exportar Dock",
                 lambda: exportar(True),
                 cor="#e8e8ed", fg=TEXTO, fonte=_fonte_botao).pack(
                     side="left", padx=3)

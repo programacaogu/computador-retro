@@ -358,13 +358,27 @@ check:checked, radio:checked { background: #0071e3; color: #ffffff; }
           "[Desktop Entry]\nType=Application\nName=Barra de menus MacBook\n"
           f"Exec={INICIAR} 1 barra-menus -- python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/barra_menus.py\"\n"
           "X-GNOME-Autostart-enabled=true\n")
+    # Painel do Mint NAO roda na sessao Retro (2026-12-26 18:22:
+    # "mouse embaixo levanta uma segunda dock"). O jeito antigo
+    # (autohide-behavior=2 + size=28) e justamente "esconde e
+    # levanta no hover da borda" -- a borda da Dock. Agora quem
+    # cuida e pc/painel-mint.sh: mascara de autostart persistida
+    # (abaixo, vale ja no proximo login mesmo antes do autostart
+    # rodar), xfce4-panel --quit limpo (kill faz o session
+    # manager relancar) e vigia leve contra ressurreicao.
+    # Sair do Computador Retro (painel-mint.sh restaurar) tira a
+    # mascara e sobe o painel de volta.
+    write(".config/autostart/xfce4-panel.desktop",
+          "[Desktop Entry]\nType=Application\n"
+          "Name=Painel do Mint (desligado pelo Computador Retrô)\n"
+          "Comment=Na sessão Retrô quem fica embaixo é a Dock; "
+          "o painel volta pelo Sair do Computador Retrô\n"
+          "Exec=xfce4-panel\nHidden=true\n"
+          "X-GNOME-Autostart-enabled=false\n")
     write(".config/autostart/painel-escondido.desktop",
-          "[Desktop Entry]\nType=Application\nName=Painel antigo escondido\n"
-          + exec_auto(1, "painel-escondido", "sh -c \"xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior -n -t int -s 2 2>/dev/null; " +
-          "xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 28 2>/dev/null; "
-          "xfconf-query -c xfce4-notifyd -p /theme -n -t string -s Default 2>/dev/null; "
-          "xfconf-query -c xfce4-notifyd -p /initial-opacity -n -t double -s 0.97 2>/dev/null; "
-          "xfconf-query -c xfce4-notifyd -p /notify-location -n -t int -s 3 2>/dev/null\"\n")
+          "[Desktop Entry]\nType=Application\nName=Painel do Mint desligado\n"
+          + exec_auto(1, "painel-escondido",
+                      f"sh \"{PROJ}/pc/painel-mint.sh\" vigiar")
           + "X-GNOME-Autostart-enabled=true\n")
     # Terminal com cara de MacBook: vidro escuro arredondado, sem menu antigo
     write(".config/xfce4/terminal/terminalrc",

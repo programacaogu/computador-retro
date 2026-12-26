@@ -26,7 +26,48 @@ export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=,winemenubuilder.exe
 export WINEDEBUG="${WINEDEBUG:--all}"
 mkdir -p "$WINEPREFIX"
 
-if ! command -v wine >/dev/null 2>&1 && ! command -v box64 >/dev/null 2>&1; then
+ext="${ARQUIVO##*.}"
+ext="${ext,,}"
+
+# Maquina do PE lida uma vez (od, sem python3): 332 = 0x14c,
+# instalador/programa 32-bit, que precisa do wine32. Sem ele o
+# wine64 sozinho nao abre a maioria dos instaladores (NSIS/Inno,
+# ex. Bambu Studio) -- suporte incompleto conta como faltando.
+MAQUINA=""
+if [ "$ext" = "exe" ] && command -v od >/dev/null 2>&1; then
+  PE_OFF="$(od -An -tu4 -j 60 -N 4 "$ARQUIVO" 2>/dev/null)"
+  PE_OFF="${PE_OFF//[[:space:]]/}"
+  case "$PE_OFF" in
+    ''|*[!0-9]*) PE_OFF="" ;;
+  esac
+  if [ -n "$PE_OFF" ] && [ "$PE_OFF" -lt 1048576 ]; then
+    MAQUINA="$(od -An -tu2 -j $((PE_OFF + 4)) -N 2 "$ARQUIVO" 2>/dev/null)"
+    MAQUINA="${MAQUINA//[[:space:]]/}"
+  fi
+fi
+
+TEM_WINE=0
+if command -v wine >/dev/null 2>&1 || command -v wine64 >/dev/null 2>&1 \
+   || [ -x /usr/lib/wine/wine64 ]; then
+  TEM_WINE=1
+fi
+if [ "$MAQUINA" = "332" ] && ! command -v wine >/dev/null 2>&1 \
+   && [ "$(uname -m)" != "aarch64" ] && [ "$(uname -m)" != "arm64" ]; then
+  TEM_WINE=0
+fi
+
+# Sem Wine (ou sem a parte 32-bit): NUNCA silencio. Antes isto
+# so escrevia num terminal que o duplo clique nao tem e saia --
+# o clique parecia proibido (relato 2026-12-26 18:22). Agora
+# abre a janela nativa que oferece instalar em 1 clique (senha
+# do Mint + progresso) e depois abre este mesmo .exe.
+if [ "$TEM_WINE" = "0" ]; then
+  if [ -n "${DISPLAY:-}" ] \
+     && [ -z "${COMPUTADOR_RETRO_EXE_SEM_JANELA:-}" ] \
+     && command -v python3 >/dev/null 2>&1 \
+     && [ -f "$DIR/apps/exe_nativo.py" ]; then
+    exec python3 "$DIR/apps/exe_nativo.py" "$ARQUIVO" "${@:2}"
+  fi
   echo "O suporte a .exe ainda não está instalado."
   echo "Abra Ajustes > Programas de Windows (.exe) e toque em"
   echo "\"Instalar suporte a .exe\", ou rode: $DIR/instalar-exe.sh"
@@ -70,8 +111,6 @@ then
   python3 "$DIR/enxugar-prefixo-exe.py" "$WINEPREFIX" || true
 fi
 
-ext="${ARQUIVO##*.}"
-ext="${ext,,}"
 ARQ="$(uname -m)"
 
 # .exe comprimido pelo guardiao de memoria (parado, sem
@@ -102,28 +141,16 @@ if [ "$ARQ" = "aarch64" ] || [ "$ARQ" = "arm64" ]; then
 fi
 
 # Detalhe importante: .exe 64-bit abre com o wine64; instalador
-# 32-bit (a maioria) precisa do wine32. Escolhe pelo cabeçalho PE,
-# lido com od (sem subir um python3 a cada clique).
+# 32-bit (a maioria) precisa do wine32. A maquina do PE ja foi
+# lida la em cima (MAQUINA; 332 = 32-bit).
 WINE=wine
 if command -v wine64 >/dev/null 2>&1; then
   WINE=wine64
 elif [ -x /usr/lib/wine/wine64 ]; then
   WINE=/usr/lib/wine/wine64
 fi
-if command -v od >/dev/null 2>&1; then
-  PE_OFF="$(od -An -tu4 -j 60 -N 4 "$ARQUIVO" 2>/dev/null)"
-  PE_OFF="${PE_OFF//[[:space:]]/}"
-  case "$PE_OFF" in
-    ''|*[!0-9]*) PE_OFF="" ;;
-  esac
-  if [ -n "$PE_OFF" ] && [ "$PE_OFF" -lt 1048576 ]; then
-    MAQUINA="$(od -An -tu2 -j $((PE_OFF + 4)) -N 2 "$ARQUIVO" 2>/dev/null)"
-    MAQUINA="${MAQUINA//[[:space:]]/}"
-    # 332 = 0x14c, Intel 386: instalador/programa 32-bit.
-    if [ "$MAQUINA" = "332" ] && command -v wine >/dev/null 2>&1; then
-      WINE=wine
-    fi
-  fi
+if [ "$MAQUINA" = "332" ] && command -v wine >/dev/null 2>&1; then
+  WINE=wine
 fi
 
 # Servidor persistente: sobe antes do programa (se já estiver de
@@ -152,5 +179,8 @@ fi
 
 if [ "$ext" = "msi" ]; then
   exec "$WINE" msiexec /i "$ARQUIVO" "${@:2}"
+fi
+if [ "$ext" = "bat" ] || [ "$ext" = "cmd" ]; then
+  exec "$WINE" cmd /c "$ARQUIVO" "${@:2}"
 fi
 exec "$WINE" "$ARQUIVO" "${@:2}"

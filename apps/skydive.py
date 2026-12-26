@@ -182,6 +182,13 @@ class Skydive:
         self.estado = c.create_text(48, 56, anchor="w", fill=SUAVE,
                                     font=("Noto Sans", 11),
                                     text="Vendo a tela · pronto")
+        # estado da IA + 1 clique pro Configurar Muse (2026-12-26:
+        # sem isso o Gustavo nao sabia que faltava chave, e a
+        # resposta enlatada parecia "Skydive sem IA")
+        self.estado_ia = c.create_text(48, 76, anchor="w", fill=SUAVE,
+                                       font=("Noto Sans", 10),
+                                       text="")
+        self.btn_config_ia = None  # criado apos _botao existir
         # fechar: circulo discreto com X desenhado (antes nao havia
         # como fechar a pilula, nem Esc fechava)
         self._fechar_id = c.create_oval(268, 17, 294, 43,
@@ -259,6 +266,11 @@ class Skydive:
                                      VERMELHO, "#ffffff",
                                      self.parar_agora)
         self.btn_confirmar = None
+        self.btn_config_ia = self._botao(48, 88, 168, "Configurar IA",
+                                         "#24374d", TEXTO,
+                                         self.abrir_config_ia,
+                                         fundo_canvas="#16283a")
+        self._atualizar_estado_ia()
 
         # arrastar a pilula pelo cabecalho (sem roubar o clique do
         # fechar nem da miniatura)
@@ -274,13 +286,15 @@ class Skydive:
         if comando_inicial:
             self.r.after(700, self.executar)
 
-    def _botao(self, x, y, largura, texto, fundo, fg, comando):
+    def _botao(self, x, y, largura, texto, fundo, fg, comando,
+               fundo_canvas=None):
         """Pilula de vidro desenhada (antes: botao quadrado do Tk).
-        Hover clareia, apertar escurece e encolhe o miolo."""
+        Hover clareia, apertar escurece e encolhe o miolo.
+        fundo_canvas: cor do degrade atras (cantos do canvas)."""
         altura = 32
         btn = tk.Canvas(self.r, width=largura, height=altura, bd=0,
-                        bg=FUNDO, highlightthickness=0,
-                        cursor="hand2")
+                        bg=fundo_canvas or FUNDO,
+                        highlightthickness=0, cursor="hand2")
         btn.place(x=x, y=y, width=largura, height=altura)
         estado = {"fundo": fundo, "texto": texto, "hover": False,
                   "apertado": False, "imgs": {}}
@@ -479,6 +493,41 @@ class Skydive:
         threading.Thread(target=self._trabalhar,
                          args=(pedido, confirmar), daemon=True).start()
 
+    # ---------- IA de verdade (nuvem configuravel) ----------
+    def abrir_config_ia(self):
+        try:
+            import ias_nuvem
+            ias_nuvem.abrir_configurar()
+            self._mostrar(
+                "Abri o Configurar Muse: pega uma chave grátis "
+                "(botão Pegar chave grátis), cola no cartão do "
+                "provedor e aperta Salvar fila de IAs. Depois volta "
+                "aqui e pede de novo — sem reiniciar nada.")
+        except Exception as e:
+            self._mostrar(f"Não consegui abrir o Configurar Muse "
+                          f"({type(e).__name__}: {e}).")
+
+    def _atualizar_estado_ia(self):
+        try:
+            import ias_nuvem
+            est = ias_nuvem.estado()
+        except Exception:
+            est = {"configurada": False, "provedores": []}
+        if est["configurada"]:
+            texto = "IA na nuvem: " + " → ".join(est["provedores"])
+            cor = VERDE
+        else:
+            texto = "Sem IA configurada · ações locais ok"
+            cor = LARANJA
+        self.canvas.itemconfig(self.estado_ia, text=texto, fill=cor)
+        if self.btn_config_ia is not None:
+            estado_btn = self.btn_config_ia._estado_botao
+            estado_btn["fundo"] = "#24374d" if est["configurada"] \
+                else AZUL
+            estado_btn["texto"] = "Configurar IA"
+            self.btn_config_ia._redesenhar()
+        return est
+
     def _trabalhar(self, pedido, confirmar):
         try:
             import agente
@@ -486,14 +535,35 @@ class Skydive:
             def progresso(titulo, estado, resultado=""):
                 self.fila.put(("passo", titulo, estado, resultado))
 
+            # 1) acao local real (abre app, clica, cria, calcula...)
             resumo = agente.executar_skydive(
                 pedido, progresso=progresso,
                 parar=self.parar.is_set, confirmar=confirmar)
+            # 2) fato local (hora/data/memoria), sem IA
             if resumo is None:
-                # conversa normal: agente otimizado (cache, sem travar)
-                sys.path.insert(0, os.path.join(PROJ, "apps"))
-                import apps_v9
-                resumo = apps_v9.muse_responder(pedido)
+                resumo = agente.resposta_local(pedido)
+            # 3) conversa/pensar: IA na nuvem configurada, ou aviso
+            #    honesto do que falta. Nunca enlatado fingindo IA.
+            #    (antes caia no apps_v9.muse_responder: import
+            #    pesado no Core 2 Duo e, sem chave/sem internet,
+            #    frase pronta de "modo offline" sem botao nenhum)
+            if resumo is None:
+                import ias_nuvem
+                self.fila.put(("estado", "Perguntando pra IA…"))
+                resposta, provedor, avisos, motivo = \
+                    ias_nuvem.perguntar(
+                        pedido,
+                        avisar=lambda a: self.fila.put(
+                            ("acrescentar", a)))
+                if resposta:
+                    prefixo = "\n".join(avisos + [""]) if avisos else ""
+                    resumo = f"{prefixo}IA ({provedor}): {resposta}"
+                elif motivo == "sem_chave":
+                    resumo = ias_nuvem.MSG_SEM_CHAVE
+                else:
+                    detalhe = " ".join(avisos)
+                    resumo = (f"{detalhe} {ias_nuvem.MSG_FALHOU}"
+                              if detalhe else ias_nuvem.MSG_FALHOU)
             self.fila.put(("fim", resumo))
         except Exception as e:
             self.fila.put(("fim", f"Deu erro: {type(e).__name__}: {e}"))
@@ -569,6 +639,8 @@ class Skydive:
                             lambda: self.executar(confirmar=True))
                 elif tipo == "mostrar":
                     self._mostrar(item[1])
+                elif tipo == "estado":
+                    self._estado(item[1])
                 elif tipo == "voz_desligada":
                     self._atualizar_botao_voz()
                     self._estado("Vendo a tela · pronto")
@@ -578,10 +650,15 @@ class Skydive:
                     self.executar()
                 elif tipo == "fim":
                     self.trabalhando = False
+                    # chave pode ter sido salva com a pilula aberta
+                    self._atualizar_estado_ia()
                     self._estado("Ouvindo você…" if getattr(
                         self, "modo_voz", False)
                         else "Vendo a tela · pronto")
                     self._acrescentar(item[1])
+                    # le do comeco (Pedido -> resposta): rolado pro
+                    # fim, a primeira linha do aviso cortava
+                    self.passos.see("1.0")
                     self.campo.focus_set()
                     if getattr(self, "modo_voz", False):
                         threading.Thread(target=self._responder_falando,

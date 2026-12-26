@@ -20,13 +20,11 @@ python3 "$DESTINO/apps/ponte_iphone.py" --parar >/dev/null 2>&1 || true
 python3 "$DESTINO/apps/guardiao_memoria.py" --descomprimir-todos \
   2>/dev/null || true
 
-# painel do Mint de volta (o instalador tinha escondido)
-if command -v xfconf-query >/dev/null 2>&1; then
-  xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior \
-    -s 0 2>/dev/null || \
-  xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior \
-    -n -t int -s 0 2>/dev/null || true
-fi
+# painel do Mint de volta: na sessão Retrô ele nem roda
+# (máscara de autostart + --quit + vigia, pc/painel-mint.sh);
+# restaurar tira bandeira/máscara, para o vigia e sobe o
+# xfce4-panel agora, com autohide desligado e tamanho normal.
+sh "$DESTINO/pc/painel-mint.sh" restaurar || true
 
 echo "Camada fechada. Você está no desktop normal do Mint."
 echo "Pra abrir de novo: pc/abrir-computador-retro.sh"

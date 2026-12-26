@@ -139,6 +139,7 @@ ARQUIVOS_CONFIG="
 .config/autostart/tela-inicial-retro.desktop
 .config/autostart/atualizacao-automatica.desktop
 .config/autostart/guardiao-memoria.desktop
+.config/autostart/xfce4-panel.desktop
 "
 if [ -f "$MARCA" ]; then
   echo "== Já instalado antes: mantendo o backup original =="
@@ -205,12 +206,11 @@ EOF
   # autostart de 1s): o xfconf persiste, então no próximo
   # login o painel já nasce escondido em vez de aparecer e
   # sumir. Só com sessão viva do próprio usuário.
-  if [ "$HOME_ALVO" = "$HOME" ] && [ -n "${DISPLAY:-}" ] \
-       && command -v xfconf-query >/dev/null 2>&1; then
-    xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior \
-      -n -t int -s 2 2>/dev/null || true
-    xfconf-query -c xfce4-panel -p /panels/panel-1/size \
-      -n -t int -s 28 2>/dev/null || true
+  # autohide=2 levantava o painel no hover como segunda dock
+  # (relato 2026-12-26 18:22): painel nao roda na sessao Retro
+  if [ "$HOME_ALVO" = "$HOME" ]; then
+    HOME="$HOME_ALVO" sh "$DESTINO/pc/painel-mint.sh" esconder || true
+    bash "$DESTINO/associacoes/instalar-associacoes.sh" || true
   fi
 
   # Pasta/zip abrem no Retrô, não no Thunar (relato 16:09:

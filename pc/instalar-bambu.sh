@@ -32,18 +32,23 @@
 #   ./instalar-bambu.sh --remover-atalho tira só os atalhos e o item
 #                                        da Dock (o Bambu e as
 #                                        configurações ficam)
-#   ./instalar-bambu.sh --abrir          abre o Bambu; se ainda não
-#                                        estiver instalado, abre o
-#                                        instalador num terminal
+#   ./instalar-bambu.sh --abrir [arq]    abre o Bambu pelo abridor
+#                                        robusto; se não abrir, ele
+#                                        mostra janela de erro com
+#                                        motivo e conserto em 1 clique
+#   ./instalar-bambu.sh --reinstalar     baixa de novo mesmo se a
+#                                        versão for a mesma (conserto
+#                                        de download cortado/corrompido)
 set -u
 
-DRY=0; MODO="instalar"; HOME_ALVO="$HOME"
+DRY=0; MODO="instalar"; HOME_ALVO="$HOME"; REINSTALAR=0; ARGS_ABRIR=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
     --so-atalhos) MODO="atalhos" ;;
     --remover-atalho) MODO="remover-atalho" ;;
-    --abrir) MODO="abrir" ;;
+    --reinstalar) REINSTALAR=1 ;;
+    --abrir) MODO="abrir"; shift; ARGS_ABRIR=("$@"); break ;;
     --home) HOME_ALVO="$2"; shift ;;
     *) echo "Opção desconhecida: $1" >&2; exit 2 ;;
   esac
@@ -52,7 +57,7 @@ done
 
 PASTA_BAMBU="$HOME_ALVO/.local/opt/bambu-studio"
 APPIMAGE="$PASTA_BAMBU/BambuStudio.AppImage"
-VERSAO_ARQ="$PASTA_BAMBU/versao.txt"
+VERSAO_ARQ="$PASTA_BAMBU/versão.txt"
 ABRIDOR="$PASTA_BAMBU/abrir-bambu.sh"
 APPS_DIR="$HOME_ALVO/.local/share/applications"
 DESKTOP_ARQ="$APPS_DIR/bambu-studio-retro.desktop"
@@ -84,24 +89,24 @@ pasta_area_trabalho() {
 base_ubuntu() {
   # Descobre a base Ubuntu do sistema pra escolher o AppImage certo:
   # Mint 21 = Ubuntu 22.04, Mint 22 = Ubuntu 24.04.
-  local codename="" id="" versao=""
+  local codename="" id="" versão=""
   if [ -r /etc/os-release ]; then
     codename="$(. /etc/os-release; echo "${UBUNTU_CODENAME:-}")"
     id="$(. /etc/os-release; echo "${ID:-}")"
-    versao="$(. /etc/os-release; echo "${VERSION_ID:-}")"
+    versão="$(. /etc/os-release; echo "${VERSION_ID:-}")"
   fi
   case "$codename" in
     noble|oracular|plucky) echo "24.04"; return ;;
     jammy|focal) echo "22.04"; return ;;
   esac
   if [ "$id" = "linuxmint" ]; then
-    case "$versao" in
+    case "$versão" in
       22*) echo "24.04"; return ;;
       21*) echo "22.04"; return ;;
     esac
   fi
   if [ "$id" = "ubuntu" ]; then
-    case "$versao" in
+    case "$versão" in
       24*|25*) echo "24.04"; return ;;
       *) echo "22.04"; return ;;
     esac
@@ -110,38 +115,498 @@ base_ubuntu() {
 }
 
 criar_abridor() {
-  # Abridor: usa o FUSE normal; se a biblioteca não estiver lá,
-  # extrai e roda (mais lento pra abrir, mas abre).
-  # Bambu comprimido pelo guardião de memória (parado, sem
-  # fechar): clicar de novo acorda o que já está aberto em vez
-  # de lançar segunda cópia pesada. Com arquivo (.stl/.3mf da
-  # Dock/Arquivos), acorda e lança mesmo assim, pra o arquivo
-  # chegar na instância acordada. Custo no clique comum:
-  # test/grep, python só se pode ser ele.
+  # Abridor robusto (2026-12-26 18:22: "Bambu nao abre" e nenhum
+  # aviso -- a Dock/Biblioteca lancam com stderr no /dev/null, entao
+  # o antigo `exec AppImage` falhava em silêncio total). O abridor
+  # novo confere arquivo/permissão, acorda o comprimido, tenta
+  # normal -> extraido (sem FUSE) -> gráfico por software, registra
+  # tudo em ~/.local/share/computador-retro/bambu-studio.log e, se
+  # nada abrir, mostra janela de erro com motivo e conserto em
+  # 1 clique. Quem ja tem o abridor antigo na Dock so recebe este
+  # quando criar_abridor roda de novo (--so-atalhos, --abrir ou
+  # reinstalar): o atualizador precisa chamar --so-atalhos se o
+  # AppImage existir.
   mkdir -p "$PASTA_BAMBU"
-  local proj abridor_app
+  local proj instalador abridor_app
   proj="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
+  instalador="$proj/pc/instalar-bambu.sh"
   abridor_app="$proj/apps/abrir_app.py"
-  cat > "$ABRIDOR" <<EOF
+  cat > "$ABRIDOR" <<'EOF_ABRIDOR'
 #!/usr/bin/env bash
-APPIMAGE="$APPIMAGE"
-REGISTRO="\$HOME/.local/share/computador-retro/comprimidos.json"
-if [ -s "\$REGISTRO" ] \
-   && grep -qi 'bambu' "\$REGISTRO" 2>/dev/null \
-   && [ -f "$abridor_app" ] \
-   && command -v python3 >/dev/null 2>&1 \
-   && python3 "$abridor_app" --acordar-programa \
-        bambustudio,bambu-studio,bambustudio.appimage \
-   && [ \$# -eq 0 ]; then
-  echo "Bambu Studio ja estava aberto (comprimido); acordei ele."
+# Abridor do Bambu Studio — gerado por pc/instalar-bambu.sh.
+# NUNCA falha em silêncio (bug 2026-12-26 18:22: clicar na Dock e
+# nada acontecer, sem nenhum aviso). O que ele faz:
+#   1. confere o arquivo (existe? e o AppImage mesmo, e nao o .exe
+#      ou o .zip dos Downloads? tem permissão de execução?);
+#   2. acorda o Bambu comprimido pelo guardião de memória, se for
+#      o caso, em vez de lancar segunda copia pesada;
+#   3. tenta abrir do jeito normal (FUSE); se cair na hora, tenta
+#      extraido (sem FUSE, extrai uma vez e reaproveita); se cair
+#      de novo com cara de placa de vídeo/OpenGL, tenta com
+#      renderização por software (a Intel G33/G31 do PC e antiga);
+#   4. se nada abrir, mostra JANELA DE ERRO com o motivo em
+#      portugues e um botão de conserto em 1 clique.
+# Tudo fica registrado em ~/.local/share/computador-retro/
+# bambu-studio.log (a Dock/Biblioteca lancam com a saída no lixo,
+# entao o registro e o único lugar onde o erro aparece).
+APPIMAGE="@APPIMAGE@"
+INSTALADOR="@INSTALADOR@"
+ABRIR_APP="@ABRIR_APP@"
+CASA="@CASA@"
+PASTA="$(dirname "$APPIMAGE")"
+EXTRAIDO="$PASTA/extraido"
+LOG_DIR="$CASA/.local/share/computador-retro"
+LOG="$LOG_DIR/bambu-studio.log"
+ESPERA="${BAMBU_ESPERA:-20}"
+EU="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+mkdir -p "$LOG_DIR" 2>/dev/null || { LOG_DIR="/tmp"; LOG="/tmp/bambu-studio.log"; }
+if [ -f "$LOG" ] && [ "$(stat -c%s "$LOG" 2>/dev/null || echo 0)" -gt 1048576 ]; then
+  mv -f "$LOG" "$LOG.1" 2>/dev/null || true
+fi
+registrar() { printf '%s %s\n' "$(date '+%F %T' 2>/dev/null)" "$*" >>"$LOG" 2>/dev/null; }
+
+# Argumentos: tira codigos de campo .desktop que uma Dock antiga
+# possa mandar literais ("%F" não é arquivo) e mantem os arquivos.
+ARGS=()
+for a in "$@"; do
+  case "$a" in
+    %f|%F|%u|%U|%d|%D|%n|%N|%i|%c|%k|%v|%m) registrar "argumento fantasma ignorado: $a" ;;
+    *) ARGS+=("$a") ;;
+  esac
+done
+registrar "clique: modo forcado='${BAMBU_MODO:-}' arquivos=${#ARGS[@]}"
+
+# --- janela visivel (erro/aviso): tkinter, com reservas ----------
+# mostrar_janela TITULO TEXTO ROTULO_BOTAO ARQ_CONSERTO ARQ_DETALHE
+mostrar_janela() {
+  local titulo="$1" texto="$2" rotulo="${3:-}" conserto="${4:-}" detalhe="${5:-}"
+  registrar "janela: $titulo -- $texto"
+  if [ -n "${DISPLAY:-}" ] && command -v python3 >/dev/null 2>&1; then
+    if python3 - "$titulo" "$texto" "$rotulo" "$conserto" "$detalhe" "$LOG" <<'PY' 2>>"$LOG"
+import os, subprocess, sys
+titulo, texto, rotulo, conserto, detalhe, log = sys.argv[1:7]
+try:
+    import tkinter as tk
+except Exception:
+    sys.exit(3)
+raiz = tk.Tk()
+raiz.title(titulo)
+raiz.configure(bg="#f5f5f7")
+raiz.attributes("-topmost", True)
+tk.Label(raiz, text=titulo, font=("Sans", 15, "bold"),
+         bg="#f5f5f7", fg="#1d1d1f").pack(anchor="w", padx=20, pady=(16, 4))
+tk.Label(raiz, text=texto, font=("Sans", 11), wraplength=500,
+         justify="left", bg="#f5f5f7", fg="#1d1d1f").pack(
+             anchor="w", padx=20, pady=4)
+if detalhe and os.path.isfile(detalhe):
+    try:
+        linhas = open(detalhe, encoding="utf-8", errors="ignore").readlines()
+        trecho = "".join(linhas[-8:]).strip()[-900:]
+    except Exception:
+        trecho = ""
+    if trecho:
+        tk.Label(raiz, text="Detalhe técnico (registro completo em\n%s):" % log,
+                 font=("Sans", 9), justify="left", bg="#f5f5f7",
+                 fg="#6e6e73").pack(anchor="w", padx=20, pady=(8, 0))
+        tk.Label(raiz, text=trecho, font=("Monospace", 8), wraplength=500,
+                 justify="left", bg="#ececf0", fg="#333336").pack(
+                     anchor="w", padx=20, pady=4, ipadx=8, ipady=6)
+botoes = tk.Frame(raiz, bg="#f5f5f7")
+botoes.pack(anchor="e", padx=20, pady=(10, 16))
+def fechar():
+    raiz.destroy()
+def consertar():
+    if conserto:
+        subprocess.Popen(["bash", conserto], start_new_session=True)
+    raiz.destroy()
+def abrir_log():
+    for cmd in (["xdg-open", log], ["gio", "open", log]):
+        try:
+            subprocess.Popen(cmd, start_new_session=True)
+            break
+        except Exception:
+            pass
+tk.Button(botoes, text="Abrir registro", command=abrir_log).pack(side="left", padx=4)
+tk.Button(botoes, text="Fechar", command=fechar).pack(side="left", padx=4)
+if rotulo and conserto:
+    tk.Button(botoes, text=rotulo, command=consertar,
+              bg="#0a84ff", fg="white", font=("Sans", 11, "bold")).pack(side="left", padx=4)
+raiz.update_idletasks()
+larg, alt = raiz.winfo_reqwidth(), raiz.winfo_reqheight()
+x = max(0, (raiz.winfo_screenwidth() - larg) // 2)
+y = max(0, (raiz.winfo_screenheight() - alt) // 3)
+raiz.geometry("+%d+%d" % (x, y))
+marcador = os.environ.get("BAMBU_JANELA_MARCADOR")
+if marcador:
+    try:
+        open(marcador, "w").write(titulo + "\n" + texto + "\n")
+    except Exception:
+        pass
+raiz.mainloop()
+PY
+    then
+      return 0
+    fi
+    registrar "tkinter não abriu a janela; tentando reservas"
+  fi
+  if [ -n "${DISPLAY:-}" ] && command -v zenity >/dev/null 2>&1; then
+    if [ -n "$rotulo" ] && [ -n "$conserto" ]; then
+      zenity --question --title="$titulo" --text="$texto" \
+        --ok-label="$rotulo" --cancel-label="Fechar" 2>/dev/null \
+        && bash "$conserto" &
+    else
+      zenity --error --title="$titulo" --text="$texto" 2>/dev/null &
+    fi
+    return 0
+  fi
+  command -v notify-send >/dev/null 2>&1 && \
+    notify-send "$titulo" "$texto" 2>/dev/null || true
+  echo "$titulo: $texto" >&2
+  return 0
+}
+
+# Aviso "abrindo" enquanto espera: no HD lento a primeira abertura
+# demora e o clique não pode parecer morto.
+SPLASH_PID=""
+mostrar_abrindo() {
+  [ "${BAMBU_SEM_AVISO:-0}" = 1 ] && return 0
+  [ -n "${DISPLAY:-}" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - <<'PY' >/dev/null 2>&1 &
+import tkinter as tk
+r = tk.Tk()
+r.title("Bambu Studio")
+r.configure(bg="#f5f5f7")
+r.attributes("-topmost", True)
+tk.Label(r, text="Abrindo o Bambu Studio...",
+         font=("Sans", 14, "bold"), bg="#f5f5f7",
+         fg="#1d1d1f").pack(padx=28, pady=(18, 2))
+tk.Label(r, text="Na primeira vez, neste PC, pode demorar um pouco.",
+         font=("Sans", 10), bg="#f5f5f7", fg="#6e6e73").pack(padx=28, pady=(0, 18))
+r.update_idletasks()
+x = max(0, (r.winfo_screenwidth() - r.winfo_reqwidth()) // 2)
+y = max(0, (r.winfo_screenheight() - r.winfo_reqheight()) // 3)
+r.geometry("+%d+%d" % (x, y))
+r.after(180000, r.destroy)
+r.mainloop()
+PY
+  SPLASH_PID=$!
+}
+fechar_abrindo() {
+  [ -n "$SPLASH_PID" ] && kill "$SPLASH_PID" 2>/dev/null
+  SPLASH_PID=""
+}
+trap fechar_abrindo EXIT
+
+# --- conserto em 1 clique: escreve o script que o botão roda -----
+# escrever_conserto ACAO [extra] -> imprime o caminho do script
+escrever_conserto() {
+  local acao="$1" extra="${2:-}" arq args_q="" a
+  arq="$(mktemp "$LOG_DIR/conserto-bambu.XXXXXX.sh" 2>/dev/null || mktemp /tmp/conserto-bambu.XXXXXX.sh)"
+  for a in "${ARGS[@]}"; do args_q="$args_q $(printf '%q' "$a")"; done
+  {
+    echo '#!/usr/bin/env bash'
+    case "$acao" in
+      modo)
+        echo "exec env BAMBU_MODO=$(printf '%q' "$extra") $(printf '%q' "$EU")$args_q"
+        ;;
+      matar-e-abrir)
+        echo "pkill -f 'BambuStudio.AppImage' 2>/dev/null; pkill -f 'bambu-studio/extraido/AppRun' 2>/dev/null; sleep 1"
+        echo "exec $(printf '%q' "$EU")$args_q"
+        ;;
+      reinstalar)
+        echo "INST=$(printf '%q' "$INSTALADOR"); CASA=$(printf '%q' "$CASA"); EU=$(printf '%q' "$EU"); export INST CASA EU"
+        echo 'for t in xfce4-terminal gnome-terminal konsole xterm; do'
+        echo '  if command -v "$t" >/dev/null 2>&1; then'
+        echo '    exec "$t" -e bash -c "\"\$INST\" --reinstalar --home \"\$CASA\" && \"\$EU\"; echo; read -p \"Enter para fechar \" _"'
+        echo '  fi'
+        echo 'done'
+        echo '"$INST" --reinstalar --home "$CASA" && exec "$EU"'
+        ;;
+      pacotes)
+        echo "EU=$(printf '%q' "$EU"); export EU"
+        echo 'for t in xfce4-terminal gnome-terminal konsole xterm; do'
+        echo '  if command -v "$t" >/dev/null 2>&1; then'
+        echo "    exec \"\$t\" -e bash -c 'sudo apt-get update && sudo apt-get install -y $extra; echo; read -p \"Enter para fechar e tentar abrir o Bambu \" _; \"\$EU\"'"
+        echo '  fi'
+        echo 'done'
+        echo "echo 'Sem terminal para instalar: $extra' >&2; exit 1"
+        ;;
+      abrir-casa)
+        echo "exec xdg-open $(printf '%q' "$CASA")"
+        ;;
+    esac
+  } > "$arq"
+  chmod +x "$arq"
+  echo "$arq"
+}
+
+erro_com_conserto() { # TITULO TEXTO ROTULO ACAO [EXTRA] [DETALHE]
+  fechar_abrindo
+  local conserto=""
+  [ -n "${4:-}" ] && conserto="$(escrever_conserto "$4" "${5:-}")"
+  mostrar_janela "$1" "$2" "${3:-}" "$conserto" "${6:-}"
+}
+
+# --- conferencia do arquivo ---------------------------------------
+if [ ! -f "$APPIMAGE" ]; then
+  registrar "AppImage nao encontrado: $APPIMAGE"
+  erro_com_conserto "Bambu Studio não está instalado" \
+    "Nao achei o programa em $APPIMAGE. Ele pode não ter sido baixado ainda, ou o download foi interrompido. Clique abaixo para baixar o oficial (cerca de 189 MB) e abrir em seguida." \
+    "Instalar o Bambu agora" reinstalar
+  exit 1
+fi
+MAGIA="$(head -c 2 "$APPIMAGE" 2>/dev/null)"
+if [ "$MAGIA" = "MZ" ] || [ "$MAGIA" = "PK" ]; then
+  registrar "arquivo errado no lugar do AppImage (magia $MAGIA)"
+  erro_com_conserto "Arquivo errado no lugar do Bambu" \
+    "O arquivo instalado e um programa do Windows (.exe) ou um .zip, nao o Bambu Studio do Linux -- por isso nao abre. Clique abaixo para baixar o oficial do Linux e abrir em seguida." \
+    "Baixar o Bambu certo" reinstalar
+  exit 1
+fi
+TAMANHO="$(stat -c%s "$APPIMAGE" 2>/dev/null || echo 0)"
+if [ -f "$PASTA/versão.txt" ] && [ "$TAMANHO" -lt 52428800 ]; then
+  registrar "AppImage pequeno demais ($TAMANHO bytes): download cortado"
+  erro_com_conserto "Download do Bambu ficou cortado" \
+    "O arquivo do Bambu está incompleto (o oficial tem cerca de 189 MB). Clique abaixo para baixar de novo e abrir em seguida. Suas configurações não são apagadas." \
+    "Baixar de novo e abrir" reinstalar
+  exit 1
+fi
+if [ ! -x "$APPIMAGE" ]; then
+  chmod +x "$APPIMAGE" 2>>"$LOG" || true
+  registrar "permissão de execução ajustada (chmod +x)"
+fi
+if [ ! -x "$APPIMAGE" ]; then
+  # Pasta sem permissão de execução (noexec): copia pro /tmp e roda de la.
+  COPIA="${TMPDIR:-/tmp}/bambu-studio-retro.AppImage"
+  registrar "sem permissão de executar em $PASTA; copiando para $COPIA"
+  if cp -f "$APPIMAGE" "$COPIA" 2>>"$LOG" && chmod +x "$COPIA" 2>>"$LOG"; then
+    APPIMAGE="$COPIA"; PASTA="$(dirname "$APPIMAGE")"; EXTRAIDO="$PASTA/bambu-extraido"
+  else
+    erro_com_conserto "Sem permissão para abrir o Bambu" \
+      "O sistema não deixou executar o arquivo do Bambu nem copiando para a pasta temporaria. O registro (botão abaixo) mostra o erro exato." \
+      "" ""
+    exit 1
+  fi
+fi
+
+# --- acordar o comprimido / já aberto -----------------------------
+REGISTRO="$LOG_DIR/comprimidos.json"
+if [ -s "$REGISTRO" ] && grep -qi 'bambu' "$REGISTRO" 2>/dev/null \
+   && [ -f "$ABRIR_APP" ] && command -v python3 >/dev/null 2>&1 \
+   && python3 "$ABRIR_APP" --acordar-programa \
+        bambustudio,bambu-studio,bambustudio.appimage >>"$LOG" 2>&1 \
+   && [ "${#ARGS[@]}" -eq 0 ]; then
+  registrar "Bambu estava comprimido; acordei ele"
   exit 0
 fi
-if ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; then
-  exec "\$APPIMAGE" "\$@"
-else
-  exec "\$APPIMAGE" --appimage-extract-and-run "\$@"
+if [ "${#ARGS[@]}" -eq 0 ] && [ -z "${BAMBU_MODO:-}" ] \
+   && command -v pgrep >/dev/null 2>&1; then
+  PIDS="$(pgrep -f 'BambuStudio\.AppImage|bambu-studio/extraido/AppRun' 2>/dev/null | grep -v "^$$\$" || true)"
+  if [ -n "$PIDS" ]; then
+    PARADOS=1
+    for p in $PIDS; do
+      EST="$(ps -o stat= -p "$p" 2>/dev/null | cut -c1)"
+      [ "$EST" != "T" ] && [ "$EST" != "Z" ] && PARADOS=0
+    done
+    if [ "$PARADOS" = 1 ]; then
+      registrar "Bambu parado (comprimido) sem registro; SIGCONT em: $PIDS"
+      kill -CONT $PIDS 2>/dev/null || true
+      exit 0
+    fi
+    if command -v wmctrl >/dev/null 2>&1 && wmctrl -a "Bambu" >/dev/null 2>&1; then
+      registrar "Bambu já aberto; trouxe a janela pra frente"
+      exit 0
+    fi
+    registrar "Bambu já rodando (pids $PIDS); avisando em vez de abrir outra copia"
+    erro_com_conserto "O Bambu Studio já está aberto" \
+      "Ele já está rodando (ou ainda abrindo -- neste PC a primeira abertura demora). Se a janela não aparecer em alguns minutos, ele travou: clique abaixo para fechar o travado e abrir de novo." \
+      "Fechar o travado e abrir de novo" matar-e-abrir
+    exit 0
+  fi
 fi
-EOF
+
+# --- extração (reserva sem FUSE, reaproveitada) -------------------
+preparar_extraido() {
+  local marca="$TAMANHO-$(stat -c%Y "$APPIMAGE" 2>/dev/null || echo 0)"
+  if [ -x "$EXTRAIDO/AppRun" ] && [ "$(cat "$EXTRAIDO/.origem" 2>/dev/null)" = "$marca" ]; then
+    return 0
+  fi
+  local livre_kb
+  livre_kb="$(df -Pk "$PASTA" 2>/dev/null | awk 'NR==2 {print $4}')"
+  if [ -n "$livre_kb" ] && [ "$livre_kb" -lt 1572864 ]; then
+    registrar "pouco espaço livre (${livre_kb}KB); sem extração guardada"
+    return 1
+  fi
+  registrar "extraindo o AppImage uma vez para $EXTRAIDO (sem FUSE)"
+  local tmp="$PASTA/.extraindo.$$"
+  rm -rf "$tmp"; mkdir -p "$tmp" || return 1
+  ( cd "$tmp" && "$APPIMAGE" --appimage-extract >>"$LOG" 2>&1 )
+  if [ -f "$tmp/squashfs-root/AppRun" ]; then
+    chmod +x "$tmp/squashfs-root/AppRun" 2>/dev/null || true
+    rm -rf "$EXTRAIDO"
+    mv "$tmp/squashfs-root" "$EXTRAIDO" && echo "$marca" > "$EXTRAIDO/.origem"
+    rm -rf "$tmp"
+    [ -x "$EXTRAIDO/AppRun" ] && return 0
+  fi
+  registrar "extração falhou; reserva --appimage-extract-and-run"
+  rm -rf "$tmp"
+  return 1
+}
+
+# --- diagnostico do erro ------------------------------------------
+# Define MOTIVO, ROTULO, ACAO, EXTRA a partir do registro da tentativa.
+diagnosticar() { # ARQ_TENTATIVA CODIGO MODO
+  local arq="$1" codigo="$2" modo="$3" lib
+  MOTIVO="O Bambu Studio fechou sozinho logo ao abrir (código $codigo)."
+  ROTULO="Reinstalar o Bambu e tentar de novo"; ACAO="reinstalar"; EXTRA=""
+  if grep -qiE 'libfuse|fusermount|fuse: |dlopen\(\).*fuse' "$arq" 2>/dev/null; then
+    MOTIVO="Faltou a biblioteca FUSE, que o AppImage usa para abrir (comum no Mint novo, que não traz a libfuse2)."
+    if [ "$modo" = "normal" ]; then
+      ROTULO="Abrir sem FUSE (extraído)"; ACAO="modo"; EXTRA="extraido"
+    else
+      ROTULO="Instalar a biblioteca que falta"; ACAO="pacotes"; EXTRA="libfuse2t64 libfuse2"
+    fi
+  elif grep -qiE 'GLIBC_[0-9.]+.not found|GLIBCXX' "$arq" 2>/dev/null; then
+    MOTIVO="A versão baixada e para outra base do Ubuntu/Mint (biblioteca do sistema incompatível). Reinstalar baixa a variante certa para este PC."
+  elif lib="$(grep -oiE 'error while loading shared libraries: [^: ]+' "$arq" 2>/dev/null | head -1 | sed 's/.*: //')" && [ -n "$lib" ]; then
+    MOTIVO="Falta uma biblioteca do sistema que o Bambu usa: $lib."
+    ROTULO="Instalar a biblioteca que falta"; ACAO="pacotes"
+    case "$lib" in
+      libGL.so*) EXTRA="libgl1" ;;
+      libEGL.so*) EXTRA="libegl1" ;;
+      libgtk-3*) EXTRA="libgtk-3-0t64 libgtk-3-0" ;;
+      libwebkit2gtk-4.1*) EXTRA="libwebkit2gtk-4.1-0" ;;
+      libwebkit2gtk-4.0*) EXTRA="libwebkit2gtk-4.0-37" ;;
+      libcurl*) EXTRA="libcurl4t64 libcurl4" ;;
+      libssl*|libcrypto*) EXTRA="libssl3t64 libssl3" ;;
+      *) EXTRA="libfuse2t64 libgl1 libegl1" ;;
+    esac
+  elif grep -qiE 'permission denied' "$arq" 2>/dev/null; then
+    MOTIVO="O sistema negou permissão para executar o Bambu (pasta sem permissão de execução)."
+    ROTULO="Abrir extraído"; ACAO="modo"; EXTRA="extraido"
+  elif grep -qiE 'exec format error|cannot execute binary' "$arq" 2>/dev/null; then
+    MOTIVO="O arquivo não é um programa compatível com este PC (arquitetura errada ou arquivo corrompido)."
+  elif grep -qiE 'no space left' "$arq" 2>/dev/null; then
+    MOTIVO="O disco encheu e o Bambu não conseguiu abrir. Libere espaço e tente de novo."
+    ROTULO="Abrir a pasta pessoal"; ACAO="abrir-casa"; EXTRA=""
+  elif grep -qiE 'libGL|OpenGL|GLX|EGL|segmentation|core dumped|aborted' "$arq" 2>/dev/null; then
+    MOTIVO="O Bambu travou na parte gráfica (OpenGL). A placa de vídeo integrada deste PC e antiga; abrir com renderização por software costuma resolver (fica mais lento, mas abre)."
+    if [ "$modo" != "software" ]; then
+      ROTULO="Abrir com gráfico por software"; ACAO="modo"; EXTRA="software"
+    fi
+  fi
+}
+
+# --- uma tentativa de abertura ------------------------------------
+# Retorna 0 se abriu (ou está abrindo); senao o codigo de saída e
+# deixa MOTIVO/ROTULO/ACAO/EXTRA prontos, TENTATIVA com a saída.
+tentar() { # MODO
+  local modo="$1" codigo_arq wrap i codigo
+  TENTATIVA="$(mktemp "$LOG_DIR/bambu-tentativa.XXXXXX.log" 2>/dev/null || mktemp /tmp/bambu-tentativa.XXXXXX.log)"
+  codigo_arq="$TENTATIVA.codigo"
+  registrar "tentando abrir (modo $modo)"
+  case "$modo" in
+    normal)
+      ( "$APPIMAGE" "${ARGS[@]}" >"$TENTATIVA" 2>&1; echo $? >"$codigo_arq" ) &
+      ;;
+    extraido)
+      if preparar_extraido; then
+        ( "$EXTRAIDO/AppRun" "${ARGS[@]}" >"$TENTATIVA" 2>&1; echo $? >"$codigo_arq" ) &
+      else
+        ( "$APPIMAGE" --appimage-extract-and-run "${ARGS[@]}" >"$TENTATIVA" 2>&1; echo $? >"$codigo_arq" ) &
+      fi
+      ;;
+    software)
+      if preparar_extraido; then
+        ( LIBGL_ALWAYS_SOFTWARE=1 "$EXTRAIDO/AppRun" "${ARGS[@]}" >"$TENTATIVA" 2>&1; echo $? >"$codigo_arq" ) &
+      else
+        ( LIBGL_ALWAYS_SOFTWARE=1 "$APPIMAGE" --appimage-extract-and-run "${ARGS[@]}" >"$TENTATIVA" 2>&1; echo $? >"$codigo_arq" ) &
+      fi
+      ;;
+  esac
+  wrap=$!
+  i=0
+  while [ "$i" -lt $((ESPERA * 2)) ]; do
+    [ -f "$codigo_arq" ] && break
+    kill -0 "$wrap" 2>/dev/null || break
+    sleep 0.5; i=$((i + 1))
+  done
+  if [ ! -f "$codigo_arq" ]; then
+    registrar "Bambu continua abrindo apos ${ESPERA}s (modo $modo); vigia por 3 min"
+    # Vigia: se cair com erro nos primeiros 3 minutos, a janela de
+    # erro aparece mesmo depois deste abridor sair.
+    (
+      trap - EXIT
+      j=0
+      while [ "$j" -lt 360 ] && [ ! -f "$codigo_arq" ]; do sleep 0.5; j=$((j + 1)); done
+      if [ -f "$codigo_arq" ]; then
+        c="$(cat "$codigo_arq" 2>/dev/null || echo 0)"
+        cat "$TENTATIVA" >>"$LOG" 2>/dev/null
+        registrar "Bambu encerrou com código $c (modo $modo)"
+        # 130/143 = fechado pelo usuario/sistema, não falha de abertura
+        if [ "$c" != 0 ] && [ "$c" != 130 ] && [ "$c" != 143 ]; then
+          diagnosticar "$TENTATIVA" "$c" "$modo"
+          erro_com_conserto "O Bambu Studio não abriu" \
+            "$MOTIVO Clique no botão para consertar e tentar de novo." \
+            "$ROTULO" "$ACAO" "$EXTRA" "$TENTATIVA"
+        fi
+      fi
+      rm -f "$TENTATIVA" "$codigo_arq"
+    ) >/dev/null 2>&1 &
+    disown 2>/dev/null || true
+    return 0
+  fi
+  codigo="$(cat "$codigo_arq" 2>/dev/null || echo 1)"
+  cat "$TENTATIVA" >>"$LOG" 2>/dev/null
+  registrar "tentativa modo $modo encerrou com código $codigo"
+  if [ "$codigo" = 0 ] || [ "$codigo" = 130 ] || [ "$codigo" = 143 ]; then
+    rm -f "$TENTATIVA" "$codigo_arq"
+    return 0
+  fi
+  diagnosticar "$TENTATIVA" "$codigo" "$modo"
+  return "$codigo"
+}
+
+mostrar_abrindo
+if [ -n "${BAMBU_MODO:-}" ]; then
+  MODOS="$BAMBU_MODO"
+elif ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; then
+  MODOS="normal extraido software"
+else
+  registrar "sem libfuse2; direto para o modo extraido"
+  MODOS="extraido software"
+fi
+ULTIMA_TENTATIVA=""
+for modo in $MODOS; do
+  if tentar "$modo"; then
+    fechar_abrindo
+    registrar "Bambu aberto (modo $modo)"
+    exit 0
+  fi
+  ULTIMA_TENTATIVA="$TENTATIVA"
+  # Biblioteca/variante/disco nao se resolvem trocando de modo:
+  # para e mostra o conserto certo em vez de tentar tudo.
+  case "$ACAO" in
+    pacotes|abrir-casa) break ;;
+  esac
+  if [ "$ACAO" = "reinstalar" ] && [ "$modo" = "software" ]; then break; fi
+done
+fechar_abrindo
+erro_com_conserto "O Bambu Studio não abriu" \
+  "$MOTIVO Clique no botão para consertar e tentar de novo." \
+  "$ROTULO" "$ACAO" "$EXTRA" "$ULTIMA_TENTATIVA"
+exit 1
+EOF_ABRIDOR
+  python3 - "$ABRIDOR" "$APPIMAGE" "$instalador" "$abridor_app" "$HOME_ALVO" <<'PYEOF'
+import sys
+arq, appimage, instalador, abridor_app, casa = sys.argv[1:6]
+texto = open(arq, encoding="utf-8").read()
+for token, valor in (("@APPIMAGE@", appimage), ("@INSTALADOR@", instalador),
+                     ("@ABRIR_APP@", abridor_app), ("@CASA@", casa)):
+    texto = texto.replace(token, valor)
+open(arq, "w", encoding="utf-8").write(texto)
+PYEOF
   chmod +x "$ABRIDOR"
 }
 
@@ -260,20 +725,13 @@ case "$MODO" in
     [ -x "$APPIMAGE" ] || echo "AVISO: o Bambu ainda não está instalado; os atalhos vão apontar pra quando estiver."
     criar_atalhos; exit 0 ;;
   abrir)
-    if [ -x "$APPIMAGE" ]; then
-      criar_abridor
-      exec "$ABRIDOR"
-    fi
-    # Ainda não instalado: abre o instalador num terminal pra ele ver
-    # o download acontecendo (clicou na Biblioteca/Dock).
-    EU="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
-    for term in xfce4-terminal gnome-terminal konsole xterm; do
-      if command -v "$term" >/dev/null 2>&1; then
-        exec "$term" -e bash -c \
-          "'$EU'; echo; read -p 'Enter para fechar ' _"
-      fi
-    done
-    exec bash "$EU" ;;
+    # Sempre pelo abridor robusto (regenerado aqui, então a
+    # Biblioteca/Spotlight já ganha a versão nova): ele confere o
+    # arquivo, tenta normal/extraido/software e, se não abrir --
+    # inclusive se nem estiver instalado -- mostra janela de erro
+    # com motivo e conserto em 1 clique. Nunca silêncio.
+    criar_abridor
+    exec "$ABRIDOR" "${ARGS_ABRIR[@]}" ;;
 esac
 
 echo "== Bambu Studio oficial para Linux =="
@@ -331,10 +789,19 @@ fi
 
 # --- baixar (idempotente: mesma versão já baixada não baixa de novo) ----
 mkdir -p "$PASTA_BAMBU"
+appimage_valido() { # arquivo: ELF e tamanho plausivel (>= 50 MB)
+  [ -f "$1" ] || return 1
+  [ "$(stat -c%s "$1" 2>/dev/null || echo 0)" -ge 52428800 ] || return 1
+  [ "$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "7f454c46" ]
+}
 ATUAL="$(cat "$VERSAO_ARQ" 2>/dev/null || echo '')"
-if [ -x "$APPIMAGE" ] && [ "$ATUAL" = "$VERSAO" ]; then
+if [ "$REINSTALAR" = 0 ] && [ -x "$APPIMAGE" ] && [ "$ATUAL" = "$VERSAO" ] \
+   && appimage_valido "$APPIMAGE"; then
   echo "Essa versão já está baixada; pulando o download."
 else
+  if [ "$REINSTALAR" = 0 ] && [ -f "$APPIMAGE" ] && ! appimage_valido "$APPIMAGE"; then
+    echo "O arquivo atual está cortado/corrompido; baixando de novo."
+  fi
   echo "Baixando do GitHub oficial da Bambu Lab (cerca de 189 MB)..."
   TMP_DL="$PASTA_BAMBU/.download-parcial"
   rm -f "$TMP_DL"
@@ -348,6 +815,11 @@ else
       echo "ERRO: o download falhou. Confira a internet e rode de novo." >&2
       rm -f "$TMP_DL"; exit 1; }
   fi
+  if ! appimage_valido "$TMP_DL"; then
+    echo "ERRO: o download veio cortado ou não é o AppImage oficial;" >&2
+    echo "o arquivo anterior (se havia) ficou como estava. Rode de novo." >&2
+    rm -f "$TMP_DL"; exit 1
+  fi
   mv -f "$TMP_DL" "$APPIMAGE"
   chmod +x "$APPIMAGE"
   echo "$VERSAO" > "$VERSAO_ARQ"
@@ -357,13 +829,28 @@ fi
 if ! ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; then
   echo "Instalando a biblioteca do AppImage (pode pedir sua senha)..."
   SUDO=""; [ "$(id -u)" != 0 ] && SUDO="sudo"
-  $SUDO apt-get install -y libfuse2 2>/dev/null \
-    || $SUDO apt-get install -y libfuse2t64 2>/dev/null \
-    || echo "AVISO: não consegui instalar a libfuse2; o Bambu abre mesmo assim, só demora um pouco mais (modo extrair-e-rodar)."
+  # Mint 21 (base 22.04): libfuse2; Mint 22 (base 24.04): libfuse2t64.
+  # Se a lista de pacotes estiver velha, atualiza e tenta de novo --
+  # sem esconder o erro (2>/dev/null aqui já escondeu a causa).
+  $SUDO apt-get install -y libfuse2 \
+    || $SUDO apt-get install -y libfuse2t64 \
+    || { $SUDO apt-get update \
+         && { $SUDO apt-get install -y libfuse2 \
+              || $SUDO apt-get install -y libfuse2t64; }; } \
+    || echo "AVISO: não consegui instalar a libfuse2; o Bambu abre mesmo assim pelo modo extraido (sem FUSE), só a primeira abertura demora mais."
 fi
 
 extrair_icone || echo "AVISO: não consegui extrair o ícone original; usando ícone genérico de impressora."
 criar_atalhos
+if command -v timeout >/dev/null 2>&1; then
+  if timeout 20 "$APPIMAGE" --appimage-version >/dev/null 2>&1; then
+    echo "Conferência: o AppImage respondeu (runtime OK)."
+  else
+    echo "AVISO: o AppImage não respondeu à conferência rápida; ao"
+    echo "clicar, o abridor tenta o modo extraido e, se falhar,"
+    echo "mostra a janela de erro com o motivo (nunca silêncio)."
+  fi
+fi
 
 echo
 echo "Pronto. Abra o Bambu Studio pela Dock, pela Biblioteca de"

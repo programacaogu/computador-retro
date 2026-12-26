@@ -347,6 +347,28 @@ EOF
     fi
   fi
 
+  # associacoes .exe/.msi/.bat + jogo/android/ios (relato
+  # 2026-12-26 18:22: sistema ja era pra abrir EXE nativo; a
+  # associacao so existia no setup UTM e nao chegava via
+  # atualizacao). Idempotente, sem sudo, mescla mimeapps.
+  bash "$SCRIPT_DIR/associacoes/instalar-associacoes.sh" \
+    >>"$LOG" 2>&1 || registrar "Autoconserto: associacoes nao registraram (veja o log)."
+
+  # painel do Mint: nao ressuscita no hover (relato 18:22,
+  # segunda dock). So esconde com a camada ativa/bandeira;
+  # se ele saiu pro Mint de proposito, nao briga.
+  if [ -f "$CONFIG_DIR/painel-mint-escondido" ] \
+     || pgrep -f "apps/dock_vidro.py" >/dev/null 2>&1; then
+    sh "$SCRIPT_DIR/pc/painel-mint.sh" esconder >>"$LOG" 2>&1 || true
+  fi
+
+  # Bambu Studio: Dock aponta pro abridor gerado; regenera o
+  # abridor novo (erro visivel, reserva sem FUSE) na atualizacao
+  if [ -f "$HOME/.local/opt/bambu-studio/BambuStudio.AppImage" ]; then
+    bash "$SCRIPT_DIR/pc/instalar-bambu.sh" --so-atalhos \
+      >>"$LOG" 2>&1 || registrar "Autoconserto: atalhos do Bambu nao regeneraram (veja o log)."
+  fi
+
   # icones (2026-12-26 17:44, PC real na 10.13.1 com fundinho
   # velho): quem ja esta na versao nova nunca mais passava pelo
   # aplicar-visual, entao icone que nao regenerou na atualizacao

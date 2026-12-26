@@ -69,8 +69,16 @@ rm -f "$HOME_ALVO/.local/share/applications/computador-retro-pc.desktop" \
       "$HOME_ALVO/.local/share/applications/computador-retro-sair.desktop" \
       "$MARCA"
 
-# 4. painel do Mint visível de novo (se o xfconf estiver disponível)
-if command -v xfconf-query >/dev/null 2>&1; then
+# 4. painel do Mint de volta: tira a máscara de autostart e a
+#    bandeira do vigia (senão o painel nunca mais nasce no
+#    login) e, na sessão viva do próprio usuário, sobe o painel
+#    agora. O sair do passo 1 já faz isso; aqui é a garantia
+#    pra quando ele não existia/não rodou.
+rm -f "$HOME_ALVO/.config/autostart/xfce4-panel.desktop" \
+      "$CONF/painel-mint-escondido"
+if [ "$HOME_ALVO" = "$HOME" ] && [ -f "$DESTINO/pc/painel-mint.sh" ]; then
+  sh "$DESTINO/pc/painel-mint.sh" restaurar || true
+elif command -v xfconf-query >/dev/null 2>&1; then
   xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior \
     -s 0 2>/dev/null || true
 fi

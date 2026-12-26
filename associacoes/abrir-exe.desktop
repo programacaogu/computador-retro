@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Programa do Windows (.exe)
+Comment=Abre programa/instalador do Windows pelo Wine (instala o suporte em 1 clique se faltar)
+Exec=/workspaces/computador-retro/abrir-exe %f
+Icon=application-x-executable
+Terminal=false
+Categories=Utility;
+MimeType=application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msi;application/x-msdownload;

@@ -627,13 +627,21 @@ def executar_skydive(texto, progresso=None, parar=None, confirmar=False):
                 + ". Confirme na pilula pra eu fazer.")
 
     # 2) projeto / organizar / lembrete / nota do motor autonomo
+    # (2026-12-26: Muft/papel/ilha/pesquisa ficavam de fora e o
+    # pedido caia na "conversa" — "cria um app no Muft" no Skydive
+    # nao executava aqui, so via import pesado do apps_v9)
     criando_atalho = any(e.titulo.startswith("Criar o atalho")
                          for e in plano)
     for e in plano:
         if e.titulo.startswith(("Criar o projeto", "Organizar",
                                 "Criar lembrete", "Criar nota",
                                 "Criar o atalho",
-                                "Marcar no Calendario")):
+                                "Criar o app no Muft",
+                                "Abrir o Muft",
+                                "Marcar no Calendario",
+                                "Trocar o papel de parede",
+                                "Ativar a Ilha", "Desativar a Ilha",
+                                "Pesquisar e resumir")):
             passos.append((e.titulo, e.funcao))
 
     # 3) abrir app + agir nele
@@ -645,9 +653,12 @@ def executar_skydive(texto, progresso=None, parar=None, confirmar=False):
     m_abre = None if criando_atalho else re.search(
         r"(?:abre|abrir|abra)\s+(?:o\s+|a\s+)?([a-zçãõáéíóú ]+)", s)
     alvo = None
+    # o plano ja abre/cria o Muft sozinho: nao abrir duas vezes
+    _muft_no_plano = any(e.titulo.startswith(
+        ("Criar o app no Muft", "Abrir o Muft")) for e in plano)
     if m_conta:
         alvo = "calculadora"
-    elif m_abre:
+    elif m_abre and not _muft_no_plano:
         for palavra in m_abre.group(1).split():
             if palavra in APPS_DESKTOP:
                 alvo = palavra
@@ -725,6 +736,35 @@ def executar_skydive(texto, progresso=None, parar=None, confirmar=False):
         resultados.append(resultado)
         _esperar(0.4, parar)
     return " ".join(resultados)
+
+
+def resposta_local(texto):
+    """Fatos locais de verdade, sem IA e sem internet: hora, data,
+    memoria/disco. None = nao e fato local (ai e conversa: IA na
+    nuvem se configurada, aviso honesto se nao). Nada de frase
+    enlatada se passando por pensamento."""
+    s = sem_acento(texto.strip())
+    if "hora" in s and ("que" in s or "quantas" in s):
+        return "Agora são " + datetime.datetime.now().strftime("%H:%M") + "."
+    if ("dia" in s and ("hoje" in s or "que" in s)) or "data de hoje" in s:
+        dias = ["segunda-feira", "terça-feira", "quarta-feira",
+                "quinta-feira", "sexta-feira", "sábado", "domingo"]
+        h = datetime.date.today()
+        return f"Hoje é {dias[h.weekday()]}, {h.strftime('%d/%m/%Y')}."
+    if any(p in s for p in ("memoria", "ram", "espaco",
+                            "armazenamento", "disco livre")):
+        try:
+            mem = open("/proc/meminfo").read()
+            total = int(re.search(r"MemTotal:\s+(\d+)", mem).group(1)) // 1024
+            livre = int(re.search(r"MemAvailable:\s+(\d+)",
+                                  mem).group(1)) // 1024
+            st = os.statvfs(HOME)
+            disco = st.f_bavail * st.f_frsize // (1024 ** 3)
+            return (f"RAM: {livre} MB livres de {total} MB. "
+                    f"Disco livre: {disco} GB.")
+        except Exception:
+            return None
+    return None
 
 
 if __name__ == "__main__":

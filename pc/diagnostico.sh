@@ -33,6 +33,10 @@ DESTINO="$(cd "$(dirname "$0")/.." && pwd)"
   echo "== Maiores consumidores da máquina (top) =="
   ps -eo pcpu,pmem,rss,etime,args --sort=-pcpu 2>/dev/null | head -n 16
   echo
+  echo "== Painel do Mint (não pode levantar na borda da Dock) =="
+  sh "$DESTINO/pc/painel-mint.sh" estado 2>/dev/null || \
+    echo "(painel-mint.sh não respondeu)"
+  echo
   echo "== Sinal de vida da Dock =="
   BAT="$HOME/.local/share/computador-retro/dock-batimento"
   if [ -f "$BAT" ]; then

@@ -6,6 +6,15 @@ DESTINO="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$HOME/.local/share/computador-retro"
 LOG="$HOME/.local/share/computador-retro/pc-abrir.log"
 
+# Painel do Mint fora da borda de baixo antes das superfícies
+# subirem (ele não roda na sessão Retrô; ver pc/painel-mint.sh).
+# Esconder já grava máscara/bandeira e encerra o painel; o
+# vigia fica de olho contra ele ressuscitar no meio da sessão.
+sh "$DESTINO/pc/painel-mint.sh" esconder >>"$LOG" 2>&1 || true
+if ! pgrep -f 'painel-mint\.sh vigiar' >/dev/null 2>&1; then
+  nohup sh "$DESTINO/pc/painel-mint.sh" vigiar >>"$LOG" 2>&1 &
+fi
+
 # não duplica o que já estiver rodando
 rodando() { pgrep -f "apps/abrir_app.py $DESTINO/apps/$1" >/dev/null 2>&1; }
 abrir() {
