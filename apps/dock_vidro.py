@@ -912,6 +912,243 @@ def _cfg_bool(cfg, chave, padrao=True):
     return bool(valor)
 
 
+# --- Dock desligada herdada: religa uma vez, com aviso --------
+# Video do PC real 2026-12-26 19:09: painel do Mint sumiu (era
+# pra sumir) e a Dock do Retro continuou invisivel na Tela de
+# Inicio sem janela nenhuma. Causa plausivel numero um, ainda
+# nao descartada por nenhuma rodada: dock_visivel=false (ou
+# dock_tela_inicial=false) herdado no config.json -- gravado
+# por versao antiga/area de trabalho/exportacao, nunca
+# escolhido pelo Gustavo nos Ajustes. Com dock_visivel=false
+# nem o mouse embaixo mostra; com dock_tela_inicial=false ela
+# so aparece no hover, que na TV com overscan pode nao
+# alcancar. Silencio herdado nao e escolha: a primeira vez
+# que esta versao roda (atualizador conferir ou a propria
+# Dock ao nascer, quem vier primeiro), false sem marca de
+# origem religa, COM aviso na tela, e a origem fica marcada
+# em dois lugares:
+#   1. config.json: dock_visivel_origem /
+#      dock_tela_inicial_origem = "herdado-religado" (os
+#      Ajustes gravam "ajustes" quando ele mexe no
+#      interruptor, ver ajustes.py _toggle);
+#   2. arquivo-marca dock-escolha-origem.json ao lado do
+#      config: a migracao roda UMA vez por maquina. Com a
+#      marca presente, false no config e escolha consciente
+#      posterior e e respeitado pra sempre -- a Dock nunca
+#      religa sozinha de novo nem briga com ele.
+# A marca e arquivo separado de proposito: os Ajustes salvam
+# o config.json inteiro a partir da copia lida ao abrir, e
+# uma copia velha nao pode apagar a marca e fazer a migracao
+# rodar de novo contra um desligar consciente.
+MARCA_ORIGEM_DOCK = os.path.join(
+    HOME, ".config/computador-retro/dock-escolha-origem.json")
+AREAS_TRABALHO = os.path.join(
+    HOME, ".config/computador-retro/areas-trabalho.json")
+CHAVES_DOCK = ("dock_visivel", "dock_tela_inicial")
+AVISO_DOCK_RELIGADA = (
+    "A Dock estava desligada numa configuração antiga e foi "
+    "religada. Pra desligar de verdade: Ajustes > Tela de "
+    "Início > Mostrar Dock.")
+_migracao_dock = {"feita": False, "religou": False,
+                  "persistiu": True}
+
+
+def _salvar_json_duas_vezes(caminho, dados):
+    """Atomico + .bak tambem com o conteudo NOVO: salvar uma
+    vez so copia o arquivo velho (com o false herdado) pro
+    .bak, e se o principal um dia cortar no HD falhando, o
+    ler_json_seguro ressuscitaria o false da copia."""
+    from configuracoes import salvar_json_atomico
+    salvar_json_atomico(caminho, dados, indent=2)
+    salvar_json_atomico(caminho, dados, indent=2)
+
+
+def _limpar_areas_dock(chaves_religar):
+    """False herdado tambem mora no retrato de config de cada
+    area de trabalho (areas_trabalho.CHAVES_AREA): trocar de
+    area reaplica o retrato no config.json e desligaria a
+    Dock de novo, ja com a marca da migracao presente (ai ela
+    respeitaria e sumia). Limpa os retratos na migracao.
+    Devolve quantos retratos foram corrigidos."""
+    if not chaves_religar:
+        return 0
+    try:
+        from configuracoes import ler_json_seguro
+        estado_areas = ler_json_seguro(AREAS_TRABALHO, {})
+    except Exception:
+        return 0
+    if not isinstance(estado_areas, dict):
+        return 0
+    corrigidos = 0
+    for area in estado_areas.get("areas") or []:
+        cfg_area = area.get("config") if isinstance(
+            area, dict) else None
+        if not isinstance(cfg_area, dict):
+            continue
+        mudou = False
+        for chave in chaves_religar:
+            if chave in cfg_area and not _cfg_bool(
+                    cfg_area, chave, True):
+                cfg_area[chave] = True
+                mudou = True
+        if mudou:
+            corrigidos += 1
+    if corrigidos:
+        try:
+            _salvar_json_duas_vezes(AREAS_TRABALHO, estado_areas)
+        except Exception as e:
+            _log_dock(f"migracao: nao consegui limpar o false "
+                      f"herdado das areas de trabalho: {e!r}")
+            return 0
+    return corrigidos
+
+
+def migrar_config_dock_herdada():
+    """Roda uma vez por maquina (ver bloco acima). Devolve
+    dict {religou, chaves, aviso_pendente, motivo}. Quem
+    chama: a Dock ao nascer e o atualizador no conferir --
+    quem vier primeiro migra; o outro ve a marca e nao faz
+    nada. O aviso na tela e da Dock (pilula sobre ela, ver
+    mostrar_aviso_dock): aviso_pendente fica na marca ate a
+    Dock mostrar, mesmo se quem migrou foi o atualizador
+    sem tela. Nao levanta excecao: config que nao grava
+    (HD falhando) nao pode impedir a Dock de nascer -- ela
+    religa em memoria nesta sessao e tenta gravar de novo
+    no proximo nascimento (sem marca, sem aviso repetido
+    dentro do mesmo processo)."""
+    if _migracao_dock["feita"]:
+        return {"religou": _migracao_dock["religou"],
+                "chaves": [], "aviso_pendente": False,
+                "motivo": "ja migrado neste processo"}
+    _migracao_dock["feita"] = True
+    try:
+        from configuracoes import ler_json_seguro
+        marca = ler_json_seguro(MARCA_ORIGEM_DOCK, {})
+    except Exception:
+        marca = {}
+    if isinstance(marca, dict) and marca.get("origem"):
+        _log_dock(f"migracao da Dock ja feita "
+                  f"({marca.get('origem')!r} em "
+                  f"{marca.get('em', '?')}); config atual e "
+                  f"escolha e sera respeitado")
+        return {"religou": False, "chaves": [],
+                "aviso_pendente": bool(
+                    marca.get("aviso_pendente")),
+                "motivo": "marca presente"}
+    cfg = ler_config()
+    # false com origem "ajustes" ja e escolha consciente
+    # (ele mexeu no interruptor antes da migracao rodar):
+    # respeita essa chave, migra so a outra se precisar.
+    religar = [chave for chave in CHAVES_DOCK
+               if chave in cfg
+               and not _cfg_bool(cfg, chave, True)
+               and cfg.get(chave + "_origem") != "ajustes"]
+    # retrato de area com false herdado conta mesmo se o
+    # config principal ja esta ligado: trocar de area
+    # desligaria a Dock depois da migracao.
+    areas_corrigidas = _limpar_areas_dock(
+        [c for c in CHAVES_DOCK
+         if cfg.get(c + "_origem") != "ajustes"])
+    religou = bool(religar or areas_corrigidas)
+    antes = {c: cfg.get(c, "(ausente)") for c in CHAVES_DOCK}
+    if religar:
+        for chave in religar:
+            cfg[chave] = True
+            cfg[chave + "_origem"] = "herdado-religado"
+        cfg["dock_escolha_em"] = time.strftime(
+            "%Y-%m-%d %H:%M:%S")
+        try:
+            _salvar_json_duas_vezes(CONFIG, cfg)
+            # cache do ler_config: a Dock le o valor novo ja,
+            # sem esperar o carimbo do arquivo mudar
+            _config_cache_dock["marca"] = None
+        except Exception as e:
+            _migracao_dock.update(religou=True, persistiu=False)
+            _log_dock(f"migracao: dock desligada herdada "
+                      f"({antes}) religada EM MEMORIA, mas "
+                      f"nao consegui gravar o config: {e!r}; "
+                      f"tento de novo no proximo nascimento")
+            return {"religou": True, "chaves": religar,
+                    "aviso_pendente": True,
+                    "motivo": "religou sem persistir"}
+    origem = "herdado-religado" if religou else "padrao"
+    try:
+        _salvar_json_duas_vezes(MARCA_ORIGEM_DOCK, {
+            "origem": origem,
+            "em": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "religou": religou,
+            "chaves_religadas": religar,
+            "areas_corrigidas": areas_corrigidas,
+            "valores_antes": {c: str(v)
+                              for c, v in antes.items()},
+            "aviso_pendente": religou})
+    except Exception as e:
+        _log_dock(f"migracao: nao consegui gravar a marca "
+                  f"de origem: {e!r}")
+        if religou:
+            _migracao_dock.update(religou=True,
+                                  persistiu=False)
+            return {"religou": True, "chaves": religar,
+                    "aviso_pendente": True,
+                    "motivo": "religou sem marca"}
+    _migracao_dock["religou"] = religou
+    if religou:
+        _log_dock(f"migracao: Dock estava desligada numa "
+                  f"configuracao antiga (antes: {antes}, "
+                  f"areas corrigidas: {areas_corrigidas}) e "
+                  f"foi RELIGADA; aviso vai aparecer sobre "
+                  f"a Dock. Desligar depois nos Ajustes e "
+                  f"escolha e sera respeitado")
+    else:
+        _log_dock(f"migracao: config da Dock ja estava "
+                  f"ligado (antes: {antes}); origem marcada "
+                  f"como padrao, desligar depois nos "
+                  f"Ajustes sera respeitado")
+    return {"religou": religou, "chaves": religar,
+            "aviso_pendente": religou,
+            "motivo": origem}
+
+
+def consumir_aviso_dock():
+    """True se ha aviso de religamento esperando a Dock
+    mostrar (quem migrou pode ter sido o atualizador, sem
+    tela). Consome: limpa a bandeira na marca pra nao
+    repetir a cada login."""
+    try:
+        from configuracoes import ler_json_seguro
+        marca = ler_json_seguro(MARCA_ORIGEM_DOCK, {})
+    except Exception:
+        marca = {}
+    if not (isinstance(marca, dict)
+            and marca.get("aviso_pendente")):
+        # religou em memoria sem persistir: avisa nesta
+        # sessao mesmo sem marca gravada
+        return bool(_migracao_dock["religou"]
+                    and not _migracao_dock["persistiu"])
+    marca["aviso_pendente"] = False
+    try:
+        _salvar_json_duas_vezes(MARCA_ORIGEM_DOCK, marca)
+    except Exception:
+        pass
+    return True
+
+
+def _cfg_dock_efetivo(cfg):
+    """(dock_visivel, dock_tela_inicial) valendo agora. Se a
+    migracao religou mas nao conseguiu gravar (HD falhando),
+    o config no disco continua false e quem manda nesta
+    sessao e o religamento em memoria -- senao a Dock
+    nasceria invisivel de novo justamente no PC com o disco
+    morrendo. Persistiu, o config gravado ja diz true e
+    esta funcao so le ele."""
+    visivel = _cfg_bool(cfg, "dock_visivel", True)
+    inicial = _cfg_bool(cfg, "dock_tela_inicial", True)
+    if _migracao_dock["religou"] \
+            and not _migracao_dock["persistiu"]:
+        return True, True
+    return visivel, inicial
+
+
 def _renascer(motivo):
     """execv com freio anti-loop: se a Dock renascer mais de
     6 vezes em 2 min (assinatura mudando sem parar, por
@@ -1192,6 +1429,11 @@ def reserva_baixo(tela_w, tela_h):
 def main():
     if not instancia_unica():
         return
+    # Dock desligada herdada religa ANTES de ler o config do
+    # nascimento (2026-12-26 19:09, ver migrar_config_dock_
+    # herdada): o atualizador ja pode ter migrado no conferir;
+    # aqui e a garantia pra quem atualizou sem conferir.
+    migracao = migrar_config_dock_herdada()
     import tkinter as tk
     from PIL import Image, ImageTk
 
@@ -1423,11 +1665,22 @@ def main():
               # autocura/diagnostico (2026-12-26 17:44)
               "mostrando": 0,        # geracao do mostrar (nunca repete)
               "mostrar_pendente": False,
+              "mostrar_pendente_desde": 0.0,
               "captura_quebrada_ate": 0.0,
               "batimento": time.monotonic(),
               "nascimento": time.monotonic(),
               "cfg_dock": None, "tem_app": None,
               "apps_txt": None, "curas": [],
+              # deve_visivel/motivo: o que a regra decidiu na
+              # ultima olhada (2026-12-26 19:09). A autocura
+              # confere contra ISTO, nao contra "visivel":
+              # antes, Dock que devia estar na tela mas nunca
+              # mapeou (mostrar pendente travado, erro no
+              # meio) nao era curada porque a cura so olhava
+              # quem ja estava marcada visivel.
+              "deve_visivel": False, "motivo_deve": "",
+              "aviso_pendente": bool(
+                  migracao.get("aviso_pendente")),
               "mouse_perto_log": 0.0, "batimento_arquivo": 0.0}
     try:
         from biblioteca_ajustes import ligada as _bib_ligada
@@ -1436,9 +1689,7 @@ def main():
         estado["biblioteca"] = True
     # config ja no nascimento: o vigia do mouse nao pode
     # ressuscitar Dock desligada antes da primeira olhada
-    estado["cfg_dock"] = (
-        _cfg_bool(_cfg_nascimento, "dock_visivel", True),
-        _cfg_bool(_cfg_nascimento, "dock_tela_inicial", True))
+    estado["cfg_dock"] = _cfg_dock_efetivo(_cfg_nascimento)
 
     def capturar_fundo():
         """(fundo, metodo). Roda numa thread com teto de tempo
@@ -1676,6 +1927,99 @@ def main():
         estado["rotulo_i"] = None
         rotulo.withdraw()
 
+    # Aviso do religamento herdado (2026-12-26 19:09): pilula
+    # de vidro fosco sobre a Dock por 9 s, clique dispensa.
+    # Religando em silencio seria trocar um misterio por
+    # outro; o aviso diz o que aconteceu e onde desligar de
+    # verdade (ai e escolha e a migracao nunca mais mexe).
+    aviso = tk.Toplevel(r)
+    aviso.withdraw()
+    aviso.overrideredirect(True)
+    aviso.attributes("-topmost", True)
+    aviso.configure(bg="#2c3644", highlightthickness=0)
+    aviso_canvas = tk.Canvas(aviso, bg="#2c3644",
+                             highlightthickness=0, bd=0)
+    aviso_canvas.pack(fill="both", expand=True)
+
+    def mostrar_aviso_dock():
+        if not estado.get("aviso_pendente"):
+            return
+        estado["aviso_pendente"] = False
+        consumir_aviso_dock()
+        try:
+            from PIL import ImageDraw, ImageFont
+            w = min(660, tela_w - 32)
+            fonte = None
+            for caminho_fonte in (
+                    "/usr/share/fonts/truetype/noto/"
+                    "NotoSans-Regular.ttf",
+                    "/usr/share/fonts/truetype/dejavu/"
+                    "DejaVuSans.ttf"):
+                try:
+                    fonte = ImageFont.truetype(caminho_fonte, 15)
+                    break
+                except Exception:
+                    pass
+            if fonte is None:
+                fonte = ImageFont.load_default()
+            # quebra o texto na largura da pilula (2-3 linhas)
+            linhas, linha = [], ""
+            for palavra in AVISO_DOCK_RELIGADA.split():
+                teste = (linha + " " + palavra).strip()
+                if linha and fonte.getlength(teste) > w - 44:
+                    linhas.append(linha)
+                    linha = palavra
+                else:
+                    linha = teste
+            if linha:
+                linhas.append(linha)
+            h = 24 + 21 * len(linhas)
+            s = 3
+            img = Image.new("RGB", (w * s, h * s), (44, 54, 68))
+            d = ImageDraw.Draw(img)
+            for y in range(h * s):
+                t = y / max(1, h * s - 1)
+                d.line([(0, y), (w * s, y)], fill=(
+                    int(66 - 22 * t), int(78 - 24 * t),
+                    int(94 - 26 * t)))
+            d.rounded_rectangle(
+                [s, s, w * s - s - 1, h * s - s - 1],
+                radius=16 * s, outline=(150, 165, 182), width=s)
+            fonte_grande = fonte
+            try:
+                fonte_grande = ImageFont.truetype(
+                    fonte.path, 15 * s)
+            except Exception:
+                pass
+            for i, texto_linha in enumerate(linhas):
+                d.text(((w * s - fonte_grande.getlength(
+                            texto_linha)) / 2,
+                        (13 + 21 * i) * s),
+                       texto_linha, font=fonte_grande,
+                       fill=(255, 255, 255))
+            estado["aviso_img"] = ImageTk.PhotoImage(
+                img.resize((w, h), Image.LANCZOS))
+            ax = max(8, (tela_w - w) // 2)
+            ay = max(8, pos["y0"] - h - 14)
+            aviso.geometry(f"{w}x{h}+{ax}+{ay}")
+            aviso_canvas.configure(width=w, height=h)
+            aviso_canvas.delete("all")
+            aviso_canvas.create_image(
+                0, 0, image=estado["aviso_img"], anchor="nw")
+            forma_arredondada(aviso, w, h, 16)
+            aviso.deiconify()
+            aviso.lift()
+            forma_arredondada(aviso, w, h, 16)
+            _log_dock("aviso mostrado sobre a Dock: "
+                      + AVISO_DOCK_RELIGADA)
+            aviso.after(9000, aviso.withdraw)
+        except Exception as e:
+            _log_dock(f"aviso do religamento nao desenhou: "
+                      f"{e!r} (texto: {AVISO_DOCK_RELIGADA})")
+
+    aviso_canvas.bind("<Button-1>",
+                      lambda _e: aviso.withdraw())
+
     def _pular(i):
         # abre a coluna da faixa acima do icone antes de pular;
         # animar_pulo fecha a coluna no fim do pulo. O rotulo
@@ -1735,6 +2079,8 @@ def main():
                   f"forma={'ok' if forma else 'FALHOU'} "
                   f"{detalhe}".rstrip())
         gravar_batimento("visivel: " + motivo)
+        if estado.get("aviso_pendente"):
+            r.after(400, mostrar_aviso_dock)
 
     def mostrar(motivo="vigia"):
         """Captura+vidro numa thread com TETO de 3 s
@@ -1757,6 +2103,7 @@ def main():
                             "ha pouco, vidro anterior/solido)")
             return
         estado["mostrar_pendente"] = True
+        estado["mostrar_pendente_desde"] = time.monotonic()
         resultado = {}
 
         def trabalhar():
@@ -1781,36 +2128,55 @@ def main():
         limite = time.monotonic() + 3.0
 
         def conferir():
-            if estado["mostrando"] != geracao:
-                return    # escondeu/renasceu no meio: descarta
-            if fio.is_alive():
-                if time.monotonic() < limite:
-                    r.after(60, conferir)
+            # Erro aqui dentro NUNCA pode deixar mostrar_
+            # pendente ligado pra sempre (2026-12-26 19:09):
+            # pendente travado fazia todo mostrar() seguinte
+            # voltar em silencio, Dock invisivel com processo
+            # vivo e hover morto, e a autocura antiga nem
+            # olhava (so curava quem ja estava "visivel").
+            # Qualquer erro: limpa o pendente e mapeia com o
+            # vidro anterior/solido.
+            try:
+                if estado["mostrando"] != geracao:
+                    return  # escondeu/renasceu: descarta
+                if fio.is_alive():
+                    if time.monotonic() < limite:
+                        r.after(60, conferir)
+                        return
+                    # teto estourado: mapeia SEM o vidro novo
+                    estado["mostrar_pendente"] = False
+                    estado["captura_quebrada_ate"] = \
+                        time.monotonic() + 300
+                    _log_dock("captura do fundo nao respondeu "
+                              "em 3s (ImageGrab/screenshooter "
+                              "travado?); mapeando com vidro "
+                              "anterior/solido e sem capturar "
+                              "por 5 min")
+                    _mapear(motivo,
+                            "captura estourou o teto de 3s")
                     return
-                # teto estourado: mapeia SEM o vidro novo
                 estado["mostrar_pendente"] = False
-                estado["captura_quebrada_ate"] = \
-                    time.monotonic() + 300
-                _log_dock("captura do fundo nao respondeu em "
-                          "3s (ImageGrab/screenshooter travado?); "
-                          "mapeando com vidro anterior/solido e "
-                          "sem capturar por 5 min")
-                _mapear(motivo, "captura estourou o teto de 3s")
-                return
-            estado["mostrar_pendente"] = False
-            if "vidro" in resultado:
-                estado["vidro"] = ImageTk.PhotoImage(
-                    resultado["vidro"])
-                estado["fundo_topo"] = ImageTk.PhotoImage(
-                    resultado["topo"])
-                detalhe = (f"vidro novo via "
-                           f"{resultado['metodo']} em "
-                           f"{resultado['dur']:.2f}s")
-            else:
-                detalhe = (f"vidro falhou "
-                           f"({resultado.get('erro')}), "
-                           f"anterior/solido")
-            _mapear(motivo, detalhe)
+                if "vidro" in resultado:
+                    estado["vidro"] = ImageTk.PhotoImage(
+                        resultado["vidro"])
+                    estado["fundo_topo"] = ImageTk.PhotoImage(
+                        resultado["topo"])
+                    detalhe = (f"vidro novo via "
+                               f"{resultado['metodo']} em "
+                               f"{resultado['dur']:.2f}s")
+                else:
+                    detalhe = (f"vidro falhou "
+                               f"({resultado.get('erro')}), "
+                               f"anterior/solido")
+                _mapear(motivo, detalhe)
+            except Exception as e:
+                estado["mostrar_pendente"] = False
+                _log_dock(f"conferir captura falhou: {e!r}; "
+                          f"mapeando com vidro anterior/solido")
+                try:
+                    _mapear(motivo, "erro ao conferir captura")
+                except Exception:
+                    pass
 
         r.after(30, conferir)
 
@@ -1997,15 +2363,21 @@ def main():
         do painel (ou nos ultimos 4 px sem painel), nao nos
         ultimos 4 px da tela, que ficam embaixo do painel e
         fora da area visivel com overscan da TV."""
-        # faixa minima de 24 px (2026-12-26 17:44, video do
-        # PC real: mouse embaixo e a Dock nao subiu; eram
-        # 14 px desde 16:55). Com overscan da TV a borda
-        # VISIVEL fica dezenas de px acima da borda real, e
-        # quem encosta o mouse no que ve pode parar fora dos
-        # 14 px. 24 px continua sendo encostar embaixo, nao
-        # passar perto; o log registra o y alcancado quando
-        # o mouse chega perto sem subir (ver vigiar).
-        return my >= tela_h - max(24, pos["reserva"] + 10)
+        # faixa minima de 32 px (2026-12-26 19:09: 24 px
+        # desde 17:44 e mesmo assim, no video, mouse embaixo
+        # com app na frente nao levantou a Dock; antes eram
+        # 14 px). Com overscan da TV a borda VISIVEL fica
+        # dezenas de px acima da borda real, e quem encosta
+        # o mouse no que ve pode parar fora da faixa. Na
+        # Tela de Inicio a Dock nem depende mais do hover
+        # (fica visivel, ver vigiar); a faixa so decide com
+        # app na frente, e 32 px continua sendo encostar
+        # embaixo, nao passar perto. O log registra o y
+        # alcancado quando o mouse chega perto sem subir.
+        return my >= tela_h - _zona_hover()
+
+    def _zona_hover():
+        return max(32, pos["reserva"] + 10)
 
     def _sobre_dock(mx, my):
         """Mouse sobre a Dock ou no caminho dela pro painel:
@@ -2087,9 +2459,7 @@ def main():
                           f"{estado['versao_nascimento']} -> "
                           f"{versao_agora}")
             cfg = ler_config()
-            dock_visivel = _cfg_bool(cfg, "dock_visivel", True)
-            dock_inicial = _cfg_bool(cfg, "dock_tela_inicial",
-                                     True)
+            dock_visivel, dock_inicial = _cfg_dock_efetivo(cfg)
             # config mudou: registra o que foi lido, pra
             # "Dock sumiu" nunca mais ser misterio -- se
             # dock_visivel estiver false no config.json
@@ -2127,8 +2497,24 @@ def main():
                 estado["assinatura_pendente"] = assinatura
             else:
                 estado["assinatura_pendente"] = None
+            def _decidir(deve, motivo):
+                # A regra da Dock (2026-12-26 19:09): VISIVEL
+                # sempre na Tela de Inicio, sem depender de
+                # hover; escondida so com app na frente (ou
+                # desligada conscientemente nos Ajustes);
+                # mouse embaixo levanta por cima do app. A
+                # decisao fica registrada pra autocura
+                # conferir a janela de verdade contra ela.
+                estado["deve_visivel"] = deve
+                estado["motivo_deve"] = motivo
+                if deve:
+                    mostrar(motivo)
+                else:
+                    esconder(motivo)
+
             if not dock_visivel:
-                esconder("dock_visivel=false nos Ajustes "
+                _decidir(False,
+                         "dock_visivel=false nos Ajustes "
                          "(Mostrar Dock desligado; nem o mouse "
                          "embaixo mostra)")
             else:
@@ -2147,13 +2533,69 @@ def main():
                     apps = []
                     _log_dock(f"janelas_de_app falhou: {e!r} "
                               f"(tratando como tela inicial)")
-                # janela-raiz auxiliar do Tk ("tk") nao e app
-                # aberto: contando, ela escondia a Dock da tela
-                # inicial pra sempre (processo rodando, nada na
-                # tela). App de verdade tem titulo proprio.
-                apps = [a for a in apps
-                        if (a.get("titulo") or "").strip()
-                        .lower() not in ("", "tk")]
+                # Janela da CAMADA nao e app aberto
+                # (2026-12-26 19:09, investigacao da Dock
+                # invisivel): janela-raiz auxiliar do Tk
+                # ("tk"), Tela de Inicio, barra de menus,
+                # Ilha, Spotlight, lateral das Areas, sombra,
+                # menu de botao direito ("!menu..."), tela de
+                # bloqueio e setup contando como "app na
+                # frente" escondiam a Dock da Tela de Inicio
+                # pra sempre. O dock_vigia ja filtra a
+                # maioria por titulo/tipo/classe; aqui e a
+                # segunda camada, sem acento e por prefixo,
+                # pra titulo que muda de grafia entre versoes
+                # nao voltar a contar. O que foi ignorado vai
+                # pro log quando muda: prova, nao chute.
+                def _sem_acento(s):
+                    import unicodedata
+                    return "".join(
+                        c for c in unicodedata.normalize(
+                            "NFKD", (s or "").strip().lower())
+                        if not unicodedata.combining(c))
+
+                camada_titulos = {
+                    "", "tk", "dock", "plank", "xfce4-panel",
+                    "tela de inicio", "barra de menus",
+                    "ilha dinamica", "spotlight",
+                    "areas de trabalho", "sombra da janela",
+                    "configuracao inicial", "configurar muse",
+                    "ias na nuvem do muse",
+                    "instalando o computador retro",
+                    # "Computador Retro" (tela de bloqueio)
+                    # NAO entra: bloqueado, a Dock tem que
+                    # sumir, nao ficar clicavel por cima
+                    "area de trabalho",
+                    "desktop", "biblioteca de aplicativos",
+                }
+                camada_classes = {
+                    "plank", "xfce4-panel", "xfdesktop",
+                    "xfce4-notifyd", "xfwm4", "gala", "mutter",
+                    "conky", "tint2", "polybar", "ulauncher",
+                    "albert", "rofi", "dunst", "notify-osd",
+                }
+
+                def _eh_camada(a):
+                    titulo = _sem_acento(a.get("titulo"))
+                    classe = (a.get("classe") or "").strip() \
+                        .lower()
+                    return titulo in camada_titulos \
+                        or titulo.startswith("!menu") \
+                        or classe in camada_classes
+
+                ignoradas = [a for a in apps if _eh_camada(a)]
+                apps = [a for a in apps if not _eh_camada(a)]
+                ignoradas_txt = "; ".join(
+                    f"{a.get('titulo')!r}"
+                    f"[{a.get('classe') or '?'}]"
+                    for a in ignoradas)
+                if ignoradas_txt != estado.get(
+                        "ignoradas_txt"):
+                    estado["ignoradas_txt"] = ignoradas_txt
+                    if ignoradas_txt:
+                        _log_dock("janelas da camada "
+                                  "ignoradas (nao escondem a "
+                                  f"Dock): {ignoradas_txt}")
                 # quem esta na frente, no log, quando muda:
                 # e a prova de "a Tela de Inicio/a cortina
                 # conta como app?" sem adivinhar
@@ -2171,7 +2613,14 @@ def main():
                 if abertos != estado["abertos"]:
                     estado["abertos"] = abertos
                     if estado["visivel"]:
-                        desenhar()
+                        try:
+                            desenhar()
+                        except Exception as e:
+                            # desenhar falhando nao pode
+                            # travar a decisao mostrar/esconder
+                            # deste ciclo nem dos seguintes
+                            _log_dock(f"desenhar pontinhos "
+                                      f"falhou: {e!r}")
                 # minimizado continua aberto (pontinho aceso,
                 # _indices_abertos usa a lista toda), mas nao e
                 # app na frente: a Dock fica aberta na tela
@@ -2181,26 +2630,33 @@ def main():
                 estado["tem_app"] = bool(na_frente)
                 if not dock_inicial:
                     if mouse_embaixo or sobre_dock:
-                        mostrar("mouse embaixo "
-                                "(dock_tela_inicial=false)")
+                        _decidir(True, "mouse embaixo "
+                                 "(dock_tela_inicial=false)")
                     else:
-                        esconder("dock_tela_inicial=false e "
+                        _decidir(False,
+                                 "dock_tela_inicial=false e "
                                  "mouse longe de baixo "
                                  f"(mouse y={my} de {tela_h})")
                 elif not na_frente:
-                    mostrar("tela inicial, nenhum app na frente")
+                    # Tela de Inicio: visivel SEMPRE, sem
+                    # depender de hover (2026-12-26 19:09)
+                    _decidir(True, "tela inicial, nenhum app "
+                             "na frente")
                 elif mouse_embaixo or sobre_dock:
-                    mostrar(f"mouse embaixo/sobre a Dock "
-                            f"(y={my} de {tela_h}) com app "
-                            f"aberto: {na_frente[0].get('titulo')!r}")
+                    _decidir(True,
+                             f"mouse embaixo/sobre a Dock "
+                             f"(y={my} de {tela_h}) com app "
+                             f"aberto: "
+                             f"{na_frente[0].get('titulo')!r}")
                 else:
-                    esconder(
+                    _decidir(
+                        False,
                         f"app na frente: "
                         f"{na_frente[0].get('titulo')!r} "
                         f"[{na_frente[0].get('classe') or '?'}], "
                         f"mouse longe de baixo (y={my} de "
                         f"{tela_h}, zona a partir de "
-                        f"{tela_h - max(24, pos['reserva'] + 10)})")
+                        f"{tela_h - _zona_hover()})")
                 # mouse quase embaixo mas fora da zona, com a
                 # Dock escondida: registra o y maximo alcancado
                 # (overscan da TV: se o cursor para em y=700
@@ -2213,24 +2669,31 @@ def main():
                     _log_dock(f"mouse perto de baixo sem subir a "
                               f"Dock: y={my} de {tela_h} "
                               f"(faltam {tela_h - my}px, zona "
-                              f"comeca a "
-                              f"{max(24, pos['reserva'] + 10)}px "
+                              f"comeca a {_zona_hover()}px "
                               f"da borda)")
-                _autocurar(dock_visivel, dock_inicial)
+            _autocurar()
         except Exception as e:
             _log_dock(f"vigia falhou: {e!r}")
         r.after(700, vigiar)
 
-    def _autocurar(dock_visivel, dock_inicial):
+    def _autocurar():
         """Processo vivo mas janela invisivel estando onde
-        devia aparecer = renasce de verdade, nao espera o
-        proximo login (2026-12-26 17:44). Confere no X:
-        mapeada? na geometria certa? recorte aplicado?
-        Cura leve primeiro (remapear/reposicionar/recortar);
-        3 curas em 30 s sem firmar = execv."""
-        deve = dock_visivel and estado["visivel"]
-        if not deve:
+        devia aparecer = cura de verdade, nao espera o
+        proximo login (2026-12-26 17:44 e 19:09). Confere
+        contra a DECISAO da regra (deve_visivel + motivo),
+        nao contra o estado interno: antes a cura so olhava
+        quem ja estava marcada "visivel", entao Dock que
+        devia estar na Tela de Inicio mas nunca mapeou
+        (mostrar pendente travado, erro no meio do mostrar,
+        janela desmapeada por fora) ficava invisivel pra
+        sempre com o processo vivo. Problemas curados, cada
+        um com o motivo no log: pendente velho, nao mapeada,
+        geometria fora do esperado/fora da tela, recorte
+        caido. Cura leve primeiro (remapear/reposicionar/
+        recortar); 3 curas em 30 s sem firmar = execv."""
+        if not estado.get("deve_visivel"):
             return
+        motivo = estado.get("motivo_deve") or "deve estar visivel"
 
         def _forma_caiu():
             # forma_aplicada abre conexao X nova: 1x a cada
@@ -2242,7 +2705,25 @@ def main():
 
         problema = None
         try:
-            if not r.winfo_viewable():
+            if estado["mostrar_pendente"] and \
+                    time.monotonic() \
+                    - estado["mostrar_pendente_desde"] > 4:
+                # mostrar() tem teto de 3 s; pendente alem
+                # disso e travamento, nao captura lenta
+                problema = (
+                    f"mostrar pendente travado ha "
+                    f"{time.monotonic() - estado['mostrar_pendente_desde']:.0f}s "
+                    f"({motivo})")
+                estado["mostrar_pendente"] = False
+                estado["mostrando"] += 1
+                estado["captura_quebrada_ate"] = \
+                    time.monotonic() + 300
+            elif estado["mostrar_pendente"]:
+                return    # captura dentro do teto: espera
+            elif not estado["visivel"]:
+                problema = (f"devia estar visivel ({motivo}) "
+                            f"mas nao mapeou")
+            elif not r.winfo_viewable():
                 problema = "marcada visivel mas desmapeada no X"
             elif (abs(r.winfo_x() - x0) > 4
                   or abs(r.winfo_y() - (pos["y0"] - folga_pulo)) > 4
@@ -2261,10 +2742,16 @@ def main():
         if problema is None:
             if estado["curas"]:
                 estado["curas"] = []
-            # lift a cada 700 ms era restack+expose pra
-            # sempre; ~2,8 s mantem acima de app/painel
-            if estado.get("ciclos", 0) % 4 == 0:
-                r.lift()    # empilhamento: acima de app/painel
+            # Empilhamento: na Tela de Inicio sem app, lift a
+            # cada ~2,8 s basta (lift a cada 700 ms era
+            # restack+expose pra sempre). Com app na frente
+            # e a Dock levantada pelo mouse, lift a cada
+            # ciclo: app maximizado que se relanca por cima
+            # nao pode enterrar a Dock levantada (mouse
+            # embaixo levanta POR CIMA, 2026-12-26 19:09).
+            if estado.get("tem_app") \
+                    or estado.get("ciclos", 0) % 4 == 0:
+                r.lift()
             return
         agora = time.monotonic()
         estado["curas"] = [t for t in estado["curas"]
@@ -2277,18 +2764,11 @@ def main():
             estado["curas"] = []
             _renascer(f"autocura nao firmou: {problema}")
             return
-        try:
-            r.geometry(f"{largura}x{altura + folga_pulo}+{x0}"
-                       f"+{pos['y0'] - folga_pulo}")
-            r.update_idletasks()
-            r.deiconify()
-            r.attributes("-topmost", True)
-            r.lift()
-            desenhar()
-        except Exception as e:
-            _log_dock(f"autocura falhou: {e!r}")
-        forma_arredondada(r, largura, altura, raio_cantos,
-                          folga_pulo)
+        # remapeia pelo mesmo caminho do mostrar normal
+        # (geometria reaplicada, topmost, lift, desenho,
+        # recorte e log com a geometria real lida do X)
+        estado["visivel"] = False
+        _mapear(f"autocura: {problema}")
 
     def vigiar_mouse():
         """Mouse bem embaixo sobe a Dock na hora (2026-12-26
@@ -2311,13 +2791,27 @@ def main():
                         or _menu_aberto()
                         or (tela_inicial
                             and estado.get("tem_app") is False))
-                if deve and not estado["visivel"]:
-                    mostrar(f"mouse embaixo (y={my} de "
-                            f"{tela_h})" if embaixo else
-                            "tela inicial (vigia do mouse)")
-                elif not deve and estado["visivel"]:
-                    esconder(f"mouse saiu de baixo (y={my} "
-                             f"de {tela_h}) com app na frente")
+                # tem_app=None: o vigia completo ainda nao
+                # apurou se ha app na frente; nao esconder a
+                # Dock do nascimento por falta de informacao
+                # (2026-12-26 19:09)
+                apurado = estado.get("tem_app") is not None \
+                    or not tela_inicial
+                if deve:
+                    estado["deve_visivel"] = True
+                    estado["motivo_deve"] = (
+                        f"mouse embaixo (y={my} de {tela_h})"
+                        if embaixo else
+                        "tela inicial (vigia do mouse)")
+                    if not estado["visivel"]:
+                        mostrar(estado["motivo_deve"])
+                elif apurado:
+                    estado["deve_visivel"] = False
+                    estado["motivo_deve"] = (
+                        f"mouse saiu de baixo (y={my} de "
+                        f"{tela_h}) com app na frente")
+                    if estado["visivel"]:
+                        esconder(estado["motivo_deve"])
         except Exception:
             pass
         # 120 ms so quando o mouse decide (escondida, ou
@@ -2369,7 +2863,14 @@ def main():
                       "dock_visivel=false nos Ajustes "
                       "(Mostrar Dock desligado)")
             estado["motivo_escondida"] = "dock_visivel=false"
+            estado["deve_visivel"] = False
+            estado["motivo_deve"] = "dock_visivel=false"
             return
+        # nasce visivel (Tela de Inicio); se houver app na
+        # frente, o vigia esconde no primeiro ciclo -- e a
+        # autocura ja sabe, desde ja, que ela deve aparecer
+        estado["deve_visivel"] = True
+        estado["motivo_deve"] = "nascimento"
         mostrar("nascimento")
     r.after(250, _mostrar_nascimento)
     r.after(900, vigiar)

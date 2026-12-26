@@ -2324,7 +2324,17 @@ class Ajustes(tk.Tk):
         rotulo.bind("<Configure>", desenhar_rotulo)
         def mudou(ligado):
             var.set(ligado)
-            self.cfg[chave] = bool(ligado); salvar_config(self.cfg)
+            self.cfg[chave] = bool(ligado)
+            # Dock: marcar a ORIGEM da escolha (2026-12-26
+            # 19:09). False herdado sem origem religa uma vez
+            # com aviso (dock_vidro.migrar_config_dock_
+            # herdada); false escolhido aqui e consciente e
+            # tem que ser respeitado pra sempre.
+            if chave in ("dock_visivel", "dock_tela_inicial"):
+                self.cfg[chave + "_origem"] = "ajustes"
+                self.cfg["dock_escolha_em"] = time.strftime(
+                    "%Y-%m-%d %H:%M:%S")
+            salvar_config(self.cfg)
             if ao_mudar:
                 ao_mudar(bool(ligado))
         SwitchVidro(linha, self.CARD, ligado=bool(var.get()),

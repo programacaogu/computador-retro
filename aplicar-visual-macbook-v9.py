@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(PROJ, "apps"))
 from apps_v9 import APPS  # registro oficial dos apps
 
 DOCK = ["arquivos","biblioteca","launcher","notas","firefox","spotify","youtube","gmail",
-        "maps","chatgpt","canva","calculadora","ajustes","skydive","muse","galeria",
+        "maps","chatgpt","canva","calculadora","ajustes","appstore","skydive","muse","galeria",
         "lixeira"]
 # Login/atalho pelo abrir_app.py (2026-12-24, medido): sem ele cada
 # boot recompilava Ilha/Dock/Barra e cada Ctrl+Espaco recompilava o
@@ -119,6 +119,13 @@ def main():
     if preservados:
         # Lixeira sempre no fim (nao sai pelo botao direito);
         # config antiga sem ela ganha a dela de volta
+        if not any("appstore" in n.lower() for n in preservados):
+            write(".config/plank/dock1/launchers/15-appstore.dockitem",
+                  "[PlankDockItemPreferences]\n"
+                  f"Launcher=file://{HOME}/.local/share/applications/liquid-appstore.desktop\n")
+            _pos = next((i for i, n in enumerate(preservados)
+                         if "lixeira" in n.lower()), len(preservados))
+            preservados.insert(_pos, "15-appstore.dockitem")
         if not any("lixeira" in n.lower() for n in preservados):
             write(".config/plank/dock1/launchers/16-lixeira.dockitem",
                   "[PlankDockItemPreferences]\n"

@@ -52,7 +52,7 @@ SISTEMA = ["notas", "lembretes", "atalhos", "ajustes", "arquivos",
            "relogio", "clima", "telefone", "traduzir", "terminal",
            "muse", "launchpad", "biblioteca", "navegador", "fotos", "musica",
            "airdrop", "android", "ipa", "launcher", "skydive", "muft",
-           "lixeira"]
+           "lixeira", "appstore"]
 
 def fonte(s, bold=True):
     for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
@@ -821,6 +821,42 @@ def sistema(chave, s=512):
                 (140, 148, 166), sombra=True)
         _elipse(img, (0.245, 0.252, 0.755, 0.348), (84, 90, 106),
                 (58, 64, 80))
+        d = ImageDraw.Draw(img)
+
+    elif chave == "appstore":  # squircle azul cheio, A de pincel/regua/lapis
+        # estilo App Store da Apple (2026-12-26 19:09, "Faz a App
+        # Store com a loja do Linux"): azul vivo, perna esquerda e
+        # o pincel (ponta de cerdas embaixo), perna direita e a
+        # regua (marcas de medida), travessao e o lapis deitado.
+        _squircle(img, (0.02, 0.02, 0.98, 0.98),
+                  (38, 165, 255), (0, 82, 235))
+        camada = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(camada)
+        branco = (255, 255, 255, 255)
+        azul = (0, 96, 224, 255)
+        # pernas do A: pincel (esquerda) e regua (direita)
+        _linha(cd, S, [(0.50, 0.205), (0.285, 0.685)], branco, 0.082)
+        _linha(cd, S, [(0.50, 0.205), (0.715, 0.725)], branco, 0.082)
+        # cerdas do pincel: ponta afunilando pra baixo-esquerda
+        cd.polygon([(S * 0.245, S * 0.665), (S * 0.330, S * 0.700),
+                    (S * 0.250, S * 0.790)], fill=branco)
+        _linha(cd, S, [(0.252, 0.700), (0.318, 0.728)], azul, 0.016)
+        # marcas da regua na perna direita
+        for t in (0.30, 0.50, 0.70, 0.88):
+            x = 0.50 + (0.715 - 0.50) * t
+            y = 0.205 + (0.725 - 0.205) * t
+            _linha(cd, S, [(x - 0.030, y + 0.013),
+                           (x + 0.006, y - 0.003)], azul, 0.014)
+        # travessao: lapis deitado, ponta a direita
+        _linha(cd, S, [(0.325, 0.585), (0.635, 0.585)], branco, 0.068)
+        cd.polygon([(S * 0.630, S * 0.548), (S * 0.735, S * 0.585),
+                    (S * 0.630, S * 0.622)], fill=branco)
+        cd.polygon([(S * 0.705, S * 0.571), (S * 0.735, S * 0.585),
+                    (S * 0.705, S * 0.599)], fill=azul)
+        _linha(cd, S, [(0.362, 0.553), (0.362, 0.617)], azul, 0.015)
+        _sombra(img, camada.getchannel("A"), dy=0.010, blur=0.010,
+                alpha=80)
+        img.alpha_composite(camada)
         d = ImageDraw.Draw(img)
 
     return img.resize((s, s), Image.LANCZOS)

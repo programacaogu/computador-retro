@@ -26,14 +26,65 @@ HOME = os.path.expanduser("~")
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONF = os.path.join(HOME, ".config/computador-retro/tela-inicial.json")
 
+# Grade normal estilo iPad (2026-12-26 19:09, video do Gustavo:
+# so 8 icones ENORMES ocupando a TV). Todos os principais na
+# tela de uma vez, icone proporcional a resolucao real:
+# 84px em 1920x1080, 60px em 1366x768 -- nunca gigante.
 PADRAO = [("notas", "Notas"), ("arquivos", "Arquivos"),
           ("calculadora", "Calculadora"), ("atalhos", "Atalhos"),
           ("ajustes", "Configurações"), ("biblioteca", "Biblioteca"),
-          ("relogio", "Relógio"), ("galeria", "Galeria")]
+          ("relogio", "Relógio"), ("galeria", "Galeria"),
+          ("lembretes", "Lembretes"), ("calendario", "Calendário"),
+          ("camera", "Câmera"), ("chatgpt", "ChatGPT"),
+          ("gmail", "Gmail"), ("maps", "Maps"),
+          ("clima", "Clima"), ("telefone", "Telefone"),
+          ("traduzir", "Traduzir"), ("youtube", "YouTube"),
+          ("spotify", "Spotify"), ("firefox", "Firefox"),
+          ("terminal", "Terminal"), ("canva", "Canva"),
+          ("muse", "Muse"), ("jogos", "Games"),
+          ("appstore", "App Store")]
+# o padrao antigo de 8: config salva so com esses (sem o Gustavo
+# ter posto/tirado nada) migra pra grade nova na primeira leitura
+_VELHO_PADRAO = {c for c, _n in PADRAO[:8]}
 
 
-def _posicao_grade(indice):
-    return 150 + (indice % 6) * 176, 200 + (indice // 6) * 196
+def _grade(w, h, n):
+    """Medidas da grade pra resolucao REAL (w, h) com n apps:
+    6 colunas igual ao iPad (8/10 se ele por muitos apps),
+    icone e rotulo proporcionais, fileiras cabendo entre a
+    barra de menus e a dica/Dock -- em 1920x1080 e em
+    1366x768 (TV baixa) sem cortar embaixo nem na direita."""
+    w = max(640, int(w or 1920)); h = max(480, int(h or 1080))
+    n = max(1, int(n or 1))
+    escala = min(w / 1920, h / 1080)
+    icone = max(56, min(88, round(84 * escala)))
+    colunas = 6 if n <= 30 else 8 if n <= 40 else 10
+    while colunas > 4 and (w - 72) // colunas < icone + 40:
+        colunas -= 1
+    cel_w = min(icone + 96, (w - 72) // colunas)
+    linhas = (n + colunas - 1) // colunas
+    topo, base = 104, h - 196   # barra em cima, dica+Dock embaixo
+    cel_h = min(icone + 82, max(88, (base - topo) // linhas))
+    sobra = (base - topo) - linhas * cel_h
+    return {"icone": icone, "colunas": colunas, "linhas": linhas,
+            "cel_w": cel_w, "cel_h": cel_h,
+            "fonte": max(13, min(16, round(15 * max(escala, 0.85)))),
+            "x0": (w - (colunas - 1) * cel_w) // 2,
+            "y0": topo + cel_h // 2 + min(48, max(0, sobra) // 3)}
+
+
+def _posicao_grade(indice, w=1920, h=1080, n=24):
+    g = _grade(w, h, n)
+    return (g["x0"] + (indice % g["colunas"]) * g["cel_w"],
+            g["y0"] + (indice // g["colunas"]) * g["cel_h"])
+
+
+def _itens_padrao():
+    return {"versao_grade": 3,
+            "itens": [{"chave": c, "nome": nome, "slot": i,
+                       "x": _posicao_grade(i, n=len(PADRAO))[0],
+                       "y": _posicao_grade(i, n=len(PADRAO))[1]}
+                      for i, (c, nome) in enumerate(PADRAO)]}
 
 
 def ler():
@@ -41,17 +92,40 @@ def ler():
         with open(CONF, encoding="utf-8") as f:
             dados = json.load(f)
         if isinstance(dados, dict) and isinstance(dados.get("itens"), list):
+            if dados.get("versao_grade", 1) >= 3:
+                return dados
+            # config antiga sem versao: se e so o padrao velho de
+            # 8 icones (nada posto/tirado pelo Gustavo), troca
+            # pela grade nova de 24; config mexida por ele (app a
+            # mais ou a menos) fica como ele deixou, so ganha a
+            # marca pra nao migrar de novo.
+            chaves = {i.get("chave") for i in dados["itens"]
+                      if isinstance(i, dict)}
+            _padrao24 = {c for c, _n in PADRAO} - {"appstore"}
+            if (chaves == _VELHO_PADRAO or chaves == _padrao24) and \
+                    len(dados["itens"]) == len(chaves):
+                dados = _itens_padrao()
+            else:
+                dados["versao_grade"] = 3
+                if "appstore" not in chaves:
+                    i = len(dados["itens"])
+                    x, y = _posicao_grade(i, n=i + 1)
+                    dados["itens"].append(
+                        {"chave": "appstore", "nome": "App Store",
+                         "slot": i, "x": x, "y": y})
+            try:
+                salvar(dados)
+            except Exception:
+                pass
             return dados
     except Exception:
         pass
-    itens = [{"chave": c, "nome": n,
-              "x": _posicao_grade(i)[0], "y": _posicao_grade(i)[1]}
-             for i, (c, n) in enumerate(PADRAO)]
-    return {"itens": itens}
+    return _itens_padrao()
 
 
 def salvar(dados):
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    dados["versao_grade"] = 3
     tmp = CONF + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=1)
@@ -65,14 +139,16 @@ def adicionar(chave, nome):
     for item in dados["itens"]:
         if item["chave"] == chave:
             return item, False
-    ocupadas = {(round(i["x"] / 176), round(i["y"] / 196))
-                for i in dados["itens"]}
+    # primeiro lugar livre da grade (slot): a posicao de verdade
+    # sai da resolucao na hora de desenhar; x/y e so referencia
+    ocupados = {i["slot"] for i in dados["itens"]
+                if isinstance(i.get("slot"), int)}
     indice = 0
-    while (round(_posicao_grade(indice)[0] / 176),
-           round(_posicao_grade(indice)[1] / 196)) in ocupadas:
+    while indice in ocupados:
         indice += 1
-    x, y = _posicao_grade(indice)
-    item = {"chave": chave, "nome": nome, "x": x, "y": y}
+    x, y = _posicao_grade(indice, n=len(dados["itens"]) + 1)
+    item = {"chave": chave, "nome": nome, "slot": indice,
+            "x": x, "y": y}
     dados["itens"].append(item)
     salvar(dados)
     return item, True
@@ -505,18 +581,19 @@ def main():
         _cache_icone[chave_cache] = ph
         return ph
 
-    def _rotulo(nome):
+    def _rotulo(nome, px=15, maximo_larg=168):
         """Nome embaixo do icone em PIL 2x com sombra macia
         (antes dois textos do canvas deslocados 1px, borrado
         de perto) e reticencias se passar da largura da
         coluna — nome longo nao invade o vizinho."""
-        if nome in _cache_rotulo:
-            return _cache_rotulo[nome]
+        chave_cache = (nome, px, maximo_larg)
+        if chave_cache in _cache_rotulo:
+            return _cache_rotulo[chave_cache]
         E = 2
-        fonte = _fonte("SemiBold", 15 * E)
+        fonte = _fonte("SemiBold", px * E)
         medidor = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
         texto = nome
-        maximo = 168 * E
+        maximo = maximo_larg * E
         while texto and medidor.textlength(
                 texto, font=fonte) > maximo:
             texto = texto[:-1].rstrip()
@@ -541,18 +618,19 @@ def main():
             texto, font=fonte, fill=(255, 255, 255, 255))
         ph = ImageTk.PhotoImage(
             img.resize((larg // E, alt // E), Image.LANCZOS))
-        _cache_rotulo[nome] = ph
+        _cache_rotulo[chave_cache] = ph
         return ph
 
     _placa = {}
 
-    def _placa_hover():
+    def _placa_hover(larg=136, alt=156):
         """Placa de vidro atras do icone sob o mouse: branco
         translucido com fio de luz, raio combinando com o
         fundinho — o resto da tela fica sem vidro."""
-        if "ph" not in _placa:
+        chave_placa = (larg, alt)
+        if chave_placa not in _placa:
             E = 2
-            larg, alt = 136 * E, 156 * E
+            larg, alt = larg * E, alt * E
             img = Image.new("RGBA", (larg, alt), (0, 0, 0, 0))
             d = ImageDraw.Draw(img)
             d.rounded_rectangle(
@@ -561,9 +639,9 @@ def main():
                 outline=(255, 255, 255, 84), width=E)
             d.line([(26 * E, 2 * E), (larg - 26 * E, 2 * E)],
                    fill=(255, 255, 255, 110), width=E)
-            _placa["ph"] = ImageTk.PhotoImage(
+            _placa[chave_placa] = ImageTk.PhotoImage(
                 img.resize((larg // E, alt // E), Image.LANCZOS))
-        return _placa["ph"]
+        return _placa[chave_placa]
 
     _cache_dica = {}
 
@@ -642,20 +720,39 @@ def main():
             tela.create_image(bx, by, anchor="nw", image=bloco,
                               tags=(gen,))
         if not so_fundo:
-            for i, item in enumerate(estado["dados"]["itens"]):
+            itens = estado["dados"]["itens"]
+            g = _grade(w, h, len(itens))
+            estado["grade"] = g
+            placa = _placa_hover(g["cel_w"] - 14, g["cel_h"] - 6)
+            for i, item in enumerate(itens):
                 tag = f"item{i}"
+                if isinstance(item.get("slot"), int):
+                    # lugar da grade: posicao sai da resolucao
+                    # atual (TV trocou de modo, a grade refaz)
+                    item["x"] = (g["x0"] + (item["slot"]
+                                 % g["colunas"]) * g["cel_w"])
+                    item["y"] = (g["y0"] + (item["slot"]
+                                 // g["colunas"]) * g["cel_h"])
+                else:
+                    # posicao livre (arrastado): nunca fora da
+                    # tela, mesmo se foi salvo numa resolucao maior
+                    item["x"] = max(64, min(w - 64, item["x"]))
+                    item["y"] = max(100, min(h - 210, item["y"]))
                 # placa de hover escondida atras do icone+nome
                 tela.create_image(
                     item["x"], item["y"] + 14,
-                    image=_placa_hover(),
+                    image=placa,
                     tags=(gen, tag, f"placa{i}"), state="hidden")
-                refs.append(_placa_hover())
+                refs.append(placa)
                 tela.create_image(item["x"], item["y"],
-                                  image=_icone(item["chave"]),
+                                  image=_icone(item["chave"],
+                                               g["icone"]),
                                   tags=(gen, tag, f"icone{i}"))
-                tela.create_image(item["x"], item["y"] + 68,
-                                  image=_rotulo(item["nome"]),
-                                  tags=(gen, tag, f"rotulo{i}"))
+                tela.create_image(
+                    item["x"], item["y"] + g["icone"] // 2 + 20,
+                    image=_rotulo(item["nome"], g["fonte"],
+                                  g["cel_w"] - 12),
+                    tags=(gen, tag, f"rotulo{i}"))
             texto = aviso or ("Arraste os ícones pra organizar · "
                               "clique abre o app · solte sobre a "
                               "Dock pra fixar lá")
@@ -671,9 +768,12 @@ def main():
         del refs[:-400]
 
     def _item_em(x, y):
+        g = estado.get("grade") or _grade(
+            w, h, len(estado["dados"]["itens"]))
         for i in range(len(estado["dados"]["itens"]) - 1, -1, -1):
             item = estado["dados"]["itens"][i]
-            if abs(x - item["x"]) <= 62 and abs(y - item["y"] + 8) <= 78:
+            if abs(x - item["x"]) <= g["cel_w"] // 2 and \
+                    abs(y - item["y"] - 14) <= g["cel_h"] // 2:
                 return i
         return None
 
@@ -693,9 +793,11 @@ def main():
         if not a["moveu"]:
             # levantou: icone um pouco maior com sombra forte
             item0 = estado["dados"]["itens"][a["i"]]
+            _g = estado.get("grade") or _grade(w, h, 24)
             tela.itemconfigure(
                 f"icone{a['i']}",
-                image=_icone(item0["chave"], 100, forte=True))
+                image=_icone(item0["chave"], _g["icone"] + 8,
+                             forte=True))
             tela.itemconfigure(f"placa{a['i']}", state="hidden")
             estado["hover"] = None
             tela.configure(cursor="hand2")
@@ -717,11 +819,13 @@ def main():
             return
         if e.y > h - 140:  # soltou sobre a Dock
             por_na_dock(item)
+            item.pop("slot", None)
             item["y"] = h - 260
             salvar(estado["dados"])
             desenhar(f"{item['nome']} fixado na Dock")
             return
-        item["y"] = min(item["y"], h - 240)
+        item["y"] = min(item["y"], h - 210)
+        item.pop("slot", None)   # arrastou: vira posicao livre
         salvar(estado["dados"])
         desenhar(f"{item['nome']} ficou aqui — posição salva")
 

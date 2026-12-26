@@ -218,6 +218,35 @@ conferir_e_consertar() {
            "$SCRIPT_DIR"/pc/*.sh "$SCRIPT_DIR"/pc/*.py \
            "$SCRIPT_DIR"/apps/*.py 2>/dev/null || true
 
+  # Dock desligada herdada (video 2026-12-26 19:09: painel do
+  # Mint sumiu, Dock do Retro invisivel na Tela de Inicio):
+  # dock_visivel/dock_tela_inicial=false sem marca de origem
+  # nunca foi escolha dele nos Ajustes -- religa UMA vez, com
+  # aviso, e marca a origem (dock_vidro.migrar_config_dock_
+  # herdada; a pilula de aviso sobre a Dock fica pendente na
+  # marca ate ela mostrar). Com a marca presente, false e
+  # escolha consciente posterior e nao se mexe. A propria
+  # Dock tambem migra ao nascer, se o conferir nao rodar.
+  local saida_dock
+  saida_dock="$(python3 - "$SCRIPT_DIR" <<'PY' 2>/dev/null || echo "DOCK_MIGRACAO=falhou"
+import sys
+sys.path.insert(0, sys.argv[1] + "/apps")
+from dock_vidro import migrar_config_dock_herdada
+r = migrar_config_dock_herdada()
+print("DOCK_RELIGOU=1" if r.get("religou") else "DOCK_RELIGOU=0")
+PY
+)"
+  case "$saida_dock" in
+    *DOCK_RELIGOU=1*)
+      registrar "Autoconserto: a Dock estava desligada numa configuracao antiga e foi religada (origem marcada; desligar depois nos Ajustes sera respeitado)."
+      avisar "A Dock estava desligada numa configuração antiga e foi religada. Pra desligar de verdade: Ajustes > Tela de Início > Mostrar Dock."
+      consertos=$((consertos+1))
+      ;;
+    *DOCK_MIGRACAO=falhou*)
+      registrar "Autoconserto: migracao da Dock nao rodou (a Dock tenta de novo ao nascer; detalhe no dock.log)."
+      ;;
+  esac
+
   # autostarts que SO o instalar-pc.sh criava: se faltarem (PC
   # instalado antes deles existirem), a atualizacao cria agora
   if [ ! -f "$auto/tela-inicial-retro.desktop" ]; then
