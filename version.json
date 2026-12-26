@@ -2,17 +2,13 @@
  "branch": "main",
  "canal": "estavel",
  "data": "2026-12-26",
- "nome": "v10.13",
+ "nome": "v10.13.1",
  "novidades": [
-  "v10.13 publicada com aprovacao do Gustavo (2026-12-26): correcoes do PC real e tudo que acumulou desde a v10.12",
-  "Janela nasce cabendo inteira na tela da TV, zoom respeita a area util, e o foco do teclado vai pra janela do Retro ao abrir e ao clicar (senha nao cai mais no terminal)",
-  "Ilha Dinamica vira pilula arredondada de verdade sem compositor, Dock aparece e sobe com o mouse embaixo mesmo com o painel do Mint",
-  "Entrada numa tela so: aurora desde o comeco, sem desktop do Mint aparecendo no meio, pasta e zip abrem no Retro",
-  "Ajustes sem texto de iPad, UTM, Face ID ou hash no PC: Wi-Fi le Ethernet no cabo e o codigo de bloqueio e explicado em linguagem simples",
-  "Icones originais da App Store e padrao Apple sem borda branca, semaforo refeito, e o pacote que faltava pros Ajustes nao quebrarem mais",
-  "Anti-bug da noite inteira: Dock e Spotlight corrigidos, Spotlight acha app do sistema, pasta e arquivo exato, atualizador nao trava nem anuncia sucesso falso",
-  "O atualizador confere e conserta sozinho o que faltar da instalacao (autostart, permissao, pacote), sem digitar nada"
+  "v10.13.1: a Dock volta de verdade no PC real",
+  "Atualizar agora reinicia a camada visual: a Dock antiga nao fica rodando o codigo velho depois da atualizacao, e a Dock renasce sozinha quando a versao muda",
+  "Mouse encostando embaixo levanta a Dock por cima de janela maximizada, com faixa de deteccao maior pra TV com overscan",
+  "Botao Verificar agora baixa e instala no mesmo clique, mostrando o progresso"
  ],
  "repositorio": "programacaogu/computador-retro",
- "versao": "10.13.0"
+ "versao": "10.13.1"
 }
