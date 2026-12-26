@@ -30,22 +30,22 @@ done
 REGISTRO="$HOME/.config/computador-retro/android-play-services.json"
 
 estado() {
-  echo "Arquitetura: $(uname -m)"
+  echo "Tipo de processador: $(uname -m)"
   if command -v waydroid >/dev/null 2>&1; then
-    echo "Waydroid: instalado ($(command -v waydroid))"
+    echo "Suporte a Android: instalado"
   else
-    echo "Waydroid: ainda nao instalado"
+    echo "Suporte a Android: ainda nao instalado"
   fi
   if ls /dev/binder* >/dev/null 2>&1; then
-    echo "Kernel binder: presente ($(ls /dev/binder* | head -1))"
+    echo "Peca que o Android precisa: presente"
   else
-    echo "Kernel binder: AUSENTE aqui (sem /dev/binder) — o Android"
+    echo "Falta uma peca que o Android precisa aqui — ele"
     echo "nao consegue ligar neste ambiente. Num PC Linux comum e no"
-    echo "Codespaces com binder costuma funcionar; no UTM SE do iPad"
-    echo "depende do kernel da maquina virtual."
+    echo "Num PC comum costuma funcionar; no iPad"
+    echo "pode nao funcionar."
   fi
   if [ -f "$REGISTRO" ]; then
-    echo "Google Play Services: registrado como instalado (GAPPS)"
+    echo "Google Play Services: instalado"
     cat "$REGISTRO"
   else
     echo "Google Play Services: instalador pronto, ainda nao instalado"
@@ -68,48 +68,48 @@ if [ "$MODO" = "id" ]; then
 fi
 
 if command -v waydroid >/dev/null 2>&1; then
-  echo "Waydroid ja instalado."
+  echo "Suporte a Android ja instalado."
 else
-  echo "Adicionando o repositorio oficial do Waydroid..."
+  echo "Preparando pra instalar o suporte a Android..."
   curl -s https://repo.waydro.id | sudo bash || {
-    echo "Nao consegui adicionar o repositorio do Waydroid."
-    echo "Veja https://docs.waydro.id/usage/install-on-desktops"
+    echo "Nao consegui preparar a instalacao do Android."
+    echo "Confere a internet e tenta de novo."
     exit 1; }
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y waydroid || {
-    echo "Nao consegui instalar o Waydroid neste sistema."
+    echo "Nao consegui instalar o suporte a Android neste PC."
     exit 1; }
 fi
 
 if [ "$MODO" = "gapps" ]; then
   TIPO="GAPPS"
-  echo "Baixando a imagem do Android COM Google Play Services e Play"
-  echo "Store (imagem GAPPS oficial do Waydroid, de ota.waydro.id;"
-  echo "leva tempo e precisa de Wi-Fi)..."
+  echo "Baixando o Android COM Google Play Services e Play"
+  echo "Store (leva tempo e precisa de Wi-Fi)..."
+  echo ""
 else
   TIPO="VANILLA"
-  echo "Baixando a imagem do Android sem Google (VANILLA)..."
+  echo "Baixando o Android sem Google..."
 fi
 
 if [ -d /var/lib/waydroid/images ] && [ "$FORCAR" = "1" ]; then
-  echo "Apagando o Android atual para reinstalar como $TIPO"
+  echo "Apagando o Android atual para reinstalar"
   echo "(os apps e dados do Android serao apagados)..."
   waydroid session stop >/dev/null 2>&1 || true
   sudo rm -rf /var/lib/waydroid
 fi
 
 sudo waydroid init -s "$TIPO" || {
-  echo "O Waydroid instalou, mas a inicializacao falhou."
+  echo "O suporte a Android instalou, mas ele nao ligou."
   estado
   echo "Se ja existia um Android sem Google, rode de novo com"
   echo "--forcar-reinstalar (apaga os dados do Android) para trocar"
-  echo "para a imagem com Play Services."
+  echo "para a versao com Play Services."
   exit 1; }
 
 if [ "$MODO" = "gapps" ]; then
   mkdir -p "$(dirname "$REGISTRO")"
   printf '{"imagem": "GAPPS", "play_services": true, "play_store": true}\n' \
     > "$REGISTRO"
-  echo "Google Play Services e Play Store instalados na imagem GAPPS."
+  echo "Google Play Services e Play Store instalados."
   echo "Primeiro uso: abra a Play Store uma vez; se o Google disser"
   echo "que o aparelho nao e certificado, rode:"
   echo "  ./instalar-android.sh --id-google"

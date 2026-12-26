@@ -107,7 +107,7 @@ if [ "${COMPUTADOR_RETRO_EXE_ENXUGAR:-1}" != "0" ] \
         || [ -d /usr/lib/i386-linux-gnu/wine/i386-windows ] \
         || [ -d /usr/lib/aarch64-linux-gnu/wine/aarch64-windows ]; }
 then
-  echo "Enxugando o prefixo do Wine (só desta vez, libera disco)..."
+  echo "Arrumando o espaço dos programas do Windows (só desta vez)..."
   python3 "$DIR/enxugar-prefixo-exe.py" "$WINEPREFIX" || true
 fi
 
@@ -129,7 +129,7 @@ then
   echo "$(basename "$ARQUIVO") ja estava aberto (comprimido); acordei ele."
   exit 0
 fi
-echo "Abrindo $(basename "$ARQUIVO") com o Wine..."
+echo "Abrindo $(basename "$ARQUIVO")..."
 # App instalado vira reconhecido na hora (2026-12-26 19:43): o
 # vigia registra no Biblioteca/Spotlight/Dock assim que o
 # instalador cria o programa no prefixo, com nome e icone dele.
@@ -145,7 +145,7 @@ if [ "$ARQ" = "aarch64" ] || [ "$ARQ" = "arm64" ]; then
     exec box64 wine64 "$ARQUIVO" "${@:2}"
   fi
   echo "Aviso: no iPad/UTM SE (ARM64) .exe de PC precisa do box64/Hangover;"
-  echo "tentando direto com o Wine (só funciona para .exe Windows ARM)."
+  echo "tentando abrir direto..."
 fi
 
 # Detalhe importante: .exe 64-bit abre com o wine64; instalador

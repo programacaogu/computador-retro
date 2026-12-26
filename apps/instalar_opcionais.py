@@ -47,7 +47,7 @@ def main():
             [sys.executable, os.path.join(PROJ, "apps",
                                           "tela_instalacao.py")],
             start_new_session=True)
-    estado(2, "Baixando a lista de pacotes",
+    estado(2, "Conferindo o que tem pra baixar",
            "você pode continuar usando o Computador Retrô")
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
     subprocess.run(["sudo", "apt-get", "update",
@@ -64,7 +64,7 @@ def main():
                for linha in r.stdout.splitlines()):
             pacotes.append(pacote)
     estado(8, "Baixando os extras",
-           f"{len(pacotes)} pacotes (emuladores, temas...)")
+           f"{len(pacotes)} extras (emuladores, temas...)")
     r_fd, w_fd = os.pipe()
     proc = subprocess.Popen(
         ["sudo", "apt-get", "install", "-y", "--no-install-recommends",

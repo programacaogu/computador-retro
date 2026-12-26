@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")"
 
 if [ "${1:-}" != "--pesados" ]; then
-  echo "== Setup leve: so configurando (sem baixar pacotes) =="
+  echo "== Setup leve: so configurando (sem baixar nada) =="
   echo "Extras pesados (emuladores, temas, Firefox):"
   echo "  python3 apps/instalar_opcionais.py   # com porcentagem na tela"
   mkdir -p "$HOME/.config/autostart" "$HOME/.config/systemd/user" \
@@ -28,7 +28,7 @@ if [ "${1:-}" != "--pesados" ]; then
   exit 0
 fi
 
-echo "== Atualizando a lista de pacotes =="
+echo "== Conferindo o que tem pra baixar =="
 sudo apt-get update -y || true
 
 # Um por um, para um pacote que nao existe nesta versao nao travar os outros.

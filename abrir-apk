@@ -21,7 +21,7 @@ if [ ! -f "$APK" ]; then
 fi
 if ! command -v waydroid >/dev/null 2>&1; then
   echo "O suporte a Android (.apk) ainda nao esta instalado."
-  echo "Abrindo a tela para instalar o Waydroid..."
+  echo "Abrindo a tela para instalar o suporte a Android..."
   exec python3 "$DIR/apps/android.py" apk "$APK"
 fi
 waydroid session start >/dev/null 2>&1 &

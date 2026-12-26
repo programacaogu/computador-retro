@@ -59,7 +59,7 @@ if [ "$DESINSTALAR" = 1 ]; then
   HOME="$HOME_ALVO" python3 "$DETECTOR" desligar || true
   if command -v apt-get >/dev/null 2>&1; then
     rodar $SUDO apt-get remove -y owly || \
-      echo "AVISO: não consegui remover pelo apt; veja acima."
+      echo "AVISO: não consegui remover; veja acima."
   fi
   echo "Pronto. O LocalSend continua funcionando pelo app AirDrop."
   exit 0
@@ -96,7 +96,7 @@ if command -v owly >/dev/null 2>&1 && [ "$ATUALIZAR" = 0 ]; then
 else
   echo "== Passo 2: baixando o Owly oficial (github.com/t4t5/owly) =="
   if [ "$(uname -m)" != "x86_64" ]; then
-    echo "ERRO: o pacote oficial é pra x86_64 e este PC é $(uname -m)." >&2
+    echo "ERRO: este recurso é pra PC comum e este aqui é de outro tipo." >&2
     exit 1
   fi
   TMP="$(mktemp -d)"
@@ -117,12 +117,12 @@ except Exception:
     pass' 2>/dev/null || true)"
   fi
   if [ -z "$URL" ]; then
-    echo "ERRO: não consegui descobrir o pacote oficial (sem internet?)." >&2
-    echo "Baixe manualmente o .deb em https://github.com/t4t5/owly/releases" >&2
-    echo "e instale com: sudo apt install ./owly_*_amd64.deb" >&2
+    echo "ERRO: não consegui baixar (sem internet?)." >&2
+    echo "Tenta de novo com internet." >&2
+    echo "O plano B (LocalSend) já funciona pelo app AirDrop." >&2
     exit 1
   fi
-  echo "Pacote oficial: $URL"
+  echo "Baixando o recurso oficial..."
   if [ "$DRY" = 1 ]; then
     echo "  [dry-run] curl -fL -o $TMP/owly.deb $URL"
     echo "  [dry-run] $SUDO apt-get install -y $TMP/owly.deb"
@@ -131,10 +131,10 @@ except Exception:
       echo "ERRO: o download falhou. Tente de novo com internet estável." >&2
       exit 1
     }
-    echo "== Passo 3: instalando pelo apt (pode pedir sua senha) =="
+    echo "== Passo 3: instalando (pode pedir tua senha) =="
     $SUDO apt-get install -y "$TMP/owly.deb" || {
-      echo "ERRO: o apt não instalou. Veja a mensagem acima;" >&2
-      echo "geralmente é dependência ou Mint muito antigo (precisa base Ubuntu 22.04+)." >&2
+      echo "ERRO: não instalou. Veja a mensagem acima;" >&2
+      echo "geralmente falta alguma peça ou o sistema é muito antigo." >&2
       exit 1
     }
   fi

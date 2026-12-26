@@ -222,18 +222,17 @@ except Exception:
 fila = queue.Queue()
 resultado = {"codigo": 2}
 raiz = tk.Tk()
-raiz.title("Instalar as bibliotecas do Bambu Studio")
+raiz.title("Preparar o Bambu Studio")
 raiz.configure(bg="#f5f5f7")
 raiz.attributes("-topmost", True)
 nomes = ", ".join(" ou ".join(g) for g in grupos)
-tk.Label(raiz, text="Instalar todas as bibliotecas de uma vez",
+tk.Label(raiz, text="Preparar o Bambu Studio de uma vez",
          font=("Sans", 15, "bold"), bg="#f5f5f7",
          fg="#1d1d1f").pack(anchor="w", padx=20, pady=(16, 4))
-tk.Label(raiz, text="O Bambu Studio precisa destas bibliotecas: "
-         "%s. Vou instalar TODAS as que faltam de uma vez, numa "
-         "transação só, com o nome certo para este Mint, conferir "
-         "se entraram de verdade e abrir o Bambu em seguida. "
-         "Nada de instalar uma por uma." % nomes,
+tk.Label(raiz, text="Faltam algumas peças pro Bambu Studio "
+         "funcionar. Digita tua senha uma vez e eu instalo tudo "
+         "sozinho, de uma vez só, confiro se entrou de verdade e "
+         "abro o Bambu em seguida. Nada de instalar uma por uma.",
          font=("Sans", 11), wraplength=520, justify="left",
          bg="#f5f5f7", fg="#1d1d1f").pack(anchor="w", padx=20, pady=4)
 tk.Label(raiz, text="Sua senha do PC (fica só na memória):",
@@ -293,7 +292,7 @@ def gravar_erro_permanente(causa, ultimas):
                      "%Y-%m-%d %H:%M"),
                  "causa": causa,
                  "detalhe_apt": "\n".join((ultimas or [])[-12:]),
-                 "faltou": "bibliotecas do Bambu Studio"}
+                 "faltou": "peças do Bambu Studio"}
         tmp = os.path.join(pasta, "erro-instalacao.json.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(dados, ensure_ascii=False, indent=2))
@@ -331,29 +330,29 @@ def rodar_com_recuperacao(cmd, senha_txt, rotulo):
         if tentativa == 2 or causa in ("espaco", "rede", "outro"):
             return codigo, ultimas
         if causa == "trava":
-            fila.put(("linha", "Outro programa está usando o "
-                      "instalador de pacotes; esperando..."))
+            fila.put(("linha", "Outro programa está instalando "
+                      "coisas agora; esperando..."))
             time.sleep(float(os.environ.get(
                 "RETRO_APT_ESPERA_SEG", "20")))
         elif causa == "dpkg-interrompido":
-            fila.put(("linha", "Instalação anterior interrompida; "
-                      "consertando (dpkg --configure -a)..."))
+            fila.put(("linha", "Uma instalação anterior parou "
+                      "no meio; consertando sozinho..."))
             dpkg_cmd = os.environ.get("BAMBU_DPKG_CMD_BIN", "dpkg")
             rodar([SUDO, "-S", dpkg_cmd, "--configure", "-a"],
-                  senha_txt, "Consertando o instalador...")
+                  senha_txt, "Consertando sozinho...")
         elif causa == "quebrados":
-            fila.put(("linha", "Pacotes quebrados; consertando "
-                      "(apt-get -f install)..."))
+            fila.put(("linha", "Tem coisa quebrada atrapalhando; "
+                      "consertando sozinho..."))
             rodar([SUDO, "-S", APT, "-o",
                    "DPkg::Lock::Timeout=300", "-f", "install", "-y"],
-                  senha_txt, "Consertando pacotes quebrados...")
+                  senha_txt, "Consertando sozinho...")
         elif causa == "repositorio":
-            fila.put(("linha", "Repositório falhou; atualizando a "
-                      "lista tolerando o quebrado..."))
+            fila.put(("linha", "Um dos lugares de onde eu baixo "
+                      "falhou; tentando de novo sem ele..."))
             rodar([SUDO, "-S", APT, "-o",
                    "DPkg::Lock::Timeout=300", "update",
                    "--fix-missing"], senha_txt,
-                  "Atualizando a lista de pacotes...")
+                  "Conferindo o que tem pra baixar...")
             if "install" in cmd and "--fix-missing" not in cmd:
                 cmd = cmd + ["--fix-missing"]
     return codigo, ultimas
@@ -377,7 +376,7 @@ def instalado(pacote):
 def trabalhador(senha_txt):
     # Ja tem tudo? Nem pede senha nem roda apt.
     if all(any(instalado(p) for p in grupo) for grupo in grupos):
-        fila.put(("sucesso", "Todas as bibliotecas já estavam instaladas. Abrindo o Bambu Studio..."))
+        fila.put(("sucesso", "Já estava tudo pronto. Abrindo o Bambu Studio..."))
         return
     r = rodar([SUDO, "-S", "-v"], senha_txt, "Conferindo a senha...")
     if r[0] != 0:
@@ -385,11 +384,11 @@ def trabalhador(senha_txt):
         return
     r = rodar_com_recuperacao(
         [SUDO, "-S", APT, "-o", "DPkg::Lock::Timeout=300", "update"],
-        senha_txt, "Atualizando a lista de pacotes...")
+        senha_txt, "Conferindo o que tem pra baixar...")
     if r[0] != 0:
         # lista velha ainda instala o que der; não é beco
-        fila.put(("linha", "A lista de pacotes não atualizou; "
-                  "tentando instalar com a lista atual."))
+        fila.put(("linha", "Não consegui conferir as novidades "
+                  "agora; tentando instalar mesmo assim."))
     escolhidos = []
     sem_nome = []
     for grupo in grupos:
@@ -400,54 +399,54 @@ def trabalhador(senha_txt):
             # Grupo sem nome nesta distro nao derruba o conjunto:
             # registra, pula e instala o resto todo junto.
             sem_nome.append(" ou ".join(grupo))
-            fila.put(("linha", "Sem pacote neste Mint (pulando): %s" % ", ".join(grupo)))
+            registrar("pulei o que nao existe neste PC: %s" % grupo)
             registrar("sem candidato para %s" % grupo)
             continue
         escolhidos.append(achado)
-        fila.put(("linha", "Nome certo neste Mint: %s" % achado))
+        registrar("nome certo neste PC: %s" % achado)
     if not escolhidos:
         if sem_nome:
-            fila.put(("erro", "Nenhum destes pacotes existe nesta versão do Mint: %s. Nada foi instalado; o registro guarda os detalhes." % "; ".join(sem_nome)))
+            fila.put(("erro", "Não achei as peças que o Bambu precisa pra este PC. Nada foi instalado; o detalhe ficou guardado no registro pra foto de diagnóstico."))
         else:
-            fila.put(("sucesso", "Todas as bibliotecas já estavam instaladas. Abrindo o Bambu Studio..."))
+            fila.put(("sucesso", "Já estava tudo pronto. Abrindo o Bambu Studio..."))
         return
     # UMA transacao so com TODAS as faltantes, com a mesma
     # recuperação da atualização (trava/dpkg/quebrados/repo).
     r = rodar_com_recuperacao(
         [SUDO, "-S", APT, "-o", "DPkg::Lock::Timeout=300",
          "install", "-y"] + escolhidos,
-        senha_txt, "Instalando todas de uma vez (%d pacotes): %s..." % (len(escolhidos), ", ".join(escolhidos)))
+        senha_txt, "Instalando tudo de uma vez...")
     if r[0] != 0:
         causa = {
             "espaco": "O disco encheu durante a instalação. Libere espaço e tente de novo.",
             "rede": "Sem internet durante a instalação. Confira o cabo/Wi-Fi e tente de novo.",
-            "trava": "Outro programa de atualização estava usando o instalador ao mesmo tempo. Tente de novo daqui a pouco.",
-            "dpkg-interrompido": "Uma instalação anterior foi interrompida e travou o instalador; tentei consertar e não resolveu.",
-            "quebrados": "Há pacotes quebrados atrapalhando; tentei consertar e não resolveu.",
-            "repositorio": "Um repositório de pacotes falhou ao baixar; tente de novo daqui a pouco.",
+            "trava": "Outro programa estava instalando coisas ao mesmo tempo. Tenta de novo daqui a pouco.",
+            "dpkg-interrompido": "Uma instalação anterior parou no meio e travou tudo; tentei consertar e não resolveu.",
+            "quebrados": "Tem coisa quebrada atrapalhando; tentei consertar e não resolveu.",
+            "repositorio": "Um dos lugares de onde eu baixo falhou; tenta de novo daqui a pouco.",
         }.get(classificar(r[1]),
-              "O instalador de pacotes (apt) deu erro.")
+              "Deu erro na instalação.")
         gravar_erro_permanente(
-            causa + " As bibliotecas do Bambu não entraram; o "
-            "erro ficou registrado em Ajustes > Atualizações.",
+            causa + " As peças do Bambu não entraram; o erro "
+            "ficou guardado em Ajustes > Atualizações.",
             r[1])
-        fila.put(("erro", causa + " Erro real do apt (também "
-                  "registrado em Ajustes > Atualizações, não some "
-                  "ao fechar):\n" + "\n".join(r[1][-5:])))
+        fila.put(("erro", causa + " O detalhe ficou guardado "
+                  "em Ajustes > Atualizações, não some ao fechar. "
+                  "Se voltar, me manda foto desta janela."))
         return
     fila.put(("estado", "Conferindo se entraram de verdade..."))
     for pacote in escolhidos:
         ok = instalado(pacote)
         registrar("verificacao %s: %s" % (pacote, "ok" if ok else "FALHOU"))
         if not ok:
-            fila.put(("erro", "O apt disse que instalou, mas o pacote %s não consta como instalado. Não vou fingir sucesso; o registro tem a saida completa." % pacote))
+            fila.put(("erro", "Parecia que tinha instalado, mas conferindo não entrou de verdade. Não vou fingir sucesso; o detalhe ficou no registro."))
             return
     if any(p.startswith("libfuse2") for p in escolhidos):
         try:
             ld = subprocess.run([LDCONFIG, "-p"], capture_output=True,
                                 text=True, timeout=30)
             if "libfuse.so.2" not in ld.stdout:
-                fila.put(("erro", "Os pacotes entraram, mas a biblioteca libfuse.so.2 ainda não aparece no sistema. Reinicie o PC e tente abrir o Bambu; se voltar, me mande foto desta janela."))
+                fila.put(("erro", "Instalou, mas uma peça ainda não apareceu pro sistema. Reinicia o PC e tenta abrir o Bambu; se voltar, me manda foto desta janela."))
                 return
         except Exception:
             pass
@@ -456,8 +455,7 @@ def trabalhador(senha_txt):
             "~/.config/computador-retro/erro-instalacao.json"))
     except Exception:
         pass
-    aviso = (" (sem pacote neste Mint, pulados: %s)" % "; ".join(sem_nome)) if sem_nome else ""
-    fila.put(("sucesso", "Bibliotecas instaladas e conferidas de uma vez: %s.%s Abrindo o Bambu Studio..." % (", ".join(escolhidos), aviso)))
+    fila.put(("sucesso", "Tudo instalado e conferido de uma vez. Abrindo o Bambu Studio..."))
 def instalar():
     txt = senha.get()
     if not txt:
@@ -476,7 +474,7 @@ def abrir_mesmo_assim():
     raiz.destroy()
 tk.Button(botoes, text="Abrir mesmo assim",
           command=abrir_mesmo_assim).pack(side="left", padx=4)
-botao_instalar = tk.Button(botoes, text="Instalar todas e abrir o Bambu",
+botao_instalar = tk.Button(botoes, text="Instalar tudo e abrir o Bambu",
                            command=instalar, bg="#0a84ff", fg="white",
                            font=("Sans", 11, "bold"))
 botao_instalar.pack(side="left", padx=4)
@@ -832,22 +830,22 @@ diagnosticar() { # ARQ_TENTATIVA CODIGO MODO
   MOTIVO="O Bambu Studio fechou sozinho logo ao abrir (código $codigo)."
   ROTULO="Reinstalar o Bambu e tentar de novo"; ACAO="reinstalar"; EXTRA=""
   if grep -qiE 'libfuse|fusermount|fuse: |dlopen\(\).*fuse' "$arq" 2>/dev/null; then
-    MOTIVO="Faltou a biblioteca FUSE, que o AppImage usa para abrir (comum no Mint novo, que não traz a libfuse2)."
+    MOTIVO="Faltou uma peça que o Bambu precisa pra abrir."
     if [ "$modo" = "normal" ] && [ -z "${BAMBU_DEPS_FEITAS:-}" ]; then
-      ROTULO="Instalar todas as bibliotecas de uma vez"; ACAO="pacotes"; EXTRA="$DEPS_TODAS"
+      ROTULO="Instalar tudo de uma vez"; ACAO="pacotes"; EXTRA="$DEPS_TODAS"
     elif [ "$modo" = "normal" ]; then
-      ROTULO="Abrir sem FUSE (extraído)"; ACAO="modo"; EXTRA="extraido"
+      ROTULO="Abrir do outro jeito"; ACAO="modo"; EXTRA="extraido"
     else
-      ROTULO="Instalar todas as bibliotecas de uma vez"; ACAO="pacotes"; EXTRA="$DEPS_TODAS"
+      ROTULO="Instalar tudo de uma vez"; ACAO="pacotes"; EXTRA="$DEPS_TODAS"
     fi
   elif grep -qiE 'GLIBC_[0-9.]+.not found|GLIBCXX' "$arq" 2>/dev/null; then
-    MOTIVO="A versão baixada e para outra base do Ubuntu/Mint (biblioteca do sistema incompatível). Reinstalar baixa a variante certa para este PC."
+    MOTIVO="A versão baixada não combina com este PC. Reinstalar baixa a versão certa pra ele."
   elif libs="$( { grep -oiE 'error while loading shared libraries: [^: ]+' "$arq" 2>/dev/null | sed 's/.*: //'; grep -oiE 'lib[^: /]+\.so[^: /]*: cannot open shared object file' "$arq" 2>/dev/null | sed 's/:.*//'; } | sort -u | paste -sd, - | sed 's/,/, /g')" && [ -n "$libs" ]; then
     # TODAS as faltantes detectadas de uma vez (nunca uma por
     # clique): o conserto instala o conjunto inteiro conhecido
     # numa transacao so, nao so a primeira da lista.
-    MOTIVO="Faltam bibliotecas do sistema que o Bambu usa: $libs."
-    ROTULO="Instalar todas as bibliotecas de uma vez"; ACAO="pacotes"
+    MOTIVO="Faltam algumas peças que o Bambu precisa pra funcionar."
+    ROTULO="Instalar tudo de uma vez"; ACAO="pacotes"
     EXTRA="$DEPS_TODAS"
   elif grep -qiE 'permission denied' "$arq" 2>/dev/null; then
     MOTIVO="O sistema negou permissão para executar o Bambu (pasta sem permissão de execução)."
@@ -1173,7 +1171,7 @@ echo "Destino: $APPIMAGE"
 
 if [ "$DRY" = 1 ]; then
   echo "[dry-run] baixaria o AppImage oficial (cerca de 189 MB),"
-  echo "[dry-run] instalaria todas as bibliotecas de uma vez e criaria os"
+  echo "[dry-run] instalaria tudo de uma vez e criaria os"
   echo "[dry-run] atalhos no menu, área de trabalho, Dock e"
   echo "[dry-run] Biblioteca. Nada foi alterado."
   exit 0
@@ -1221,7 +1219,7 @@ fi
 # Numa transacao so do apt, escolhendo o nome que existe nesta
 # distro por grupo de alternativas e pulando grupo sem nome.
 # Nunca uma biblioteca por clique (relato 2026-12-26 19:40).
-echo "Conferindo as bibliotecas do Bambu Studio (todas de uma vez)..."
+echo "Conferindo as peças do Bambu Studio (todas de uma vez)..."
 GRUPOS_DEPS="libfuse2t64|libfuse2 libwebkit2gtk-4.1-0|libwebkit2gtk-4.0-37 libsoup-3.0-0|libsoup2.4-1 libgtk-3-0t64|libgtk-3-0 libegl1 libgl1 libcurl4t64|libcurl4 libssl3t64|libssl3 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libasound2t64|libasound2 libxkbcommon0 libdbus-1-3 libfontconfig1 libfreetype6 libpng16-16t64|libpng16-16 libjpeg-turbo8 libtiff6|libtiff5 libwebp7|libwebp6 libsecret-1-0 libnotify4 libayatana-appindicator3-1|libappindicator3-1 libusb-1.0-0 libudev1"
 FALTANTES=""
 for grupo in $GRUPOS_DEPS; do
@@ -1232,11 +1230,11 @@ for grupo in $GRUPOS_DEPS; do
   [ "$ja" = 0 ] && FALTANTES="$FALTANTES $grupo"
 done
 if [ -z "$FALTANTES" ]; then
-  echo "Todas as bibliotecas ja estao instaladas."
+  echo "Ja esta tudo instalado."
 else
   echo "Instalando todas as que faltam, de uma vez (pode pedir sua senha)..."
   SUDO=""; [ "$(id -u)" != 0 ] && SUDO="sudo"
-  $SUDO apt-get update || echo "AVISO: nao consegui atualizar a lista de pacotes; tentando com a lista atual."
+  $SUDO apt-get update || echo "AVISO: nao consegui conferir as novidades; tentando instalar mesmo assim."
   ESCOLHIDOS=""
   for grupo in $FALTANTES; do
     for pacote in $(echo "$grupo" | tr '|' ' '); do
@@ -1248,9 +1246,9 @@ else
   if [ -n "$ESCOLHIDOS" ]; then
     # shellcheck disable=SC2086
     $SUDO apt-get install -y $ESCOLHIDOS \
-      || echo "AVISO: a instalacao das bibliotecas falhou (erro acima). Ao clicar no Bambu, o abridor tenta de novo com janela de senha e progresso, todas de uma vez."
+      || echo "AVISO: nao consegui instalar tudo agora. Ao clicar no Bambu, ele tenta de novo com janela de senha, tudo de uma vez."
   else
-    echo "AVISO: nenhum pacote das bibliotecas existe nesta distro; o abridor mostra o motivo ao clicar."
+    echo "AVISO: nao achei as pecas do Bambu pra este PC; ao clicar ele mostra o motivo."
   fi
 fi
 

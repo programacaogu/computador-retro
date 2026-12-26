@@ -97,7 +97,7 @@ class JanelaExe:
             explicacao = (
                 "Este é um programa do Windows (.exe). Pra ele "
                 "abrir aqui, falta instalar o suporte a .exe "
-                "(Wine) — é uma vez só. Depois disso, clicar num "
+                "— é uma vez só. Depois disso, clicar num "
                 ".exe abre o programa direto.")
         else:
             explicacao = (

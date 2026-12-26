@@ -360,7 +360,7 @@ def estado_play_services():
         with open(registro, encoding="utf-8") as f:
             dados = json.load(f)
         if dados.get("imagem") == "GAPPS":
-            return "Google Play Services instalado (imagem GAPPS)"
+            return "Google Play Services instalado"
     except Exception:
         pass
     if shutil.which("waydroid"):
@@ -373,22 +373,22 @@ def tela_apk(arquivo=""):
     tem = shutil.which("waydroid")
     cabecalho_cartao(
         tk, corpo, ".apk", "#34c759", "Apps Android",
-        "Waydroid instalado" if tem else "Waydroid ainda não instalado",
+        "Suporte a Android instalado" if tem else "Suporte a Android ainda não instalado",
         "#34c759" if tem else "#8e8e93")
-    texto = ("O Android roda aqui pelo Waydroid, um Android de verdade em "
-             "container. " +
+    texto = ("É um Android de verdade, rodando num espaço separado "
+             "só pra ele dentro deste sistema. " +
              ("É só clicar num arquivo .apk que ele instala e abre."
               if tem else
               "Instale uma vez (precisa de Wi-Fi) e depois é só clicar "
               "nos arquivos .apk.") +
-             "\n\nSendo sincero: no UTM SE do iPad o kernel pode não ter "
-             "o módulo que o Android precisa; num computador comum "
-             "costuma funcionar.")
+             "\n\nSendo sincero: no iPad pode faltar uma peça que "
+             "o Android precisa; num computador comum costuma "
+             "funcionar.")
     texto_central(tk, corpo, texto)
-    linhas = [("Motor", "Waydroid (Android em container)"),
+    linhas = [("Android", "de verdade, num espaço separado"),
               ("Estado", "instalado" if tem else "não instalado"),
               ("Google Play Services", estado_play_services()),
-              ("Play Store", "vem junto na imagem GAPPS"),
+              ("Play Store", "vem junto"),
               ("Arquivo escolhido",
                os.path.basename(arquivo) if arquivo else "nenhum"),
               ("No iPad (UTM SE)", "pode não funcionar")]
@@ -423,7 +423,7 @@ def tela_apk(arquivo=""):
             else:
                 subprocess.Popen(["bash", script])
         fileiras = [[play],
-                    [("Instalar só o Waydroid (sem Google)",
+                    [("Instalar só o Android (sem Google)",
                       instalar, "#e8e8ed", "#1d1d1f")]]
     barra_botoes(tk, corpo, fileiras)
     _finalizar(r)

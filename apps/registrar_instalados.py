@@ -186,7 +186,7 @@ def registrar_exe():
             gravado = gravar_desktop(
                 "exe", nome,
                 '"%s" "%s"' % (abrir, exe), icone,
-                "Programa do Windows instalado (Wine)")
+                "Programa do Windows instalado")
             if gravado:
                 registrados.append(nome)
     if registrados:
@@ -206,7 +206,7 @@ def registrar_apk(pacote=None, apk=None):
         alvo = pacote or apk
         gravado = gravar_desktop(
             "apk", nome, '"%s" "%s"' % (abrir, alvo), icone,
-            "App Android instalado (Waydroid)")
+            "App Android instalado")
         if gravado:
             registrados.append(nome)
             atualizar_indice()
@@ -232,7 +232,7 @@ def registrar_apk(pacote=None, apk=None):
             gravado = gravar_desktop(
                 "apk", nome, '"%s" "%s"' % (abrir, pacote),
                 "application-vnd.android.package-archive",
-                "App Android instalado (Waydroid)")
+                "App Android instalado")
             if gravado:
                 registrados.append(nome)
     if registrados:

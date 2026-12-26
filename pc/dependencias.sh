@@ -161,17 +161,17 @@ causa_em_portugues() { # código -> frase pro Gustavo
       livre="$(df -Pm "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
       echo "O disco encheu durante a instalação (sobram ${livre:-?} MB livres). Libere espaço ou me peça uma limpeza, depois clique em Tentar de novo." ;;
     dpkg-interrompido)
-      echo "Uma instalação anterior foi interrompida no meio e travou o instalador de pacotes. Tentei consertar sozinho e não resolveu; clique em Tentar de novo." ;;
+      echo "Uma instalação anterior parou no meio e travou tudo. Tentei consertar sozinho e não resolveu; clica em Tentar de novo." ;;
     trava)
-      echo "Outro programa de atualização (o do Mint) estava usando o instalador de pacotes ao mesmo tempo. Esperei e tentei de novo; clique em Tentar de novo daqui a pouco." ;;
+      echo "Outro programa estava instalando coisas ao mesmo tempo. Esperei e tentei de novo; clica em Tentar de novo daqui a pouco." ;;
     quebrados)
-      echo "Há pacotes quebrados no sistema atrapalhando a instalação. Tentei consertar sozinho e não resolveu; clique em Tentar de novo." ;;
+      echo "Tem coisa quebrada no sistema atrapalhando a instalação. Tentei consertar sozinho e não resolveu; clica em Tentar de novo." ;;
     rede)
-      echo "Sem internet durante a instalação, então as bibliotecas não baixaram. Confira o cabo/Wi-Fi e clique em Tentar de novo." ;;
+      echo "Sem internet durante a instalação, então não baixou nada. Confere o cabo/Wi-Fi e clica em Tentar de novo." ;;
     repositorio)
-      echo "Um repositório de pacotes falhou ao baixar. Tentei ignorar o quebrado e seguir; clique em Tentar de novo daqui a pouco." ;;
+      echo "Um dos lugares de onde eu baixo as coisas falhou. Tentei seguir sem ele; clica em Tentar de novo daqui a pouco." ;;
     *)
-      echo "O instalador de pacotes (apt) deu erro e as bibliotecas não entraram. O detalhe real ficou registrado abaixo; clique em Tentar de novo." ;;
+      echo "Deu erro na instalação e as peças que faltam não entraram. O detalhe ficou guardado no registro; clica em Tentar de novo." ;;
   esac
 }
 # Roda um comando de apt capturando a saída (mostra ao vivo,
@@ -203,22 +203,22 @@ rodar_com_recuperacao() { # rótulo, comando...
     recuperou=""
     case "$causa" in
       trava)
-        echo "Outro programa está usando o instalador de pacotes; esperando ele terminar pra tentar de novo..."
+        echo "Outro programa está instalando coisas agora; esperando ele terminar pra tentar de novo..."
         sleep "${RETRO_APT_ESPERA_SEG:-20}"
         recuperou=1 ;;
       dpkg-interrompido)
-        echo "Instalação anterior interrompida; consertando o instalador de pacotes (dpkg --configure -a)..."
+        echo "Uma instalação anterior parou no meio; consertando sozinho..."
         # shellcheck disable=SC2086
         $SUDO "$DPKG_CMD" --configure -a 2>&1 | tee -a "$ULTIMA_SAIDA" \
           && recuperou=1 ;;
       quebrados)
-        echo "Pacotes quebrados atrapalhando; consertando (apt-get -f install)..."
+        echo "Tem coisa quebrada atrapalhando; consertando sozinho..."
         # shellcheck disable=SC2086
         $SUDO env DEBIAN_FRONTEND=noninteractive "$APT_BIN" \
           -o DPkg::Lock::Timeout=300 -f install -y 2>&1 \
           | tee -a "$ULTIMA_SAIDA" && recuperou=1 ;;
       repositorio)
-        echo "Repositório falhou; atualizando a lista tolerando o quebrado e tentando de novo..."
+        echo "Um dos lugares de onde eu baixo falhou; tentando de novo sem ele..."
         # update tolerante: repo quebrado não derruba os outros
         # shellcheck disable=SC2086
         $SUDO env DEBIAN_FRONTEND=noninteractive "$APT_BIN" \
@@ -277,11 +277,11 @@ raiz.configure(bg="#f5f5f7"); raiz.attributes("-topmost", True)
 tk.Label(raiz, text="Instalar tudo que falta, de uma vez",
          font=("Sans", 15, "bold"), bg="#f5f5f7",
          fg="#1d1d1f").pack(anchor="w", padx=20, pady=(16, 4))
-tk.Label(raiz, text="Faltam dependências do sistema (Bambu Studio, "
-         "programas .exe, Android .apk e a App Store). Vou instalar "
-         "tudo de uma vez, com uma senha só, pra depois cada app "
+tk.Label(raiz, text="Faltam algumas peças pro Bambu, EXE, APK e "
+         "App Store funcionarem. Digita tua senha uma vez e eu "
+         "instalo tudo sozinho, de uma vez, pra depois cada app "
          "simplesmente abrir. Pode demorar e baixar bastante na "
-         "primeira vez (Wine e Android são grandes).",
+         "primeira vez.",
          font=("Sans", 11), wraplength=540, justify="left",
          bg="#f5f5f7", fg="#1d1d1f").pack(anchor="w", padx=20, pady=4)
 tk.Label(raiz, text="Sua senha do PC (fica só na memória):",
@@ -377,7 +377,7 @@ esac
 # --- instalar tudo de uma vez --------------------------------------
 FALTA="$(faltantes)"
 if [ -z "$FALTA" ]; then
-  echo "Todas as dependências já estão instaladas."
+  echo "Já está tudo instalado, não falta nada."
   limpar_erro
   exit 0
 fi
@@ -389,15 +389,15 @@ SUDO=""
 # wine32 precisa da arquitetura i386 registrada antes do apt update
 if [ "$(uname -m)" = "x86_64" ] \
    && ! dpkg --print-foreign-architectures 2>/dev/null | grep -qx i386; then
-  echo "Registrando a arquitetura 32-bit (pro Wine abrir instaladores)..."
-  $SUDO dpkg --add-architecture i386 || echo "AVISO: não consegui registrar i386; .exe 32-bit pode não abrir."
+  echo "Preparando pra abrir programas do Windows..."
+  $SUDO dpkg --add-architecture i386 || echo "AVISO: um preparo não deu certo; algum programa do Windows pode não abrir."
 fi
 # update tolerante: um repositório quebrado não pode derrubar a
 # instalação inteira; se a lista não atualizar, segue com a que
 # já existe e o install --fix-missing resolve o que der.
-rodar_com_recuperacao "Atualizando a lista de pacotes..." \
+rodar_com_recuperacao "Conferindo o que tem pra baixar..." \
   "$APT_BIN" -o DPkg::Lock::Timeout=300 update \
-  || echo "AVISO: a lista de pacotes não atualizou ($(causa_em_portugues "${ULTIMA_CAUSA:-outro}")); tentando instalar com a lista atual."
+  || echo "AVISO: não consegui conferir as novidades agora; tentando instalar mesmo assim."
 
 ESCOLHIDOS=""; ESCOLHIDOS_OPCIONAIS=""; SEM_NOME=""
 for grupo in $FALTA; do
@@ -415,14 +415,14 @@ for grupo in $FALTA; do
     SEM_NOME="$SEM_NOME $grupo"
   fi
 done
-[ -n "$SEM_NOME" ] && echo "Registro: sem pacote nesta versão do Mint, pulei sem problema:$SEM_NOME. Você não precisa fazer nada."
+[ -n "$SEM_NOME" ] && echo "Registro guardado: pulei o que não existe neste PC, sem problema. Você não precisa fazer nada."
 
 FALHOU=0
 SAIDA_ESSENCIAL=""; CAUSA_ESSENCIAL=""
 if [ -n "$ESCOLHIDOS" ]; then
   # shellcheck disable=SC2086
   rodar_com_recuperacao \
-    "Instalando tudo numa transação só:$ESCOLHIDOS" \
+    "Instalando tudo de uma vez..." \
     "$APT_BIN" -o DPkg::Lock::Timeout=300 install -y \
     --no-install-recommends $ESCOLHIDOS || FALHOU=1
   SAIDA_ESSENCIAL="$ULTIMA_SAIDA"; CAUSA_ESSENCIAL="$ULTIMA_CAUSA"
@@ -432,7 +432,7 @@ fi
 if [ -n "$ESCOLHIDOS_OPCIONAIS" ]; then
   # shellcheck disable=SC2086
   rodar_com_recuperacao \
-    "Instalando os opcionais (temas, ícones, loja):$ESCOLHIDOS_OPCIONAIS" \
+    "Instalando os extras (temas, ícones, loja)..." \
     "$APT_BIN" -o DPkg::Lock::Timeout=300 install -y \
     --no-install-recommends $ESCOLHIDOS_OPCIONAIS \
     || echo "Registro: algum opcional não instalou; o sistema segue sem ele, sem problema."
@@ -442,15 +442,15 @@ fi
 # quando o kernel permite (binder). Sem binder, o pacote fica
 # instalado e o limite fica escrito -- nunca fingir que abre.
 if ! command -v waydroid >/dev/null 2>&1; then
-  echo "Instalando o suporte a Android (.apk) — Waydroid oficial..."
+  echo "Instalando o suporte a apps de Android (APK)..."
   if [ -n "${RETRO_SEM_WAYDROID_REPO:-}" ]; then
-    echo "AVISO: repositório do Waydroid pulado (RETRO_SEM_WAYDROID_REPO)."
+    echo "Registro guardado: suporte a Android pulado desta vez."
   elif curl -s https://repo.waydro.id | $SUDO bash; then
-    rodar_com_recuperacao "Instalando o Waydroid..." \
+    rodar_com_recuperacao "Instalando o suporte a Android..." \
       "$APT_BIN" -o DPkg::Lock::Timeout=300 install -y waydroid \
       || FALHOU=1
   else
-    echo "AVISO: não consegui adicionar o repositório do Waydroid (internet?)."
+    echo "AVISO: não consegui preparar o suporte a Android (sem internet?)."
     FALHOU=1
   fi
 fi
@@ -459,17 +459,17 @@ if command -v waydroid >/dev/null 2>&1; then
   if ls /dev/binder* >/dev/null 2>&1 \
      || $SUDO modprobe binder_linux devices=binder,hwbinder,vndbinder 2>/dev/null; then
     if [ ! -d /var/lib/waydroid/images ]; then
-      echo "Baixando a imagem Android com Google Play (GAPPS)..."
+      echo "Baixando o Android com a Play Store..."
       $SUDO waydroid init -s GAPPS \
         && printf '{"imagem": "GAPPS", "play_services": true, "play_store": true}\n' \
              > "$CONFIG_DIR/android.json" \
-        || echo "AVISO: a imagem Android não baixou agora; o .apk pede de novo ao clicar, com o motivo na tela."
+        || echo "AVISO: o Android não baixou agora; ao clicar num APK ele tenta de novo e mostra o motivo."
     fi
     rm -f "$CONFIG_DIR/android-limite.txt"
   else
-    echo "Limite honesto: este kernel não tem binder, então o Android"
-    echo "(.apk) não roda neste PC por enquanto. O Waydroid ficou"
-    echo "instalado; se o kernel ganhar binder, ele passa a abrir."
+    echo "Sendo sincero: falta uma peça neste PC que o Android"
+    echo "precisa, então app de Android (APK) não roda aqui por"
+    echo "enquanto. O resto segue funcionando normalmente."
     printf 'Sem binder neste kernel: Android (.apk) nao roda neste PC por enquanto.\n' \
       > "$CONFIG_DIR/android-limite.txt"
   fi
@@ -497,11 +497,11 @@ if [ -n "$RESTA" ]; then
   echo "Não consegui instalar tudo agora. $CAUSA_TXT"
   echo "O erro ficou registrado em Ajustes > Atualizações (não"
   echo "some se fechar a tela). Enquanto isso, algum app (Bambu,"
-  echo ".exe ou .apk) pode não abrir. Faltou:"
-  printf '%s' "$RESTA" | sed 's/^/  /'
+  echo ".exe ou .apk) pode não abrir."
+  # o que faltou fica no registro, não na tela
   exit 1
 fi
-[ "$FALHOU" = 1 ] && echo "AVISO: alguma etapa falhou (veja acima), mas os pacotes conferiram."
+[ "$FALHOU" = 1 ] && echo "AVISO: uma etapa falhou, mas o principal conferiu e está instalado."
 limpar_erro
-echo "Pronto: dependências instaladas e conferidas. Bambu, .exe e .apk abrem direto."
+echo "Pronto: tudo instalado e conferido. Bambu, EXE e APK abrem direto."
 exit 0

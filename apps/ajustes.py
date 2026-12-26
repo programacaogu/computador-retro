@@ -5981,8 +5981,8 @@ class Ajustes(tk.Tk):
         tk.Frame(c, bg=self.CARD, height=6).pack()
         c2 = self._cartao(corpo, "Google Play Services")
         self._info(c2, "De onde vem",
-                   "Pacote oficial com os serviços do Google")
-        self._info(c2, "Play Store", "Vem junto no mesmo pacote")
+                   "Serviços do Google, do próprio Google")
+        self._info(c2, "Play Store", "Vem junto")
         if _no_utm():
             self._texto(c2, "Depois de instalar, o Google pede "
                             "para registrar o aparelho em "
@@ -6045,7 +6045,7 @@ class Ajustes(tk.Tk):
             if versao:
                 break
         self._info(c, "Suporte a .exe",
-                   f"Instalado ({versao})" if wine else "Ainda não instalado")
+                   "Instalado" if wine else "Ainda não instalado")
         self._info(c, "Como abre",
                    "Clicar num .exe abre o programa")
         self._texto(c, "Um tradutor faz o programa do Windows "
@@ -6517,6 +6517,35 @@ class Ajustes(tk.Tk):
         except Exception:
             return None
 
+    @staticmethod
+    def _simples(texto):
+        """Linguagem simples na tela (relato 2026-12-26 20:20:
+        'eu não sou expert não mano'): aviso/erro gravado por
+        versão antiga pode trazer jargão; traduz na exibição.
+        O detalhe técnico fica no registro, pra diagnóstico."""
+        trocas = [
+            ("Faltam dependências do sistema (Bambu, .exe, "
+             ".apk, App Store). Você não precisa fazer nada "
+             "agora: na próxima vez que clicar em Verificar "
+             "agora, peço a senha uma vez e instalo tudo "
+             "durante a própria atualização.",
+             "Faltam algumas peças pro Bambu, EXE, APK e App "
+             "Store funcionarem. Clica em Verificar agora, "
+             "digita tua senha uma vez e eu instalo tudo "
+             "sozinho, durante a própria atualização."),
+            ("dependências", "peças que faltam"),
+            ("dependência", "peça que falta"),
+            ("bibliotecas", "peças"), ("biblioteca", "peça"),
+            ("instalador de pacotes (apt)", "instalador"),
+            ("instalador de pacotes", "instalador"),
+            ("pacotes quebrados", "coisa quebrada"),
+            ("repositório de pacotes", "lugar de onde eu baixo"),
+            ("Detalhe do apt:", "Detalhe guardado no registro."),
+        ]
+        for velho, novo in trocas:
+            texto = texto.replace(velho, novo)
+        return texto
+
     def _status_update(self):
         erro = self._erro_instalacao()
         try:
@@ -6543,23 +6572,23 @@ class Ajustes(tk.Tk):
                      f"{amigavel}")
             aviso = (s.get("aviso") or "").strip()
             if aviso and aviso not in texto:
-                texto += " " + aviso
+                texto += " " + self._simples(aviso)
             if erro:
                 texto += (f" Último erro de instalação "
                           f"({erro.get('quando', '')}): "
-                          f"{erro.get('causa', '')}")
+                          f"{self._simples(erro.get('causa', ''))}")
                 detalhe = (erro.get("detalhe_apt") or "").strip()
                 if detalhe:
-                    texto += (" Detalhe do apt: "
-                              + " | ".join(
-                                  detalhe.splitlines()[-4:]))
+                    # detalhe técnico só no registro, pra foto
+                    # de diagnóstico; na tela, linguagem simples
+                    pass
                 texto += " Clique em Tentar de novo."
             return texto
         except Exception:
             if erro:
                 return (f"Último erro de instalação "
                         f"({erro.get('quando', '')}): "
-                        f"{erro.get('causa', '')} "
+                        f"{self._simples(erro.get('causa', ''))} "
                         "Clique em Tentar de novo.")
             return "Ainda não houve verificação nesta instalação."
 
@@ -6579,12 +6608,12 @@ class Ajustes(tk.Tk):
                  fg=self.TXT).pack(anchor="w", padx=20,
                                      pady=(16, 4))
         tk.Label(dialogo,
-                 text="Faltam dependências do sistema (Bambu "
-                      "Studio, programas .exe e Android .apk). "
-                      "Instalo tudo agora, durante esta mesma "
-                      "atualização, com uma senha só — nada de "
-                      "janela depois. Pode demorar e baixar "
-                      "bastante na primeira vez.",
+                 text="Faltam algumas peças pro Bambu, EXE e "
+                      "APK funcionarem. Digita tua senha uma "
+                      "vez e eu instalo tudo sozinho, agora, "
+                      "durante esta mesma atualização. Pode "
+                      "demorar e baixar bastante na primeira "
+                      "vez.",
                  font=("Noto Sans", 11), wraplength=460,
                  justify="left", bg=self.CARD,
                  fg=self.TXT).pack(anchor="w", padx=20, pady=4)
@@ -6649,7 +6678,22 @@ class Ajustes(tk.Tk):
             linha = linha.strip()
             if linha.startswith("[") and "] " in linha:
                 linha = linha.split("] ", 1)[1]
-            return linha
+            # linha crua do instalador é detalhe de registro,
+            # não texto principal (linguagem simples, 20:20)
+            baixa = linha.lower()
+            if baixa.startswith(("get:", "hit:", "ign:", "err:",
+                                 "unpacking", "setting up",
+                                 "reading package", "building dep",
+                                 "selecting previously",
+                                 "preparing to unpack",
+                                 "processing triggers",
+                                 "the following", "need to get",
+                                 "after this operation",
+                                 "do you want to continue",
+                                 "debconf:", "update-alternatives",
+                                 "created symlink")):
+                return ""
+            return self._simples(linha)
 
         def pesquisar():
             script = os.path.join(
@@ -6731,7 +6775,7 @@ class Ajustes(tk.Tk):
             if feito == "atualizado-agora":
                 resultado["texto"] = (
                     f"Atualizado para a versão {remota or atual}, "
-                    "com as dependências instaladas durante a "
+                    "com tudo instalado durante a "
                     "própria atualização. Não precisa reiniciar.")
                 resultado["cor"] = "#30d158"
                 resultado["reconstruir"] = True

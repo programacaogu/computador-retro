@@ -89,11 +89,11 @@ fi
 # backends da App Store. Uma transação, uma senha. Nada de
 # descobrir biblioteca faltando no clique do app.
 if [ "$SEM_APT" = 1 ]; then
-  echo "== Dependências puladas (--sem-apt) =="
+  echo "== Peças do sistema puladas =="
 elif ! command -v apt-get >/dev/null 2>&1; then
-  echo "AVISO: apt-get não encontrado; dependências não instaladas."
+  echo "AVISO: não consegui instalar as peças do sistema neste PC."
 else
-  echo "== Instalando todas as dependências de uma vez (pode pedir sua senha) =="
+  echo "== Instalando tudo de uma vez (pode pedir tua senha) =="
   rodar bash "$ORIGEM/pc/dependencias.sh" --instalar \
     || echo "AVISO: nem tudo instalou (veja acima); a atualização tenta de novo com janela de uma senha só."
 fi

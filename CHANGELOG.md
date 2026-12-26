@@ -1,5 +1,28 @@
 # Novidades do Computador Retrô
 
+## v10.13.9 — publicado no GitHub em 2026-12-26 (relato do Gustavo 20:20)
+
+- **Linguagem simples, sem jargão**: foto da tela Atualizações
+  10.13.8 dizia "Faltam dependências do sistema (Bambu, .exe,
+  .apk, App Store)..." e ele respondeu "eu não sou expert não
+  mano". Todo texto visível com jargão (dependências,
+  biblioteca, pacote, distro, apt, kernel, binder, FUSE, Wine,
+  Waydroid, backend, Flatpak/PackageKit) virou linguagem
+  simples em Atualizações, instalador do Bambu, EXE/APK, App
+  Store e erros: "Faltam algumas peças pro Bambu, EXE, APK e
+  App Store funcionarem. Clica em Verificar agora, digita tua
+  senha uma vez e eu instalo tudo sozinho."
+- Aviso/erro antigo já gravado no PC é traduzido na exibição
+  (`_simples` nos Ajustes); detalhe técnico (saída do
+  instalador, nomes de pacote) fica só no registro/log pra
+  foto de diagnóstico, nunca como texto principal. Progresso
+  da atualização filtra linha crua do instalador.
+- Teste Xvfb 1920x1200 sem compositor, casa isolada com o
+  aviso antigo gravado: foto
+  `hidden_files/atualizacoes-linguagem-simples-2020.png`
+  mostrando o texto novo e o erro sem detalhe técnico
+  (teste `teste-linguagem-simples-2020.py`).
+
 ## v10.13.8 — publicado no GitHub em 2026-12-26 (relato do Gustavo 20:08)
 
 - **Erro do apt nunca some**: "tinha começado a dar erro no

@@ -60,8 +60,8 @@ PILULA = "#eef0f6"
 BORDA = "#e3e3e8"
 FONTE = "Noto Sans"
 
-FONTES_INFO = [("apt", "Sistema (APT)"), ("flatpak", "Flatpak"),
-               ("pkcon", "PackageKit")]
+FONTES_INFO = [("apt", "Sistema"), ("flatpak", "Mais apps"),
+               ("pkcon", "Outra loja")]
 
 # Categorias do APT = seções reais dos pacotes Debian/Mint,
 # agrupadas com nome em português. A lista de cada categoria sai
@@ -298,7 +298,7 @@ def listar_instalados(fonte, det):
                 in sorted(_flatpak_instalados(det).items(),
                           key=lambda kv: kv[1][0].lower())], None
     if not det["dpkg_query"]:
-        return [], "dpkg-query não encontrado nesta máquina."
+        return [], "Não consegui conferir o que está instalado neste PC."
     _c, saida, erro = _rodar(
         [det["dpkg_query"], "-W",
          "-f=${Package}\t${binary:Summary}\t${Version}\t${Status}\n"],
@@ -642,7 +642,7 @@ def traduzir_erro(codigo, linhas):
                 "terminar e tente de novo.")
     if "unable to locate package" in baixo \
             or "não foi possível encontrar o pacote" in baixo:
-        return ("Esse pacote não está no catálogo atual. Use "
+        return ("Esse app não está no catálogo agora. Use "
                 "\"Atualizar catálogo\" e tente de novo.")
     if "temporary failure resolving" in baixo \
             or "could not resolve" in baixo \
@@ -653,11 +653,11 @@ def traduzir_erro(codigo, linhas):
     if "no space left" in baixo:
         return "O disco encheu durante a instalação."
     if "dpkg was interrupted" in baixo:
-        return ("Uma instalação anterior foi interrompida. "
-                "Rode no Terminal: sudo dpkg --configure -a")
+        return ("Uma instalação anterior parou no meio. "
+                "Clica em Tentar de novo que eu conserto sozinho.")
     if "no remote refs found" in baixo \
             or "nothing matches" in baixo:
-        return "Esse aplicativo não foi encontrado no remoto."
+        return "Esse aplicativo não foi encontrado na loja."
     if "already installed" in baixo or "já está instalado" in baixo:
         return "Já estava instalado."
     if codigo == -2:
@@ -815,8 +815,7 @@ class AppStore:
             w.destroy()
         if not self.fontes:
             tk.Label(self.linha_fontes,
-                     text="Nenhuma loja do Linux encontrada nesta "
-                          "máquina (sem APT, Flatpak nem PackageKit).",
+                     text="Nenhuma loja encontrada neste PC.",
                      bg=CONTEUDO, fg=VERMELHO,
                      font=(FONTE, 12, "bold")).pack(anchor="w")
             return
@@ -838,10 +837,9 @@ class AppStore:
             pilula.bind("<Button-1>",
                         lambda e, f=fonte: self.selecionar_fonte(f))
             pilula.pack(side="left", padx=(0, 8))
-        nomes = {"apt": "Catálogo do sistema (APT/dpkg)",
-                 "flatpak": "Aplicativos Flatpak do remoto "
-                            "configurado",
-                 "pkcon": "PackageKit (pkcon)"}
+        nomes = {"apt": "Catálogo do sistema",
+                 "flatpak": "Mais aplicativos",
+                 "pkcon": "Outra loja"}
         self.rotulo_fonte_lateral.configure(
             text=nomes.get(self.fonte, ""))
 
@@ -902,8 +900,8 @@ class AppStore:
                     self.mostrar_categoria(n, g), altura=31)
         else:
             tk.Label(self.area_lateral,
-                     text="O Flatpak não separa por categoria "
-                          "nesta loja: use a busca no topo.",
+                     text="Nesta loja não tem categoria: "
+                          "use a busca no topo.",
                      bg=LADO, fg=SUB, font=(FONTE, 11),
                      wraplength=196, justify="left",
                      anchor="w").pack(fill="x", padx=18)
@@ -1034,8 +1032,8 @@ class AppStore:
             cartao.create_text(
                 x, 50, text=_cortar(resumo, max(12, (w - 222) // 7)),
                 anchor="w", fill=SUB, font=(FONTE, 12))
-            meta = {"apt": "Sistema (APT)", "flatpak": "Flatpak",
-                    "pkcon": "PackageKit"}[item["fonte"]]
+            meta = {"apt": "Sistema", "flatpak": "Mais apps",
+                    "pkcon": "Outra loja"}[item["fonte"]]
             if item["secao"]:
                 meta += f" · {item['secao']}"
             if item["versao"]:
@@ -1105,9 +1103,8 @@ class AppStore:
             self._status("")
             self._mensagem_vazia(
                 "Nenhuma loja encontrada",
-                "Não achei APT, Flatpak nem PackageKit nesta "
-                "máquina, então não há catálogo real pra mostrar. "
-                "Num Linux Mint/Ubuntu o APT já vem instalado.")
+                "Não achei nenhuma loja neste PC, então não há "
+                "catálogo real pra mostrar.")
             return
         self._status("Aplicativos reais desta máquina — busca, "
                      "categorias e instalação usam a loja do Linux "
@@ -1183,17 +1180,17 @@ class AppStore:
     def _cartao_backends(self):
         """O que foi detectado de verdade + oferta do que falta."""
         linhas = []
-        linhas.append(("Sistema (APT/dpkg)",
+        linhas.append(("Catálogo do sistema",
                        bool(self.det["apt"]),
-                       "catálogo, categorias por seção, instalar/"
-                       "remover com senha"))
-        linhas.append(("Flatpak", bool(self.det["flatpak"]),
-                       "apps do Flathub/remoto, sem senha"))
-        linhas.append(("PackageKit (pkcon)", bool(self.det["pkcon"]),
-                       "busca e grupos do PackageKit"))
-        linhas.append(("Loja do Mint (mintinstall)",
+                       "buscar, instalar e remover com senha"))
+        linhas.append(("Mais aplicativos",
+                       bool(self.det["flatpak"]),
+                       "apps extras, sem senha"))
+        linhas.append(("Outra loja", bool(self.det["pkcon"]),
+                       "mais um catálogo de apps"))
+        linhas.append(("Loja do Mint",
                        bool(self.det["mintinstall"]),
-                       "abre o Gerenciador de Aplicativos do Mint"))
+                       "abre a loja que já vem no Mint"))
         caixa = tk.Canvas(self.conteudo, bg=CONTEUDO,
                           highlightthickness=0, bd=0)
         altura = 44 + len(linhas) * 34
@@ -1207,7 +1204,7 @@ class AppStore:
             if _rr:
                 _rr(caixa, 1, 1, w - 1, altura - 1, 18, fill=CARTAO,
                     outline="")
-            caixa.create_text(20, 24, text="Loja do Linux detectada",
+            caixa.create_text(20, 24, text="Lojas encontradas neste PC",
                               anchor="w", fill=TEXTO,
                               font=(FONTE, 15, "bold"))
             for i, (nome, tem, desc) in enumerate(linhas):
@@ -1227,9 +1224,9 @@ class AppStore:
         # oferta honesta do que falta (instala pelo APT de verdade)
         ofertas = []
         if self.det["apt"] and not self.det["flatpak"]:
-            ofertas.append(("Instalar o Flatpak", "flatpak"))
+            ofertas.append(("Adicionar mais apps", "flatpak"))
         if self.det["apt"] and not self.det["pkcon"]:
-            ofertas.append(("Instalar o PackageKit", "packagekit"))
+            ofertas.append(("Adicionar outra loja", "packagekit"))
         if ofertas and BotaoPilula is not None:
             linha = tk.Frame(self.conteudo, bg=CONTEUDO)
             linha.pack(fill="x", pady=(4, 2))
@@ -1238,7 +1235,7 @@ class AppStore:
                     linha, CONTEUDO, rotulo,
                     lambda p=pacote: self.instalar_item(
                         _item("apt", p, p,
-                              "backend da loja do Linux")),
+                              "peça da App Store")),
                     cor="#eef0f6", fg=AZUL).pack(side="left",
                                                  padx=(0, 10))
 
@@ -1344,8 +1341,8 @@ class AppStore:
                 lambda itens, erro: self._mostrar_itens(
                     itens, erro,
                     vazio_titulo="Categoria vazia",
-                    vazio_texto="O PackageKit não devolveu "
-                                "aplicativos neste grupo."))
+                    vazio_texto="Não tem aplicativos neste "
+                                "grupo agora."))
 
     def _mostrar_categoria_apt(self, nome, pares):
         self.pares_categoria = pares
@@ -1355,9 +1352,8 @@ class AppStore:
             self._limpar_conteudo()
             self._mensagem_vazia(
                 "Categoria vazia",
-                "O catálogo do APT não tem aplicativos nesta "
-                "seção — talvez as listas estejam vazias. "
-                "Atualize o catálogo e tente de novo.",
+                "Não tem aplicativos nesta categoria agora. "
+                "Atualiza o catálogo e tenta de novo.",
                 "Atualizar catálogo",
                 lambda: self._operacao_geral("atualizar_catalogo"))
             return
@@ -1372,9 +1368,8 @@ class AppStore:
                  for n, r in exibidos]
         self.itens = itens
         self._status(
-            f"{len(pares)} aplicativos na seção real do catálogo "
-            f"(bibliotecas ficam na busca). Mostrando "
-            f"{len(exibidos)}.")
+            f"{len(pares)} aplicativos nesta categoria. "
+            f"Mostrando {len(exibidos)}.")
         self._limpar_conteudo()
         self._grade(itens)
         if len(pares) > self.mostrar_ate and BotaoPilula is not None:
@@ -1447,15 +1442,14 @@ class AppStore:
         self.itens = itens
         self._limpar_conteudo()
         if erro == "sem_remoto":
-            self._status("O Flatpak está instalado, mas sem "
-                         "nenhum remoto configurado.", VERMELHO)
+            self._status("Essa loja ainda não está pronta "
+                         "neste PC.", VERMELHO)
             self._mensagem_vazia(
-                "Flatpak sem loja configurada",
-                "Não há remoto (loja) no Flatpak desta máquina, "
-                "então não existe catálogo pra buscar. Posso "
-                "adicionar o Flathub, a loja oficial do Flatpak, "
-                "só pro seu usuário e sem senha.",
-                "Adicionar o Flathub",
+                "Loja ainda não pronta",
+                "Falta ligar essa loja pra ter catálogo pra "
+                "buscar. Posso ligar agora, só pra ti e sem "
+                "senha.",
+                "Ligar a loja",
                 lambda: self._operacao_geral("adicionar_flathub"))
             return
         if not itens:
@@ -1468,7 +1462,8 @@ class AppStore:
             self._mensagem_vazia(vazio_titulo, vazio_texto,
                                  botao, comando)
             if erro:
-                self._status(f"O backend respondeu: {erro}",
+                self._status("Não consegui buscar agora. "
+                             "Tenta de novo daqui a pouco.",
                              VERMELHO)
             return
         exibidos = itens[:limite] if limite else itens
@@ -1580,8 +1575,8 @@ class AppStore:
                      wraplength=640, justify="left").pack(
                          fill="x", pady=(2, 0))
         meta = []
-        meta.append({"apt": "Sistema (APT)", "flatpak": "Flatpak",
-                     "pkcon": "PackageKit"}[item["fonte"]])
+        meta.append({"apt": "Sistema", "flatpak": "Mais apps",
+                     "pkcon": "Outra loja"}[item["fonte"]])
         if item.get("versao"):
             meta.append(f"Versão {item['versao']}")
         if item.get("tamanho"):

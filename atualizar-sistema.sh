@@ -245,12 +245,12 @@ instalar_dependencias_durante() {
   registrar "Dependências faltando, instalando durante a atualização (tudo de uma vez): $(printf '%s' "$faltando_deps" | tr '\n' ' ')"
   if [ -n "${COMPUTADOR_RETRO_SEM_APT:-}" ]; then
     registrar "Instalação de dependências pulada (COMPUTADOR_RETRO_SEM_APT)."
-    AVISO_REPARO="Faltam dependências do sistema; a instalação automática está desligada neste ambiente. Você não precisa fazer nada."
+    AVISO_REPARO="Faltam algumas peças pro Bambu, EXE, APK e App Store funcionarem, e aqui eu não consigo instalar sozinho. Você não precisa fazer nada."
     export AVISO_REPARO
     return 0
   fi
   if ! command -v apt-get >/dev/null 2>&1; then
-    AVISO_REPARO="Não achei o instalador de pacotes deste PC, então as dependências (Bambu, .exe, .apk) não instalaram. Você não precisa fazer nada; o sistema segue funcionando e eu tento de novo na próxima atualização."
+    AVISO_REPARO="Não consegui instalar as peças que faltam pro Bambu, EXE e APK. Você não precisa fazer nada: o sistema segue funcionando e eu tento de novo na próxima atualização."
     export AVISO_REPARO
     registrar "$AVISO_REPARO"
     return 0
@@ -262,13 +262,13 @@ instalar_dependencias_durante() {
       local senha=""
       IFS= read -r senha || senha=""
       if [ -z "$senha" ]; then
-        AVISO_REPARO="Atualizei o sistema, mas sem a senha não instalei as dependências (Bambu, .exe, .apk). Você não precisa fazer nada agora: na próxima vez que clicar em Verificar agora, peço a senha uma vez e instalo tudo durante a própria atualização."
+        AVISO_REPARO="Atualizei o sistema, mas sem a senha não instalei as peças que faltam pro Bambu, EXE e APK. Clica em Verificar agora, digita tua senha uma vez e eu instalo tudo sozinho."
         export AVISO_REPARO
         registrar "$AVISO_REPARO"
         return 0
       fi
       if ! printf '%s\n' "$senha" | sudo -S -v 2>/dev/null; then
-        AVISO_REPARO="A senha não foi aceita, então as dependências (Bambu, .exe, .apk) não instalaram. O sistema atualizou e segue funcionando; na próxima vez que clicar em Verificar agora, tento de novo com a senha certa."
+        AVISO_REPARO="A senha não foi aceita, então as peças que faltam pro Bambu, EXE e APK não instalaram. O sistema atualizou e segue funcionando; clica em Verificar agora e digita a senha certa que eu instalo tudo sozinho."
         export AVISO_REPARO
         registrar "$AVISO_REPARO"
         return 0
@@ -277,13 +277,13 @@ instalar_dependencias_durante() {
     else
       # boot/sem janela: nada de janela depois; aviso nos
       # Ajustes e instala no próximo clique, durante.
-      AVISO_REPARO="Faltam dependências do sistema (Bambu, .exe, .apk, App Store). Você não precisa fazer nada agora: na próxima vez que clicar em Verificar agora, peço a senha uma vez e instalo tudo durante a própria atualização."
+      AVISO_REPARO="Faltam algumas peças pro Bambu, EXE, APK e App Store funcionarem. Clica em Verificar agora, digita tua senha uma vez e eu instalo tudo sozinho, durante a própria atualização."
       export AVISO_REPARO
       registrar "$AVISO_REPARO"
       return 0
     fi
   fi
-  registrar "Instalando as dependências agora, durante a atualização..."
+  registrar "Instalando as peças que faltam agora, durante a atualização..."
   timeout 3600 bash "$script_deps" --instalar 2>&1 | tee -a "$LOG"
   if [ "${PIPESTATUS[0]}" -eq 0 ]; then
     registrar "Dependências instaladas e conferidas durante a atualização."
@@ -300,7 +300,7 @@ except Exception:
     pass
 PY
 )"
-    AVISO_REPARO="Não consegui instalar todas as dependências agora. ${causa_erro:-O erro ficou registrado em Ajustes > Atualizações.} Enquanto isso, algum app (Bambu, .exe ou .apk) pode não abrir."
+    AVISO_REPARO="Não consegui instalar todas as peças que faltam agora. ${causa_erro:-O erro ficou registrado em Ajustes > Atualizações.} Enquanto isso, algum app (Bambu, .exe ou .apk) pode não abrir."
     export AVISO_REPARO
     registrar "$AVISO_REPARO"
   fi

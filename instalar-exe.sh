@@ -54,7 +54,7 @@ SUDO=""
 if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
 
 if ! command -v apt-get >/dev/null 2>&1; then
-  echo "Este instalador é para Ubuntu/Debian (apt). Sistema sem apt detectado."
+  echo "Este instalador é pra este tipo de sistema. Aqui não deu pra instalar."
   exit 1
 fi
 
@@ -66,7 +66,7 @@ if command -v fuser >/dev/null 2>&1; then
   while $SUDO fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 \
         || $SUDO fuser /var/lib/apt/lists/lock >/dev/null 2>&1; do
     if [ "$ESPERA" -ge 300 ]; then
-      echo "Outra instalação está demorando demais segurando o apt."
+      echo "Outra instalação está demorando demais. Espera ela terminar e tenta de novo."
       echo "Espere ela terminar e tente de novo."
       exit 1
     fi
@@ -79,7 +79,7 @@ fi
 echo "Etapa 1 de 3: atualizando a lista de programas..."
 $SUDO apt-get update -qq || true
 
-echo "Etapa 2 de 3: baixando e instalando o Wine (a parte demorada)..."
+echo "Etapa 2 de 3: baixando e instalando o suporte a programas do Windows (a parte demorada)..."
 FALHOU=0
 case "$ARQ" in
   x86_64|amd64)
@@ -105,7 +105,7 @@ case "$ARQ" in
     fi
     if ! command -v box64 >/dev/null 2>&1; then
       echo
-      echo "Aviso honesto: no UTM SE (ARM64) o Wine sozinho não roda"
+      echo "Aviso honesto: no iPad, programa de PC sozinho não roda"
       echo ".exe de PC. Instale o Hangover (github.com/AndreRH/hangover,"
       echo "versão Ubuntu arm64) ou o box64/box86 para traduzir o"
       echo "processador. Programa simples tem chance; jogo pesado, não."
@@ -121,12 +121,12 @@ if [ "$FALHOU" = "1" ] \
    || { ! command -v wine >/dev/null 2>&1 \
         && ! command -v wine64 >/dev/null 2>&1; }; then
   echo
-  echo "O Wine não instalou. Veja as mensagens acima (internet"
+  echo "Não instalou. Veja as mensagens acima (internet"
   echo "desligada é o motivo mais comum) e tente de novo."
   exit 1
 fi
 
-echo "Etapa 3 de 3: preparando a pasta do Wine e ligando o clique no .exe..."
+echo "Etapa 3 de 3: preparando tudo e ligando o clique no .exe..."
 # Prefixo limpo, sem janelinha de mono/gecko travando a primeira vez
 # e sem winemenubuilder varrendo menu (mesmo ambiente do abrir-exe).
 # Sempre como o usuário real: prefixo de root na casa dele quebra.
