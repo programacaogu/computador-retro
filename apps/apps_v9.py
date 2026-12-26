@@ -16772,19 +16772,28 @@ def _biblioteca_tela_cheia():
     volta (biblioteca-ocultos.json)."""
     import tkinter as tk
     from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageTk
-    r = tk.Tk(); r.title("Biblioteca de Aplicativos")
+    # Nasce ESCONDIDA (2026-12-26 17:44, video do Gustavo: flash
+    # de tela azul solida antes dos icones): a janela mapeava no
+    # mainloop com o canvas navy vazio e o primeiro desenhar()
+    # (aurora HQ + blur + icones, sincrono) so vinha 60ms depois,
+    # travando segundos no Core 2 Duo com a laje azul na tela.
+    # Igual ao Spotlight/Dock: desenha tudo escondida e so
+    # deiconify com aurora+icones ja pintados no canvas.
+    r = tk.Tk(); r.withdraw(); r.title("Biblioteca de Aplicativos")
     try:
         from macbook import tema_tk; tema_tk(r)
     except Exception:
         pass
     # tela cheia de verdade: sem janela, sem semaforo, sem titulo
     _sw, _sh = r.winfo_screenwidth(), r.winfo_screenheight()
+    r.configure(bg="#101c2e")
     try:
         r.overrideredirect(True)
         r.geometry(f"{_sw}x{_sh}+0+0")
     except Exception:
         pass
-    tela = tk.Canvas(r, highlightthickness=0, bd=0, bg="#101c2e",
+    tela = tk.Canvas(r, width=_sw, height=_sh,
+                     highlightthickness=0, bd=0, bg="#101c2e",
                      cursor="left_ptr")
     tela.pack(fill="both", expand=True)
 
@@ -16950,15 +16959,22 @@ def _biblioteca_tela_cheia():
             img = Image.open(caminho).convert("RGB")
         except Exception:
             img = Image.new("RGB", (w, h), (16, 28, 46))
-        escala = max(w / img.width, h / img.height)
-        img = img.resize((max(w, int(img.width * escala)),
-                          max(h, int(img.height * escala))),
+        # Blur em 1/4 da resolucao (2026-12-26 flash azul): raio
+        # 38 apaga qualquer detalhe, entao desfocar a 480x270 com
+        # raio ~10 e esticar de volta da o MESMO fundo visual por
+        # ~1/16 do custo — era a parte pesada do primeiro frame
+        # no Core 2 Duo (resize LANCZOS + blur 38 em 1920x1080).
+        _qw, _qh = max(1, w // 4), max(1, h // 4)
+        escala = max(_qw / img.width, _qh / img.height)
+        img = img.resize((max(_qw, int(img.width * escala)),
+                          max(_qh, int(img.height * escala))),
                          Image.LANCZOS)
-        x = (img.width - w) // 2; y = (img.height - h) // 2
-        img = img.crop((x, y, x + w, y + h))
-        img = img.filter(ImageFilter.GaussianBlur(38))
+        x = (img.width - _qw) // 2; y = (img.height - _qh) // 2
+        img = img.crop((x, y, x + _qw, y + _qh))
+        img = img.filter(ImageFilter.GaussianBlur(38 / 4))
         img = ImageEnhance.Brightness(img).enhance(0.78)
         img = ImageEnhance.Color(img).enhance(1.12)
+        img = img.resize((w, h), Image.BILINEAR)
         _bg_cache.clear(); _bg_cache[(w, h)] = img
         return img.copy()
 
@@ -18328,8 +18344,16 @@ def _biblioteca_tela_cheia():
 
 
     def desenhar(*_):
-        w = max(tela.winfo_width(), 900)
-        h = max(tela.winfo_height(), 620)
+        # Escondida (primeiro desenho, antes do deiconify) o
+        # canvas mede 1x1: vale o tamanho da tela, senao a grade
+        # nascia em 900x620 e saltava ao aparecer.
+        w = tela.winfo_width()
+        h = tela.winfo_height()
+        if w < 50:
+            w = _sw
+        if h < 50:
+            h = _sh
+        estado["_desenhado_em"] = (w, h)
         q = busca.get().strip()
         if q == "Buscar":
             q = ""
@@ -19173,19 +19197,31 @@ def _biblioteca_tela_cheia():
         estado["lista"] = True
         desenhar()
     busca.bind("<KeyRelease>", _buscou)
+    _redesenho = [None]
+    def _resize(_e=None):
+        # Configure do proprio deiconify (mesmo tamanho ja
+        # desenhado) nao redesenha: era um segundo desenhar()
+        # pesado 120ms depois de abrir, sem nada mudar.
+        if (tela.winfo_width(), tela.winfo_height()) == \
+                estado.get("_desenhado_em"):
+            return
+        if _redesenho[0]:
+            r.after_cancel(_redesenho[0])
+        _redesenho[0] = r.after(120, desenhar)
+    tela.bind("<Configure>", _resize)
+    # Primeiro frame ja completo (sem flash azul, 2026-12-26):
+    # desenha aurora+icones ainda escondida e so entao mapeia.
+    # focus/lift depois do deiconify — focus_force em janela
+    # escondida mapeava ela vazia de volta.
+    desenhar()
+    r.deiconify()
     try:
         r.attributes("-topmost", True)
         r.lift(); r.focus_force()
         r.after(900, lambda: r.attributes("-topmost", False))
     except Exception:
         pass
-    _redesenho = [None]
-    def _resize(_e=None):
-        if _redesenho[0]:
-            r.after_cancel(_redesenho[0])
-        _redesenho[0] = r.after(120, desenhar)
-    tela.bind("<Configure>", _resize)
-    r.after(60, desenhar)
+    r.update()
     r.mainloop()
 
 
@@ -20649,13 +20685,13 @@ def app_spotlight():
     _tiles_pil = {}
 
     def tile(chave, tamanho):
-        """Tile squircle do mesmo tamanho pra todo app, com o
-        fundinho branco igual ao do iPad (pedido 2026-12-24):
-        branco limpo atras, icone inteiro centrado em 86% do tile
-        com cores e desenho preservados. Antes o fundo era a cor
-        dominante do icone; glifo vazado (arcos do Spotify, letra
-        do Canva) agora aparece em branco sobre a cor do logo, e
-        icone branco ganha borda leve do tile pra nao sumir."""
+        """Tile squircle do mesmo tamanho pra todo app. Icone
+        completo estilo Apple (squircle ocupando o tile, geracao
+        de 2026-12-26) passa reto, sem borda branca — mesma
+        regra da Dock/Biblioteca/Tela de Inicio; antes o
+        Spotlight encolhia o icone novo pra 86% sobre branco e
+        mostrava o fundinho velho. Glifo solto (app do sistema)
+        continua no fundinho branco do iPad (2026-12-24)."""
         chave_cache = (chave, tamanho)
         if chave_cache in _tiles:
             return _tiles[chave_cache]
@@ -20685,29 +20721,37 @@ def app_spotlight():
             escala = 3
             lado = tamanho * escala
             img = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
-            d = ImageDraw.Draw(img)
-            d.rounded_rectangle(
-                (0, 0, lado - 1, lado - 1),
-                radius=int(lado * 0.235),
-                fill=(255, 255, 255, 255),
-                outline=(205, 212, 224, 255), width=escala)
             icone = Image.open(caminho).convert("RGBA")
             caixa = icone.getchannel("A").getbbox()
+            completo = bool(caixa) and \
+                caixa[2] - caixa[0] >= icone.width * 0.92 and \
+                caixa[3] - caixa[1] >= icone.height * 0.92
             if caixa:
                 icone = icone.crop(caixa)
-            dentro = int(lado * 0.86)
+            if completo:
+                dentro = lado
+            else:
+                d = ImageDraw.Draw(img)
+                d.rounded_rectangle(
+                    (0, 0, lado - 1, lado - 1),
+                    radius=int(lado * 0.235),
+                    fill=(255, 255, 255, 255),
+                    outline=(205, 212, 224, 255), width=escala)
+                dentro = int(lado * 0.86)
             fator = min(dentro / icone.width, dentro / icone.height)
             ic = icone.resize(
                 (max(1, round(icone.width * fator)),
                  max(1, round(icone.height * fator))), Image.LANCZOS)
             x = (lado - ic.width) // 2
             y = (lado - ic.height) // 2
-            sombra = Image.new("RGBA", ic.size, (30, 40, 60, 0))
-            sombra.putalpha(ic.getchannel("A").point(
-                lambda a: a * 60 // 255))
-            sombra = sombra.filter(
-                ImageFilter.GaussianBlur(max(2, lado // 60)))
-            img.alpha_composite(sombra, (x, y + max(2, lado // 90)))
+            if not completo:
+                sombra = Image.new("RGBA", ic.size, (30, 40, 60, 0))
+                sombra.putalpha(ic.getchannel("A").point(
+                    lambda a: a * 60 // 255))
+                sombra = sombra.filter(
+                    ImageFilter.GaussianBlur(max(2, lado // 60)))
+                img.alpha_composite(sombra,
+                                    (x, y + max(2, lado // 90)))
             img.alpha_composite(ic, (x, y))
             img = img.resize((tamanho, tamanho), Image.LANCZOS)
             _tiles_pil[chave_cache] = img
