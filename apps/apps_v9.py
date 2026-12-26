@@ -30,7 +30,29 @@ def abrir_externo(alvo):
     """Abre arquivo/URL no app padrao SEM shell: nome de cliente
     com $, aspas ou $(...) ia montado em xdg-open "caminho" e o
     shell trocava o caminho (arquivo nao abria, sem aviso) ou
-    executava o que estivesse no nome. Lista = alvo literal."""
+    executava o que estivesse no nome. Lista = alvo literal.
+
+    .exe/.msi/.bat/.cmd vao DIRETO pro abrir-exe, sem passar
+    pelo xdg-open/mime do sistema: no PC real a associacao
+    nunca tinha sido registrada (instalar-pc so registrou
+    zip/pasta) e o duplo clique morria em silencio ou abria
+    no app errado (relato 2026-12-26 18:22). O abrir-exe abre
+    pelo Wine ou mostra a janela que instala o suporte em
+    1 clique. A associacao mime continua registrada a parte
+    (associacoes/) pro clique fora dos Arquivos (Thunar etc.)."""
+    if isinstance(alvo, str) and os.path.isfile(alvo) and \
+            os.path.splitext(alvo)[1].lower() in (
+                ".exe", ".msi", ".bat", ".cmd"):
+        script = os.path.join(PROJ, "abrir-exe")
+        if os.path.isfile(script):
+            try:
+                subprocess.Popen(["bash", script, alvo],
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+                return True
+            except Exception:
+                pass
     for cmd in (["xdg-open", alvo], ["gio", "open", alvo],
                 ["exo-open", alvo]):
         try:
@@ -19321,12 +19343,9 @@ def agente_offline(texto):
     if "atualiz" in t:
         sh(f'"{PROJ}/atualizar-sistema.sh"')
         return "Pesquisando atualização no GitHub agora."
-    if any(p in t for p in ["oi","olá","ola","e aí","e ai"]) and len(t)<12:
-        return "Oi, Gustavo! Sou o Muse, seu agente. Peça pra abrir um app, calcular, pesquisar ou anotar um lembrete."
-    if "quem é você" in t or "quem e voce" in t or "seu nome" in t:
-        return "Sou o Muse, o agente do Computador Retrô. Funciono offline, na nuvem com sua chave grátis, ou local com modelo baixado."
-    if "obrigado" in t or "valeu" in t:
-        return "De nada, mano! Precisando, é só chamar."
+    # conversa ("oi", "quem e voce", "obrigado") NAO e enlatada
+    # aqui: vai pra IA configurada ou pro aviso honesto sem chave
+    # (2026-12-26, "Skydive nao tem inteligencia artificial")
     return None
 
 def agente_nuvem(texto, cfg, avisar=None):
@@ -19363,20 +19382,23 @@ def muse_responder(texto):
     r = agente_offline(texto)
     if r: return r
     cfg = muse_config()
-    # nuvem primeiro (fila com troca automatica); local/offline por ultimo
-    if cfg.get("modo") in ("nuvem", None) or cfg.get("fila_ias"):
-        r = agente_nuvem(texto, cfg)
-        if r: return r
-        if cfg.get("modo")=="nuvem" and not cfg.get("fila_ias") \
-                and not (cfg.get("chave") or "").strip():
-            return ("Cole suas chaves grátis da nuvem em Configurar Muse "
-                    "pra eu responder. Dá pra por várias: se o crédito de "
-                    "uma acabar, troco pra próxima sozinho.")
+    # conversa: IA na nuvem se tiver chave (qualquer modo salvo),
+    # senao aviso honesto — antes, sem chave ou com a nuvem fora
+    # do ar, caia numa frase pronta de "modo offline" que escondia
+    # o motivo e parecia que nao tinha IA nenhuma
+    import ias_nuvem
+    resposta, provedor, avisos, motivo = ias_nuvem.perguntar(
+        texto, cfg=cfg)
+    if resposta:
+        prefixo = "\n".join(avisos + [""]) if avisos else ""
+        return f"{prefixo}IA ({provedor}): {resposta}"
     if cfg.get("modo")=="local":
         return agente_local(texto,cfg)
-    return ("No modo offline eu abro apps, calculo, pesquiso, anoto lembretes e mostro "
-            "hora/data/memória. Pra conversar de verdade, configure a nuvem grátis ou o "
-            "modelo local em Configurar Muse.")
+    if motivo=="sem_chave":
+        return ias_nuvem.MSG_SEM_CHAVE
+    detalhe = " ".join(avisos)
+    return f"{detalhe} {ias_nuvem.MSG_FALHOU}" if detalhe \
+        else ias_nuvem.MSG_FALHOU
 
 _indice_arquivos = {"quando": 0.0, "caminhos": []}
 def _arquivos_busca(q, limite=5):
@@ -22640,8 +22662,12 @@ def muse_setup(pai=None):
     def salvar():
         guardar_campos()
         novo = dict(cfg)
+        # preserva modelo/url proprios se existirem na config
+        # (antes salvar apagava os dois silenciosamente)
         novo["fila_ias"] = [{"provedor": i["provedor"],
-                             "chave": i["chave"]} for i in fila]
+                             "chave": i["chave"],
+                             "modelo": i.get("modelo", ""),
+                             "url": i.get("url", "")} for i in fila]
         com_chave = [i for i in fila if i["chave"]]
         novo["modo"] = "nuvem" if com_chave else cfg.get("modo",
                                                          "offline")
