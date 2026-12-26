@@ -418,7 +418,7 @@ if tar -tzf "$TMP_DIR/pacote.tar.gz" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
   sair 1
 fi
 mkdir -p "$TMP_DIR/extraido"
-if ! tar -xzf "$TMP_DIR/pacote.tar.gz" -C "$TMP_DIR/extraido" \
+if ! tar --no-same-owner -xzf "$TMP_DIR/pacote.tar.gz" -C "$TMP_DIR/extraido" \
        --strip-components=1; then
   registrar "Pacote de atualização quebrado ou incompleto. Nada foi alterado."
   gravar_status "pacote-quebrado" "$VERSAO_REMOTA"
@@ -443,8 +443,15 @@ fi
 # versao gravada nao bate, restaura o backup e avisa a falha.
 BACKUP="$LOG_DIR/backup-$VERSAO_LOCAL-$(date '+%Y%m%d-%H%M%S')"
 mkdir -p "$BACKUP"
-( cd "$SCRIPT_DIR" && tar --exclude='./jogos' --exclude='./.git' -cf - . ) \
-  | ( cd "$BACKUP" && tar -xf - )
+# __pycache__ fora: app aberto (os Ajustes clicando Verificar
+# agora, por exemplo) escreve .pyc enquanto o tar le, e o tar
+# sai com erro "arquivo mudou enquanto lia" -- backup falhava
+# e a atualizacao nao instalava (visto no teste 2026-12-26
+# 16:40). Cache nao e dado do usuario, nao precisa de backup.
+# O erro do tar vai pro log, nao some.
+( cd "$SCRIPT_DIR" && tar --exclude='./jogos' --exclude='./.git' \
+    --exclude='__pycache__' --exclude='*.pyc' -cf - . 2>>"$LOG" ) \
+  | ( cd "$BACKUP" && tar --no-same-owner -xf - 2>>"$LOG" )
 estados=("${PIPESTATUS[@]}")
 if [ "${estados[0]}" -ne 0 ] || [ "${estados[1]}" -ne 0 ]; then
   registrar "Não consegui fazer o backup da versão atual. Nada foi alterado."
@@ -452,14 +459,15 @@ if [ "${estados[0]}" -ne 0 ] || [ "${estados[1]}" -ne 0 ]; then
   sair 1
 fi
 restaurar_backup() {
-  ( cd "$BACKUP" && tar --exclude='./jogos' -cf - . ) \
-    | ( cd "$SCRIPT_DIR" && tar -xf - )
+  ( cd "$BACKUP" && tar --exclude='./jogos' \
+      --exclude='__pycache__' --exclude='*.pyc' -cf - . ) \
+    | ( cd "$SCRIPT_DIR" && tar --no-same-owner -xf - )
 }
 
 # aplica por cima, preservando jogos e arquivos do usuario
 ( cd "$TMP_DIR/extraido" && tar --exclude='./jogos' --exclude='./.git' \
     --exclude='./github-token' -cf - . ) \
-  | ( cd "$SCRIPT_DIR" && tar -xf - )
+  | ( cd "$SCRIPT_DIR" && tar --no-same-owner -xf - )
 estados=("${PIPESTATUS[@]}")
 if [ "${estados[0]}" -ne 0 ] || [ "${estados[1]}" -ne 0 ]; then
   registrar "Falha ao aplicar a atualização no meio; restaurando a versão anterior."
@@ -506,8 +514,20 @@ fi
 conferir_e_consertar
 if [ -n "${DISPLAY:-}" ]; then
   pkill -x plank >/dev/null 2>&1 || true
-  pgrep -f "apps/dock_vidro.py$" >/dev/null 2>&1 || \
-    (python3 "$SCRIPT_DIR/apps/abrir_app.py" "$SCRIPT_DIR/apps/dock_vidro.py" >/dev/null 2>&1 &)
+  # Reinicia a camada visual (2026-12-26 16:55, PC real): antes,
+  # se a Dock velha estava rodando, o atualizador nao relancava
+  # nada e o codigo novo nunca entrava sem reiniciar o PC -- a
+  # correcao da Dock da 10.13.0 "nao funcionou" porque quem
+  # rodava era a Dock da 10.12. Mata e relanca Dock, barra de
+  # menus e Ilha pra versao nova valer na hora.
+  for superficie in dock_vidro barra_menus ilha; do
+    pkill -f "apps/$superficie.py" >/dev/null 2>&1 || true
+  done
+  sleep 1
+  for superficie in barra_menus ilha dock_vidro; do
+    (python3 "$SCRIPT_DIR/apps/abrir_app.py" \
+      "$SCRIPT_DIR/apps/$superficie.py" >/dev/null 2>&1 &)
+  done
 fi
 
 VERSAO_LOCAL="$VERSAO_REMOTA"

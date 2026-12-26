@@ -1,5 +1,37 @@
 # Novidades do Computador Retrô
 
+## v10.13.1 — publicado no GitHub em 2026-12-26
+
+- **Dock não voltava no PC real** (relato 16:55, Arquivos
+  maximizado, "a Dock n tem"): causa raiz — atualizar não
+  reiniciava a camada visual; a Dock da versão antiga seguia
+  rodando o código velho e a correção da 10.13.0 nunca entrava
+  sem reiniciar o PC. Agora o atualizador mata e relança Dock,
+  barra de menus e Ilha ao terminar, e a Dock renasce sozinha
+  quando a versão muda no disco. Faixa de hover inferior mínima
+  de 4 para 14 px (overscan da TV) e topmost reafirmado a cada
+  aparição, pra subir por cima de janela maximizada. Testado
+  Xvfb 1920×1080 sem compositor, janela maximizada + painel
+  inferior: mouse embaixo levantou a Dock por cima (foto
+  dock-max-depois-1655.png no goal hidden_files).
+
+- **Verificar agora instala de verdade** (bug real 16:38, vídeo do
+  Gustavo): o botão só verificava (`--check`), achava a versão nova
+  e clicar de novo não instalava nada, sem botão Instalar. Agora o
+  mesmo clique verifica e, achando versão nova, baixa e instala na
+  hora (`atualizar-sistema.sh` sem `--check`), mostrando o progresso
+  real linha a linha sem travar a janela; sucesso diz a versão nova,
+  reconstrói a página (linha "Versão atual" atualizada) e pede fechar
+  e abrir os apps ou reiniciar; já atualizado não reinstala; falha de
+  rede/download não anuncia sucesso (estado vem do
+  `atualizacao-status.json`). De quebra no atualizador: backup sem
+  `__pycache__`/`*.pyc` (app aberto escrevendo cache derrubava o tar),
+  erro do tar vai pro log e extração com `--no-same-owner`. Testado
+  clicando em Xvfb 1920×1200 sem compositor, cópia isolada 10.12.0 +
+  repositório falso 10.13.0: instalou (marcador de prova), segundo
+  clique não reinstalou, rede falhando não anunciou sucesso.
+  Publicado na 10.13.1.
+
 ## v10.13.0 — publicado no GitHub em 2026-12-26 (aprovação do Gustavo 16:04)
 
 - **Correções do PC real (relatos do Gustavo 16:04–16:12)**: janela

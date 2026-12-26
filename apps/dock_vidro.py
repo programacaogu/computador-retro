@@ -1446,6 +1446,9 @@ def main():
                        f"+{pos['y0'] - folga_pulo}")
             r.update_idletasks()
             r.deiconify()
+            # por cima de janela maximizada (16:55): topmost
+            # reafirmado a cada aparicao, nao so no nascimento
+            r.attributes("-topmost", True)
             r.lift()
         except Exception:
             pass
@@ -1629,7 +1632,13 @@ def main():
         do painel (ou nos ultimos 4 px sem painel), nao nos
         ultimos 4 px da tela, que ficam embaixo do painel e
         fora da area visivel com overscan da TV."""
-        return my >= tela_h - max(4, pos["reserva"] + 6)
+        # faixa minima de 14 px (2026-12-26 16:55, PC real):
+        # sem painel detectado a zona era os ultimos 4 px, que
+        # na TV com overscan ficam fora da area visivel e o
+        # mouse "encostando embaixo" nunca entrava nela com a
+        # janela maximizada cobrindo a borda. 14 px continua
+        # sendo encostar embaixo, nao passar perto.
+        return my >= tela_h - max(14, pos["reserva"] + 8)
 
     def _sobre_dock(mx, my):
         """Mouse sobre a Dock ou no caminho dela pro painel:
@@ -1663,10 +1672,32 @@ def main():
                 pass
             mostrar()
 
+    def _versao_sistema():
+        try:
+            with open(os.path.join(PROJ, "version.json"),
+                      encoding="utf-8") as f:
+                return json.load(f).get("versao")
+        except Exception:
+            return None
+
+    estado["versao_nascimento"] = _versao_sistema()
+
     def vigiar():
         """Aberta na tela inicial; com app aberto esconde e volta
         com o mouse bem embaixo. Respeita os Ajustes."""
         try:
+            # Atualizou com a Dock aberta (2026-12-26 16:55, PC
+            # real): o processo velho seguia rodando o codigo
+            # velho pra sempre e a correcao nunca entrava sem
+            # reiniciar o PC. Versao mudou no disco, renasce.
+            versao_agora = _versao_sistema()
+            if versao_agora and estado.get("versao_nascimento") \
+                    and versao_agora != estado["versao_nascimento"]:
+                _log_dock(f"versao mudou "
+                          f"{estado['versao_nascimento']} -> "
+                          f"{versao_agora}: renascendo")
+                os.execv(sys.executable,
+                         [sys.executable, os.path.abspath(__file__)])
             cfg = ler_config()
             # interruptor da Biblioteca mudou: reinicia a Dock pra
             # o icone sair/voltar na hora (a lista de itens e

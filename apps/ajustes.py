@@ -6537,17 +6537,35 @@ class Ajustes(tk.Tk):
             with open(os.path.join(CONFIG_DIR, "atualizacao-status.json"),
                       encoding="utf-8") as f:
                 s = json.load(f)
-            return (f"Última verificação: {s.get('ultima_verificacao', '—')} • "
-                    f"{s.get('resultado', '—')}")
+            feito = s.get("resultado", "")
+            remota = s.get("versao_remota", "")
+            amigavel = {
+                "atualizado-agora":
+                    f"Atualizado para a versão {remota}.",
+                "atualizado": "Você já está na versão mais recente.",
+                "versao-nova-disponivel":
+                    f"Tem versão nova disponível: {remota}. "
+                    "Clique em Verificar agora pra baixar e instalar.",
+                "sem-conexao-ou-repositorio":
+                    "Não consegui pesquisar o GitHub da última vez.",
+            }.get(feito, feito or "—")
+            return (f"Última verificação: "
+                    f"{s.get('ultima_verificacao', '—')} • {amigavel}")
         except Exception:
             return "Ainda não houve verificação nesta instalação."
 
     def _verificar(self):
-        # a pesquisa roda fora da janela: antes o subprocess
-        # sincrono congelava os Ajustes inteiros (ate 90s) com
-        # o botao ainda azul e clicavel na aparencia; agora o
-        # botao apaga, vira "Verificando…" e os pontinhos do
-        # estado andam, com a janela respondendo
+        # Bug real 2026-12-26 16:38 (video do Gustavo): o botao
+        # so verificava (--check), achava a 10.13.0, e clicar de
+        # novo nao instalava nada -- sem botao Instalar, e a
+        # automatica so ao ligar. Quem clica quer atualizar:
+        # agora o mesmo clique verifica E, achando versao nova,
+        # baixa e instala na hora (atualizar-sistema.sh sem
+        # --check), mostrando o progresso real linha a linha,
+        # sem travar a janela. Ja atualizado nao reinstala
+        # (o script confere a versao antes), falha de rede nao
+        # anuncia sucesso: o estado final vem do
+        # atualizacao-status.json que o script grava.
         if getattr(self, "_verificando", False):
             return
         self._verificando = True
@@ -6557,6 +6575,12 @@ class Ajustes(tk.Tk):
         botao.definir_texto("Verificando…")
         resultado = {}
 
+        def limpar(linha):
+            linha = linha.strip()
+            if linha.startswith("[") and "] " in linha:
+                linha = linha.split("] ", 1)[1]
+            return linha
+
         def pesquisar():
             script = os.path.join(
                 os.path.dirname(os.path.abspath(__file__)),
@@ -6564,29 +6588,115 @@ class Ajustes(tk.Tk):
             if not os.path.isfile(script):
                 script = os.path.expanduser(
                     "~/computador-retro/atualizar-sistema.sh")
+            if not os.path.isfile(script):
+                resultado["texto"] = (
+                    "Não achei o atualizador nesta instalação. "
+                    "Nada foi alterado.")
+                resultado["cor"] = "#ff453a"
+                return
+            linhas = []
             try:
-                r = subprocess.run(
-                    ["bash", script, "--check"],
-                    capture_output=True, text=True, timeout=90)
-                linhas = (r.stdout or r.stderr).strip() \
-                    .splitlines()
-                resultado["texto"] = (linhas[-1] if linhas
-                                      else self._status_update())
-                resultado["cor"] = "#30d158"
+                proc = subprocess.Popen(
+                    ["bash", script], stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, text=True, bufsize=1)
+                # download do pacote pode levar minutos em
+                # internet lenta (o script aceita 600s); teto
+                # folgado aqui, sem travar a janela esperando
+                vigia = threading.Timer(900, proc.kill)
+                vigia.daemon = True
+                vigia.start()
+                try:
+                    for linha in proc.stdout:
+                        linha = limpar(linha)
+                        if linha:
+                            linhas.append(linha)
+                            resultado["progresso"] = linha
+                    proc.wait()
+                finally:
+                    vigia.cancel()
+                codigo = proc.returncode
             except Exception as erro:
                 resultado["texto"] = (
-                    f"Não consegui verificar agora: {erro}")
+                    f"Não consegui atualizar agora: {erro}. "
+                    "Nada foi alterado.")
                 resultado["cor"] = "#ff453a"
+                return
+            ultima = linhas[-1] if linhas else ""
+            estado = {}
+            try:
+                with open(os.path.join(
+                        CONFIG_DIR, "atualizacao-status.json"),
+                        encoding="utf-8") as f:
+                    estado = json.load(f)
+            except Exception:
+                pass
+            feito = estado.get("resultado", "")
+            remota = estado.get("versao_remota", "")
+            atual = versao_atual()
+            if feito == "atualizado-agora":
+                resultado["texto"] = (
+                    f"Atualizado para a versão {remota or atual}. "
+                    "Feche e abra os apps — ou reinicie o PC — "
+                    "pra tudo entrar.")
+                resultado["cor"] = "#30d158"
+                resultado["reconstruir"] = True
+            elif feito == "atualizado":
+                resultado["texto"] = (
+                    f"Você já está na versão mais recente "
+                    f"({atual}). Nada pra instalar.")
+                resultado["cor"] = "#30d158"
+            elif feito == "sem-conexao-ou-repositorio":
+                resultado["texto"] = (
+                    "Não consegui pesquisar o GitHub (sem "
+                    "internet ou repositório fora do ar). Nada "
+                    "foi alterado; tenta de novo daqui a pouco.")
+                resultado["cor"] = "#ff453a"
+            elif feito in ("falha-download", "pacote-recusado",
+                           "pacote-quebrado", "versao-nao-bate",
+                           "falha-backup", "resposta-invalida"):
+                resultado["texto"] = (
+                    (ultima + " " if ultima else "")
+                    + "Nada foi alterado; tenta de novo.")
+                resultado["cor"] = "#ff453a"
+            elif feito == "falha-ao-aplicar":
+                resultado["texto"] = (
+                    ultima or "Não consegui terminar a "
+                    "atualização; a versão anterior foi "
+                    "restaurada.")
+                resultado["cor"] = "#ff453a"
+            elif codigo != 0:
+                resultado["texto"] = (
+                    ultima or "Não consegui atualizar agora. "
+                    "Nada foi alterado; tenta de novo.")
+                resultado["cor"] = "#ff453a"
+            else:
+                resultado["texto"] = (
+                    ultima or self._status_update())
+                resultado["cor"] = "#30d158"
 
         threading.Thread(target=pesquisar, daemon=True).start()
         pontos = [0]
+        instalando = [False]
 
         def acompanhar():
+            nonlocal botao
             if not self.estado_update.winfo_exists():
                 self._verificando = False
                 return
             if "texto" in resultado:
                 self._verificando = False
+                if (resultado.get("reconstruir")
+                        and getattr(self, "_linha_atual", "")
+                        == "atualizacoes"):
+                    # a linha "Versao atual" nasceu com a versao
+                    # velha; reconstroi a pagina pra ela mostrar
+                    # a nova, e reaplica o estado de sucesso nos
+                    # widgets novos
+                    pagina = self.paginas.pop("atualizacoes", None)
+                    if pagina is not None:
+                        pagina.destroy()
+                    self.mostrar("atualizacoes")
+                    botao = self.botao_verificar
                 if botao.winfo_exists():
                     self._definir_status_update(
                         resultado["texto"], resultado["cor"])
@@ -6594,10 +6704,20 @@ class Ajustes(tk.Tk):
                     botao.configure(cursor="hand2")
                     botao.definir_texto("Verificar agora")
                 return
-            pontos[0] = pontos[0] % 3 + 1
-            self._definir_status_update(
-                "Procurando versão nova no GitHub"
-                + "." * pontos[0], "#ff9f0a")
+            progresso = resultado.get("progresso", "")
+            if progresso.startswith("Baixando a versão"):
+                if not instalando[0] and botao.winfo_exists():
+                    instalando[0] = True
+                    botao.definir_texto("Baixando e instalando…")
+                self._definir_status_update(progresso, "#ff9f0a")
+            elif progresso:
+                self._definir_status_update(progresso, "#ff9f0a")
+            else:
+                pontos[0] = pontos[0] % 3 + 1
+                self._definir_status_update(
+                    "Procurando versão nova no GitHub — se tiver, "
+                    "baixo e instalo na hora" + "." * pontos[0],
+                    "#ff9f0a")
             self.after(420, acompanhar)
 
         acompanhar()
