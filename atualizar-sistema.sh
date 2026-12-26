@@ -13,6 +13,10 @@
 #   ./atualizar-sistema.sh --ao-ligar modo do boot/login (respeita o
 #                                     liga/desliga dos Ajustes)
 #   ./atualizar-sistema.sh --force    reinstala a versao do repositorio
+#   ./atualizar-sistema.sh --conferir so confere e conserta o basico
+#                                     (autostarts, permissoes, atalho
+#                                     do Spotlight, pacotes faltando),
+#                                     sem pesquisar atualizacao
 #   ./atualizar-sistema.sh --simular 9.9.9
 #                                     teste: finge que a versao nova e
 #                                     9.9.9, sem baixar nem instalar nada
@@ -40,6 +44,7 @@ for arg in "$@"; do
     --check) MODO="check" ;;
     --ao-ligar) MODO="ao-ligar" ;;
     --force) MODO="force" ;;
+    --conferir) MODO="conferir" ;;
     --simular) MODO="simular" ;;
     [0-9]*.[0-9]*.[0-9]*) SIMULADA="$arg" ;;
   esac
@@ -81,13 +86,52 @@ if [ "$MODO" = "ao-ligar" ] && [ "$AUTOMATICA" != "true" ]; then
   exit 0
 fi
 
-# uma verificacao por vez
+# uma verificacao por vez. Anti-bug 2026-12-26 noite: a trava era
+# so a pasta criada com mkdir -- desligar o PC (ou kill -9) no meio
+# da atualizacao deixava a pasta pra sempre e NENHUMA atualizacao
+# futura rodava, em silencio (so uma linha no log). Agora a trava
+# grava dono (pid + boot): dono morto, pid reusado por outro
+# programa ou trava de outro boot = resto de desligamento, libera.
+# Pasta sem dono so barra se for nova (quem criou esta gravando).
 LOCK="$LOG_DIR/atualizando.lock"
+trava_viva() {
+  local pid boot boot_atual cmd
+  [ -f "$1/pid" ] || return 1
+  pid="$(cat "$1/pid" 2>/dev/null)"
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  boot="$(cat "$1/boot" 2>/dev/null)"
+  boot_atual="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+  if [ -n "$boot" ] && [ -n "$boot_atual" ] \
+       && [ "$boot" != "$boot_atual" ]; then
+    return 1
+  fi
+  [ -d "/proc/$pid" ] || return 1
+  cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)"
+  case "$cmd" in *atualizar-sistema*) return 0 ;; *) return 1 ;; esac
+}
 if ! mkdir "$LOCK" 2>/dev/null; then
-  registrar "Outra verificação de atualização já está rodando."
-  sair 0
+  if trava_viva "$LOCK" \
+       || { [ ! -f "$LOCK/pid" ] \
+            && [ -n "$(find "$LOCK" -maxdepth 0 -mmin -2 \
+                        2>/dev/null)" ]; }; then
+    registrar "Outra verificação de atualização já está rodando."
+    sair 0
+  fi
+  registrar "Trava de atualização velha (desligamento no meio?) removida; verificando de novo."
+  rm -rf "$LOCK"
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    registrar "Outra verificação de atualização já está rodando."
+    sair 0
+  fi
 fi
-trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+echo $$ > "$LOCK/pid"
+cat /proc/sys/kernel/random/boot_id > "$LOCK/boot" 2>/dev/null || true
+soltar_trava() {
+  if [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then
+    rm -rf "$LOCK"
+  fi
+}
+trap 'soltar_trava' EXIT
 
 # --- versao local ---------------------------------------------------------
 VERSAO_LOCAL="$(python3 - "$SCRIPT_DIR/version.json" << 'PY' 2>/dev/null || cat "$SCRIPT_DIR/VERSAO.txt" 2>/dev/null || echo "0.0.0"
@@ -105,9 +149,13 @@ dados = {
     "versao_local": sys.argv[2],
     "versao_remota": sys.argv[3],
     "resultado": sys.argv[4],
+    "aviso": __import__("os").environ.get("AVISO_REPARO", ""),
 }
-open(sys.argv[1], "w", encoding="utf-8").write(
-    json.dumps(dados, ensure_ascii=False, indent=2))
+import os
+tmp = sys.argv[1] + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    f.write(json.dumps(dados, ensure_ascii=False, indent=2))
+os.replace(tmp, sys.argv[1])
 PY
 }
 
@@ -122,15 +170,182 @@ print("nova" if remota > local else "igual" if remota == local else "antiga")
 PY
 }
 
+# --- autoconserto (2026-12-26, "alguma coisinha boba") -------------------
+# Auditoria desse dia: atualizar NAO e instalar. O atualizador so
+# rodava o aplicar-visual (engolindo o erro com >/dev/null) e um
+# chmod parcial; autostart novo (tela-inicial, atualizacao), pacote
+# novo (python3-pil.imagetk quebrou os Ajustes) e atalho do
+# Spotlight nunca chegavam no PC pela atualizacao. Pior: o atalho
+# Ctrl+Espaco era registrado no login com xfconf-query -n (so cria,
+# nao sobrescreve) -- propriedade velha apontando pra caminho
+# morto ficava pra sempre e o Spotlight "nao abria". Esta funcao
+# confere e conserta sozinha, sem travar esperando senha: pacote
+# faltando tenta sudo -n (sem senha em cache, desiste na hora,
+# registra e avisa uma vez por dia). Nao mexe em escolha do
+# Gustavo: Dock/Ilha desligadas nos Ajustes e compositor desligado
+# por modo desempenho/reduzir transparencia ficam como estao.
+AVISO_REPARO=""
+conferir_e_consertar() {
+  local consertos=0 auto="$HOME/.config/autostart" f nome
+  mkdir -p "$auto" "$CONFIG_DIR"
+
+  # permissoes: o tar do GitHub pode trazer script sem +x e o
+  # .desktop chama pc/abrir-computador-retro.sh direto (sem sh)
+  chmod +x "$SCRIPT_DIR"/*.sh "$SCRIPT_DIR"/abrir-* \
+           "$SCRIPT_DIR"/pc/*.sh "$SCRIPT_DIR"/pc/*.py \
+           "$SCRIPT_DIR"/apps/*.py 2>/dev/null || true
+
+  # autostarts que SO o instalar-pc.sh criava: se faltarem (PC
+  # instalado antes deles existirem), a atualizacao cria agora
+  if [ ! -f "$auto/tela-inicial-retro.desktop" ]; then
+    cat > "$auto/tela-inicial-retro.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Tela inicial do Computador Retrô
+Exec=python3 "$SCRIPT_DIR/apps/iniciar_autostart.py" 0 tela-inicial -- python3 "$SCRIPT_DIR/apps/abrir_app.py" "$SCRIPT_DIR/apps/tela_inicial.py"
+X-GNOME-Autostart-enabled=true
+EOF
+    registrar "Autoconserto: autostart da tela inicial estava faltando; criado."
+    consertos=$((consertos+1))
+  fi
+  if [ ! -f "$auto/atualizacao-automatica.desktop" ]; then
+    cat > "$auto/atualizacao-automatica.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Atualização do Computador Retrô
+Exec=python3 "$SCRIPT_DIR/apps/iniciar_autostart.py" 20 atualizacao -- sh -c "$SCRIPT_DIR/atualizar-sistema.sh --ao-ligar"
+Icon=software-update-available
+Terminal=false
+X-GNOME-Autostart-enabled=true
+EOF
+    registrar "Autoconserto: autostart da atualização estava faltando; criado."
+    consertos=$((consertos+1))
+  fi
+
+  # autostarts essenciais presentes mas desligados/escondidos
+  # (gerenciador de sessao do XFCE grava Hidden=true ao desmarcar;
+  # muse-spotlight e dock-vigia sao false de proposito, fora da lista)
+  for nome in tela-inicial-retro atualizacao-automatica \
+              dock-macbook-v9 ilha-dinamica barra-menus-macbook \
+              spotlight-atalho painel-escondido semaforo-mac \
+              guardiao-memoria bloqueio-automatico ponte-iphone \
+              janelas-divididas areas-trabalho configuracao-inicial; do
+    f="$auto/$nome.desktop"
+    [ -f "$f" ] || continue
+    if grep -qi '^Hidden=true' "$f" \
+       || grep -qi '^X-GNOME-Autostart-enabled=false' "$f"; then
+      sed -i '/^[Hh]idden=/d; s/^X-GNOME-Autostart-enabled=.*/X-GNOME-Autostart-enabled=true/I' "$f"
+      grep -qi '^X-GNOME-Autostart-enabled=true' "$f" \
+        || echo "X-GNOME-Autostart-enabled=true" >> "$f"
+      registrar "Autoconserto: autostart $nome estava desligado; religado."
+      consertos=$((consertos+1))
+    fi
+    # Exec apontando pra outra pasta (instalacao antiga/movida):
+    # so registra -- quem reescreve esses e o aplicar-visual
+    if ! grep -q "$SCRIPT_DIR" "$f"; then
+      registrar "Autoconserto: autostart $nome nao aponta pra $SCRIPT_DIR (conferir no proximo aplicar-visual)."
+    fi
+  done
+
+  # Spotlight: quem escuta Ctrl+Espaco e o xfsettingsd, pelo
+  # registro no xfconf. Re-registra SEM -n (sobrescreve caminho
+  # velho/morto); -n so como reserva pra propriedade nova.
+  if [ -n "${DISPLAY:-}" ] && command -v xfconf-query >/dev/null 2>&1; then
+    local tecla atual alvo="python3 $SCRIPT_DIR/apps/abrir_app.py $SCRIPT_DIR/apps/apps_v9.py spotlight"
+    for tecla in "<Primary>space" "<Super>space"; do
+      atual="$(xfconf-query -c xfce4-keyboard-shortcuts \
+                 -p "/commands/custom/$tecla" 2>/dev/null || true)"
+      if [ "$atual" != "$alvo" ]; then
+        xfconf-query -c xfce4-keyboard-shortcuts \
+          -p "/commands/custom/$tecla" -s "$alvo" 2>/dev/null \
+        || xfconf-query -c xfce4-keyboard-shortcuts \
+             -p "/commands/custom/$tecla" -n -t string \
+             -s "$alvo" 2>/dev/null || true
+        registrar "Autoconserto: atalho do Spotlight ($tecla) estava '${atual:-vazio}'; registrado de novo."
+        consertos=$((consertos+1))
+      fi
+    done
+    # compositor: sem ele o vidro/Ilha quebram. Religa so se nao
+    # foi escolha nos Ajustes (desempenho/reduzir transparencia)
+    local comp modo reduzir
+    comp="$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || echo "")"
+    modo="$(ler_config modo visual)"
+    reduzir="$(ler_config reduzir_transparencia false)"
+    if [ "$comp" = "false" ] && [ "$modo" != "desempenho" ] \
+       && [ "$reduzir" != "true" ]; then
+      xfconf-query -c xfwm4 -p /general/use_compositing -s true \
+        2>/dev/null || true
+      registrar "Autoconserto: compositor do xfwm4 estava desligado sem ser escolha dos Ajustes; religado."
+      consertos=$((consertos+1))
+    fi
+  fi
+
+  # pacotes que o codigo importa/chama vs o que o PC tem de fato
+  # (imagetk e pacote separado do pil: foi o que quebrou os Ajustes)
+  local faltando=""
+  python3 -c "import tkinter" 2>/dev/null || faltando="$faltando python3-tk"
+  python3 -c "from PIL import Image" 2>/dev/null || faltando="$faltando python3-pil"
+  python3 -c "from PIL import ImageTk" 2>/dev/null || faltando="$faltando python3-pil.imagetk"
+  python3 -c "import numpy" 2>/dev/null || faltando="$faltando python3-numpy"
+  local cmd
+  for cmd in xdotool wmctrl scrot xclip xsel; do
+    command -v "$cmd" >/dev/null 2>&1 || faltando="$faltando $cmd"
+  done
+  command -v notify-send >/dev/null 2>&1 || faltando="$faltando libnotify-bin"
+  if [ -n "$faltando" ]; then
+    registrar "Autoconserto: pacotes faltando:$faltando"
+    if [ -n "${COMPUTADOR_RETRO_SEM_APT:-}" ]; then
+      registrar "Autoconserto: instalacao de pacotes pulada (COMPUTADOR_RETRO_SEM_APT)."
+    elif command -v apt-get >/dev/null 2>&1 \
+         && sudo -n true 2>/dev/null; then
+      # sudo -n: sem senha em cache falha na hora, nunca trava
+      # a atualizacao esperando senha invisivel
+      if timeout 300 sudo -n env DEBIAN_FRONTEND=noninteractive \
+           apt-get install -y --no-install-recommends $faltando \
+           >>"$LOG" 2>&1; then
+        registrar "Autoconserto: pacotes instalados:$faltando"
+        consertos=$((consertos+1))
+        faltando=""
+      else
+        registrar "Autoconserto: apt nao conseguiu instalar:$faltando (veja o log)."
+      fi
+    fi
+    if [ -n "$faltando" ]; then
+      AVISO_REPARO="Falta instalar:$faltando. Rode uma vez no Terminal: sudo apt install$faltando (pede sua senha; depois disso nao precisa mais)."
+      export AVISO_REPARO
+      registrar "Autoconserto: $AVISO_REPARO"
+      # avisa na tela no maximo uma vez por dia, sem encher
+      local carimbo="$CONFIG_DIR/aviso-pacote-$(date '+%Y%m%d')"
+      if [ ! -f "$carimbo" ]; then
+        rm -f "$CONFIG_DIR"/aviso-pacote-* 2>/dev/null || true
+        : > "$carimbo" 2>/dev/null || true
+        avisar "Falta um pacotinho pro Computador Retrô funcionar inteiro:$faltando. Detalhes em Ajustes > Atualizações."
+      fi
+    fi
+  fi
+
+  [ "$consertos" -gt 0 ] \
+    && registrar "Autoconserto: $consertos conserto(s) aplicado(s)."
+  return 0
+}
+
+if [ "$MODO" = "conferir" ]; then
+  conferir_e_consertar
+  gravar_status "conferencia" ""
+  sair 0
+fi
+
 # --- pesquisa o repositorio no GitHub ------------------------------------
 TOKEN=""
 [ -f "$TOKEN_FILE" ] && TOKEN="$(tr -d ' \n' < "$TOKEN_FILE")"
-baixar() { # url, destino
+baixar() { # url, destino, limite_segundos (pacote pede mais)
+  local limite="${3:-60}"
   if [ -n "$TOKEN" ]; then
-    curl -fsSL --max-time 60 -H "Authorization: Bearer $TOKEN" \
+    curl -fsSL --max-time "$limite" \
+         -H "Authorization: Bearer $TOKEN" \
          -H "Accept: application/vnd.github.raw+json" "$1" -o "$2"
   else
-    curl -fsSL --max-time 60 "$1" -o "$2"
+    curl -fsSL --max-time "$limite" "$1" -o "$2"
   fi
 }
 
@@ -167,6 +382,9 @@ COMPARACAO="$(comparar "$VERSAO_REMOTA" "$VERSAO_LOCAL")"
 registrar "Versão instalada: $VERSAO_LOCAL. Versão no GitHub: $VERSAO_REMOTA."
 
 if [ "$COMPARACAO" != "nova" ] && [ "$MODO" != "force" ]; then
+  if [ "$MODO" != "check" ] && [ "$MODO" != "simular" ]; then
+    conferir_e_consertar
+  fi
   avisar "Você já está na versão mais recente ($VERSAO_LOCAL)."
   gravar_status "atualizado" "$VERSAO_REMOTA"
   sair 0
@@ -181,13 +399,14 @@ fi
 # --- baixa, confere e instala a versao nova ------------------------------
 avisar "Baixando a versão $VERSAO_REMOTA do Computador Retrô..."
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"; rmdir "$LOCK" 2>/dev/null || true' EXIT
+trap 'rm -rf "$TMP_DIR"; soltar_trava' EXIT
 if [ -n "$TOKEN" ]; then
   URL_PACOTE="https://api.github.com/repos/$REPO/tarball/$BRANCH"
 else
   URL_PACOTE="https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH"
 fi
-if ! baixar "$URL_PACOTE" "$TMP_DIR/pacote.tar.gz"; then
+# pacote inteiro: 60s no total derrubava internet lenta pra sempre
+if ! baixar "$URL_PACOTE" "$TMP_DIR/pacote.tar.gz" 600; then
   registrar "Falha ao baixar a atualização. Nada foi alterado."
   gravar_status "falha-download" "$VERSAO_REMOTA"
   sair 1
@@ -199,7 +418,12 @@ if tar -tzf "$TMP_DIR/pacote.tar.gz" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
   sair 1
 fi
 mkdir -p "$TMP_DIR/extraido"
-tar -xzf "$TMP_DIR/pacote.tar.gz" -C "$TMP_DIR/extraido" --strip-components=1
+if ! tar -xzf "$TMP_DIR/pacote.tar.gz" -C "$TMP_DIR/extraido" \
+       --strip-components=1; then
+  registrar "Pacote de atualização quebrado ou incompleto. Nada foi alterado."
+  gravar_status "pacote-quebrado" "$VERSAO_REMOTA"
+  sair 1
+fi
 VERSAO_PACOTE="$(python3 - "$TMP_DIR/extraido/version.json" << 'PY' 2>/dev/null || echo ""
 import json, sys
 print(json.load(open(sys.argv[1], encoding="utf-8"))["versao"])
@@ -211,21 +435,75 @@ if [ "$VERSAO_PACOTE" != "$VERSAO_REMOTA" ]; then
   sair 1
 fi
 
-# backup da versao atual (sem os jogos, que nunca sao tocados)
+# backup da versao atual (sem os jogos, que nunca sao tocados).
+# Anti-bug 2026-12-26 noite: backup/aplicar nao conferiam erro --
+# tar falhando no meio (HD falhando, disco cheio) ainda anunciava
+# "atualizado" e gravava sucesso, com o sistema meio velho meio
+# novo. Agora: backup falhou, nem comeca; aplicar falhou ou a
+# versao gravada nao bate, restaura o backup e avisa a falha.
 BACKUP="$LOG_DIR/backup-$VERSAO_LOCAL-$(date '+%Y%m%d-%H%M%S')"
 mkdir -p "$BACKUP"
 ( cd "$SCRIPT_DIR" && tar --exclude='./jogos' --exclude='./.git' -cf - . ) \
-  | ( cd "$BACKUP" && tar -xf - ) || true
+  | ( cd "$BACKUP" && tar -xf - )
+estados=("${PIPESTATUS[@]}")
+if [ "${estados[0]}" -ne 0 ] || [ "${estados[1]}" -ne 0 ]; then
+  registrar "Não consegui fazer o backup da versão atual. Nada foi alterado."
+  gravar_status "falha-backup" "$VERSAO_REMOTA"
+  sair 1
+fi
+restaurar_backup() {
+  ( cd "$BACKUP" && tar --exclude='./jogos' -cf - . ) \
+    | ( cd "$SCRIPT_DIR" && tar -xf - )
+}
 
 # aplica por cima, preservando jogos e arquivos do usuario
 ( cd "$TMP_DIR/extraido" && tar --exclude='./jogos' --exclude='./.git' \
     --exclude='./github-token' -cf - . ) \
   | ( cd "$SCRIPT_DIR" && tar -xf - )
-chmod +x "$SCRIPT_DIR/atualizar-sistema.sh" "$SCRIPT_DIR/abrir-jogo" \
-         "$SCRIPT_DIR"/*.sh 2>/dev/null || true
+estados=("${PIPESTATUS[@]}")
+if [ "${estados[0]}" -ne 0 ] || [ "${estados[1]}" -ne 0 ]; then
+  registrar "Falha ao aplicar a atualização no meio; restaurando a versão anterior."
+  restaurar_backup
+  gravar_status "falha-ao-aplicar" "$VERSAO_REMOTA"
+  avisar "Não consegui terminar a atualização; a versão anterior foi restaurada e seus jogos e arquivos estão intactos."
+  sair 1
+fi
+VERSAO_APLICADA="$(python3 - "$SCRIPT_DIR/version.json" << 'PY' 2>/dev/null || echo ""
+import json, sys
+print(json.load(open(sys.argv[1], encoding="utf-8"))["versao"])
+PY
+)"
+if [ "$VERSAO_APLICADA" != "$VERSAO_REMOTA" ]; then
+  registrar "Versão gravada ($VERSAO_APLICADA) não bate com a nova ($VERSAO_REMOTA); restaurando a versão anterior."
+  restaurar_backup
+  gravar_status "falha-ao-aplicar" "$VERSAO_REMOTA"
+  avisar "Não consegui terminar a atualização; a versão anterior foi restaurada e seus jogos e arquivos estão intactos."
+  sair 1
+fi
+# poda: backup de cada atualizacao nunca era apagado e ia enchendo
+# o HD; ficam os 2 mais novos (o desta e o anterior)
+python3 - "$LOG_DIR" << 'PY' 2>/dev/null || true
+import os, shutil, sys
+base = sys.argv[1]
+try:
+    backups = [os.path.join(base, n) for n in os.listdir(base)
+               if n.startswith("backup-")
+               and os.path.isdir(os.path.join(base, n))]
+except Exception:
+    backups = []
+backups.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+for velho in backups[2:]:
+    shutil.rmtree(velho, ignore_errors=True)
+PY
 # reaplica o visual da versao nova (Dock na tela inicial, semaforo,
-# autostarts) sem esperar reinstalar; nao mexe em jogos/arquivos
-python3 "$SCRIPT_DIR/aplicar-visual-macbook-v9.py" >/dev/null 2>&1 || true
+# autostarts) sem esperar reinstalar; nao mexe em jogos/arquivos.
+# Antes a saida ia pra /dev/null: se o aplicar-visual quebrava
+# (pacote faltando, por exemplo), os autostarts velhos ficavam e
+# ninguem sabia. Agora vai pro log e o autoconserto confere depois.
+if ! python3 "$SCRIPT_DIR/aplicar-visual-macbook-v9.py" >>"$LOG" 2>&1; then
+  registrar "AVISO: aplicar-visual falhou (detalhe acima no log); seguindo pro autoconserto."
+fi
+conferir_e_consertar
 if [ -n "${DISPLAY:-}" ]; then
   pkill -x plank >/dev/null 2>&1 || true
   pgrep -f "apps/dock_vidro.py$" >/dev/null 2>&1 || \

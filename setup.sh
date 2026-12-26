@@ -73,6 +73,9 @@ dconf-cli
 papirus-icon-theme
 materia-gtk-theme
 python3-pil
+python3-pil.imagetk
+python3-numpy
+scrot
 python3-tk
 curl
 xdotool

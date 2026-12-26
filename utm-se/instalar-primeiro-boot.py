@@ -43,7 +43,7 @@ PACOTES_MINIMOS = [
     "xserver-xorg-input-libinput",  # teclado/mouse/toque, sem input-all
     "xinit", "openbox",             # sessão gráfica leve, sem lightdm
     "plank",                        # a Dock
-    "python3-tk", "python3-pil",    # os apps do Computador Retrô
+    "python3-tk", "python3-pil", "python3-pil.imagetk",  # apps do Retrô
     "fonts-noto-core",              # Noto Sans (sem fonts-noto inteiro)
     "xdotool", "wmctrl", "x11-utils",  # vigia da Dock
     "dbus-x11",

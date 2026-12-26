@@ -83,7 +83,15 @@ if [ "$RAM_GB" -lt 4 ]; then
 fi
 
 # --- 2. dependências ---------------------------------------------------
-PACOTES="python3 python3-tk python3-pil plank xdotool wmctrl x11-utils
+# python3-numpy: vidro liquido da Dock/Spotlight (sem ele cai
+# no vidro de reserva PIL); scrot: captura do fundo do vidro;
+# xclip: segura a copia do Spotlight depois que ele fecha
+# (sem ele, um segurador python3-tk faz esse papel);
+# python3-pil.imagetk: pacote SEPARADO do python3-pil no
+# Mint/Debian — sem ele o PIL nao tem ImageTk e os Ajustes
+# quebravam ao abrir (PC real do Gustavo, 2026-12-26 15:47)
+PACOTES="python3 python3-tk python3-pil python3-pil.imagetk python3-numpy scrot xclip
+plank xdotool wmctrl x11-utils
 fonts-noto papirus-icon-theme materia-gtk-theme curl xdg-utils
 librsvg2-common dconf-cli thunar mousepad xfce4-terminal eog"
 if [ "$SEM_APT" = 1 ]; then
@@ -179,14 +187,151 @@ if [ "$DRY" = 0 ]; then
   HOME="$HOME_ALVO" python3 "$DESTINO/aplicar-visual-macbook-v9.py" \
     "$HOME_ALVO" || echo "AVISO: o visual não aplicou inteiro; veja acima."
 
-  # Tela inicial (ícones sobre a aurora) também sobe no login.
+  # Tela inicial (ícones sobre a aurora) sobe no login SEM
+  # delay: ela é a cortina de aurora que cobre o Mint, e
+  # barra/Ilha/Dock esperam o sinal dela no iniciar_autostart
+  # (antes: barra 1s, Ilha 2s, Dock 3s sobre o desktop do
+  # Mint e a aurora só aos 4s — "apaga e aparece outra tela",
+  # relato 2026-12-26 16:07).
   cat > "$HOME_ALVO/.config/autostart/tela-inicial-retro.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Tela inicial do Computador Retrô
-Exec=python3 "$DESTINO/apps/iniciar_autostart.py" 4 tela-inicial -- python3 "$DESTINO/apps/abrir_app.py" "$DESTINO/apps/tela_inicial.py"
+Exec=python3 "$DESTINO/apps/iniciar_autostart.py" 0 tela-inicial -- python3 "$DESTINO/apps/abrir_app.py" "$DESTINO/apps/tela_inicial.py"
 X-GNOME-Autostart-enabled=true
 EOF
+
+  # Painel do Mint escondido JÁ na instalação (não só no
+  # autostart de 1s): o xfconf persiste, então no próximo
+  # login o painel já nasce escondido em vez de aparecer e
+  # sumir. Só com sessão viva do próprio usuário.
+  if [ "$HOME_ALVO" = "$HOME" ] && [ -n "${DISPLAY:-}" ] \
+       && command -v xfconf-query >/dev/null 2>&1; then
+    xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior \
+      -n -t int -s 2 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/size \
+      -n -t int -s 28 2>/dev/null || true
+  fi
+
+  # Pasta/zip abrem no Retrô, não no Thunar (relato 16:09:
+  # "e o Android? apareceria o menu do Linux?"). Antes não
+  # havia associação nenhuma pra pasta/compactado — caía no
+  # padrão do Mint. O abridor extrai compactado pra uma
+  # pasta ao lado (sem sobrescrever) e abre o Arquivos do
+  # Retrô já apontando pra ela; pasta abre o Arquivos direto.
+  mkdir -p "$HOME_ALVO/.local/share/computador-retro" \
+           "$HOME_ALVO/.local/share/xfce4/helpers" \
+           "$HOME_ALVO/.config/xfce4"
+  cat > "$HOME_ALVO/.local/share/computador-retro/abrir-arquivo-retro.py" <<PYEOF
+#!/usr/bin/env python3
+"""Pasta/compactado -> Arquivos do Computador Retrô.
+
+Gerado pelo instalar-pc.sh. Compactado é extraído pra uma
+pasta ao lado do arquivo (nunca sobrescreve: se já existe,
+usa ela) e o Arquivos abre nela. Sem isso o clique caía no
+Thunar do Mint."""
+import os, subprocess, sys, tarfile, zipfile
+
+DESTINO = "$DESTINO"
+ALVO = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~")
+ALVO = os.path.abspath(os.path.expanduser(ALVO))
+PASTA = ALVO if os.path.isdir(ALVO) else os.path.dirname(ALVO)
+
+def _seguro(base, nome):
+    destino = os.path.normpath(os.path.join(base, nome))
+    return destino if destino.startswith(base + os.sep) else None
+
+def extrair(arquivo):
+    nome = os.path.basename(arquivo)
+    for sufixo in (".tar.gz", ".tar.bz2", ".tar.xz", ".tgz",
+                   ".zip", ".tar"):
+        if nome.lower().endswith(sufixo):
+            nome = nome[:-len(sufixo)]
+            break
+    pasta = os.path.join(os.path.dirname(arquivo),
+                         nome + " (extraído)")
+    if os.path.isdir(pasta) and os.listdir(pasta):
+        return pasta
+    os.makedirs(pasta, exist_ok=True)
+    base = os.path.abspath(pasta)
+    try:
+        if zipfile.is_zipfile(arquivo):
+            with zipfile.ZipFile(arquivo) as z:
+                for membro in z.namelist():
+                    if _seguro(base, membro):
+                        z.extract(membro, base)
+        elif tarfile.is_tarfile(arquivo):
+            with tarfile.open(arquivo) as t:
+                for membro in t.getmembers():
+                    if _seguro(base, membro.name):
+                        t.extract(membro, base)
+        else:
+            return None
+    except Exception:
+        return None
+    return pasta
+
+if os.path.isfile(ALVO):
+    PASTA = extrair(ALVO) or PASTA
+subprocess.Popen(
+    ["python3", os.path.join(DESTINO, "apps", "abrir_app.py"),
+     os.path.join(DESTINO, "apps", "apps_v9.py"),
+     "arquivos", PASTA],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    start_new_session=True)
+PYEOF
+  cat > "$HOME_ALVO/.local/share/applications/retro-arquivos.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Arquivos
+Comment=Arquivos do Computador Retrô
+Exec=python3 "$HOME_ALVO/.local/share/computador-retro/abrir-arquivo-retro.py" %f
+Icon=$HOME_ALVO/.local/share/icons/liquidglass/apps/128/arquivos.png
+MimeType=inode/directory;application/zip;application/x-zip-compressed;application/x-tar;application/gzip;application/x-gzip;application/x-7z-compressed;application/x-rar-compressed;
+Categories=Utility;FileManager;
+Terminal=false
+EOF
+  # Gerenciador de arquivos preferido do XFCE (exo-open) também
+  # aponta pro Retrô, senão "abrir pasta" de app do sistema
+  # continua chamando o Thunar por fora do mimeapps.
+  cat > "$HOME_ALVO/.local/share/xfce4/helpers/retro-arquivos.desktop" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=X-XFCE-Helper
+Name=Arquivos
+X-XFCE-Category=FileManager
+X-XFCE-Commands=python3 "$HOME_ALVO/.local/share/computador-retro/abrir-arquivo-retro.py"
+X-XFCE-CommandsWithParameter=python3 "$HOME_ALVO/.local/share/computador-retro/abrir-arquivo-retro.py" "%s"
+Icon=$HOME_ALVO/.local/share/icons/liquidglass/apps/128/arquivos.png
+EOF
+  if [ -f "$HOME_ALVO/.config/xfce4/helpers.rc" ]; then
+    sed -i '/^FileManager=/d' "$HOME_ALVO/.config/xfce4/helpers.rc"
+  fi
+  echo "FileManager=retro-arquivos" >> "$HOME_ALVO/.config/xfce4/helpers.rc"
+  # mimeapps.list: mescla sem apagar o que já existe (jogos etc.)
+  HOME_ALVO="$HOME_ALVO" python3 - <<'PYEOF'
+import configparser, os
+caminho = os.path.join(os.environ["HOME_ALVO"], ".config",
+                       "mimeapps.list")
+cfg = configparser.ConfigParser(interpolation=None)
+cfg.optionxform = str
+if os.path.isfile(caminho):
+    cfg.read(caminho, encoding="utf-8")
+if not cfg.has_section("Default Applications"):
+    cfg.add_section("Default Applications")
+for tipo in ("inode/directory", "application/zip",
+             "application/x-zip-compressed", "application/x-tar",
+             "application/gzip", "application/x-gzip",
+             "application/x-7z-compressed",
+             "application/x-rar-compressed"):
+    cfg.set("Default Applications", tipo, "retro-arquivos.desktop")
+os.makedirs(os.path.dirname(caminho), exist_ok=True)
+with open(caminho, "w", encoding="utf-8") as f:
+    cfg.write(f)
+PYEOF
+  command -v update-desktop-database >/dev/null 2>&1 \
+    && update-desktop-database \
+         "$HOME_ALVO/.local/share/applications" 2>/dev/null || true
 
   # Atualização automática: só instala se o GitHub tiver versão MAIS
   # NOVA que a instalada; nunca rebaixa e nunca apaga jogos/arquivos.
