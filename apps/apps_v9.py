@@ -19,9 +19,28 @@ CONF = os.path.join(HOME, ".config/computador-retro")
 os.makedirs(DATA, exist_ok=True); os.makedirs(CONF, exist_ok=True)
 import sys as _sys
 _sys.path.insert(0, os.path.join(PROJ, "apps"))
+# Pastas com o nome real do sistema (Documentos/Imagens no Mint
+# pt, Documents/Pictures no ingles antigo): ver configuracoes.py
+from configuracoes import pasta_usuario as _pasta
+from configuracoes import pastas_usuario as _pastas
 
 def sh(cmd): subprocess.Popen(cmd, shell=True, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, start_new_session=True)
+def abrir_externo(alvo):
+    """Abre arquivo/URL no app padrao SEM shell: nome de cliente
+    com $, aspas ou $(...) ia montado em xdg-open "caminho" e o
+    shell trocava o caminho (arquivo nao abria, sem aviso) ou
+    executava o que estivesse no nome. Lista = alvo literal."""
+    for cmd in (["xdg-open", alvo], ["gio", "open", alvo],
+                ["exo-open", alvo]):
+        try:
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+            return True
+        except Exception:
+            continue
+    return False
 def py(app, *a): return f'python3 "{PROJ}/apps/abrir_app.py" "{PROJ}/apps/apps_v9.py" {app} ' + " ".join(a)
 def web(nome, url): return f'"{PROJ}/abrir-webapp" {nome} "{url}"'
 
@@ -112,9 +131,9 @@ def uso_apps():
             for c in recentes()}
 
 def _salvar_uso(uso):
-    with open(os.path.join(DATA, "uso-apps.json"), "w",
-              encoding="utf-8") as f:
-        json.dump(uso, f, ensure_ascii=False, indent=1)
+    from configuracoes import salvar_json_atomico
+    salvar_json_atomico(os.path.join(DATA, "uso-apps.json"),
+                        uso, indent=1)
 
 def registrar_uso(chave, agora=None):
     """Anota uma abertura de verdade (app, atalho ou app Muft) e
@@ -137,9 +156,9 @@ def registrar_uso(chave, agora=None):
     if chave in APP_BY_KEY:
         try:
             lista = [chave] + [c for c in recentes() if c != chave]
-            with open(os.path.join(DATA, "recentes.json"), "w",
-                      encoding="utf-8") as f:
-                json.dump(lista[:8], f)
+            from configuracoes import salvar_json_atomico
+            salvar_json_atomico(os.path.join(DATA, "recentes.json"),
+                                lista[:8], indent=None)
         except Exception:
             pass
 
@@ -154,9 +173,9 @@ def esquecer_uso(chave):
         pass
     try:
         lista = [c for c in recentes() if c != chave]
-        with open(os.path.join(DATA, "recentes.json"), "w",
-                  encoding="utf-8") as f:
-            json.dump(lista, f)
+        from configuracoes import salvar_json_atomico
+        salvar_json_atomico(os.path.join(DATA, "recentes.json"),
+                            lista, indent=None)
     except Exception:
         pass
 
@@ -253,7 +272,8 @@ def icone_app(chave, tamanho=72):
         caminho = os.path.join(base, chave + ".png")
         if os.path.exists(caminho):
             return ImageTk.PhotoImage(
-                Image.open(caminho).convert("RGBA").resize((tamanho, tamanho)))
+                Image.open(caminho).convert("RGBA").resize(
+                    (tamanho, tamanho), Image.LANCZOS))
     return None
 
 # ---------------- janela base estilo Mac ----------------
@@ -293,14 +313,14 @@ def cartao(pai):
     return c.corpo
 
 def load_json(nome, padrao):
-    try:
-        with open(os.path.join(DATA, nome), encoding="utf-8") as f:
-            return json.load(f)
-    except Exception: return padrao
+    # cortado/tipo errado: copia boa .bak vale
+    from configuracoes import ler_json_seguro
+    return ler_json_seguro(os.path.join(DATA, nome), padrao)
 
 def save_json(nome, dados):
-    with open(os.path.join(DATA, nome), "w", encoding="utf-8") as f:
-        json.dump(dados, f, ensure_ascii=False, indent=1)
+    # atomico + .bak: queda no meio nao apaga notas/dados
+    from configuracoes import salvar_json_atomico
+    salvar_json_atomico(os.path.join(DATA, nome), dados, indent=1)
 
 # ---------------- Notas (estilo macOS) ----------------
 PASTAS_NOTAS = ["Notas", "Ideias", "Trabalho"]
@@ -2331,7 +2351,7 @@ def app_notas():
         destino = salvar_arquivo(
             parent=r, title="Exportar nota", defaultextension=".txt",
             initialfile=(n["t"] or "nota")[:40] + ".txt",
-            initialdir=os.path.join(HOME, "Documents"),
+            initialdir=_pasta("documentos"),
             filetypes=[("Texto", "*.txt")])
         if destino:
             with open(destino, "w", encoding="utf-8") as f:
@@ -2420,7 +2440,7 @@ def app_notas():
                 "é apagada.",
                 botoes=("Cancelar", "Apagar"))
         except Exception:
-            escolha = "Apagar"
+            escolha = "Cancelar"  # dialogo falhou: nao apaga
         if escolha != "Apagar":
             return
         pastas_inteligentes.remove(p)
@@ -3315,13 +3335,12 @@ def app_arquivos(pasta_inicial=None):
     LADO, FUNDO = "#f1f1f6", "#f2f2f7"
     favoritos = [("casa", "Início", HOME),
                  ("tela", "Área de Trabalho",
-                  os.path.join(HOME, "Desktop")),
-                 ("doc", "Documentos", os.path.join(HOME, "Documents")),
-                 ("baixar", "Downloads",
-                  os.path.join(HOME, "Downloads")),
-                 ("foto", "Imagens", os.path.join(HOME, "Pictures")),
-                 ("musica", "Música", os.path.join(HOME, "Music")),
-                 ("filme", "Vídeos", os.path.join(HOME, "Videos")),
+                  _pasta("area_de_trabalho")),
+                 ("doc", "Documentos", _pasta("documentos")),
+                 ("baixar", "Downloads", _pasta("downloads")),
+                 ("foto", "Imagens", _pasta("imagens")),
+                 ("musica", "Música", _pasta("musica")),
+                 ("filme", "Vídeos", _pasta("videos")),
                  ("jogo", "Jogos", os.path.join(PROJ, "jogos")),
                  ("lixeira", "Lixeira", os.path.join(
                      HOME, ".local/share/Trash/files"))]
@@ -6545,7 +6564,7 @@ def app_arquivos(pasta_inicial=None):
         if os.path.isdir(caminho):
             ir(caminho)
         else:
-            sh(f'xdg-open "{caminho}"')
+            abrir_externo(caminho)
 
     def ir_etiqueta(nome):
         if estado.get("etiqueta") == nome:
@@ -7963,9 +7982,9 @@ def app_arquivos(pasta_inicial=None):
 
     for letra, caminho in (
             ("H", HOME),
-            ("D", os.path.join(HOME, "Desktop")),
-            ("O", os.path.join(HOME, "Documents")),
-            ("L", os.path.join(HOME, "Downloads"))):
+            ("D", _pasta("area_de_trabalho")),
+            ("O", _pasta("documentos")),
+            ("L", _pasta("downloads"))):
         for seq in (f"<Control-Shift-{letra}>",
                     f"<Command-Shift-{letra}>"):
             r.bind(seq, _ir_pasta_favorita(caminho))
@@ -10458,9 +10477,10 @@ def app_galeria():
     # recorta os cantos; mexer na geometria desfaz o recorte.
     r = janela("Galeria", 1280, 840)
     LADO, FUNDO = "#f1f1f6", "#ffffff"
-    pastas = [(os.path.join(HOME, "Pictures"), "biblioteca"),
-              (os.path.join(HOME, "Pictures/papeis-de-parede"), "papeis"),
-              (os.path.join(PROJ, "assets"), "papeis")]
+    pastas = ([(p, "biblioteca") for p in _pastas("imagens")]
+              + [(os.path.join(p, "papeis-de-parede"), "papeis")
+                 for p in _pastas("imagens")]
+              + [(os.path.join(PROJ, "assets"), "papeis")])
     fotos, vistos = [], set()
     for pasta, grupo in pastas:
         if not os.path.isdir(pasta):
@@ -11265,9 +11285,9 @@ def app_galeria():
     btn_rodape_sel.pack(side="right", padx=(8, 16))
 
     def _excluiveis():
-        base = os.path.join(HOME, "Pictures") + os.sep
+        bases = tuple(p + os.sep for p in _pastas("imagens"))
         return [c for c in estado["marcadas"]
-                if c.startswith(base)]
+                if c.startswith(bases)]
 
     def _img_rodape_sel():
         from PIL import Image, ImageDraw, ImageTk
@@ -11405,7 +11425,7 @@ def app_galeria():
         if not estado["marcadas"]:
             return
         import shutil as _sh
-        destino = os.path.join(HOME, "Pictures", "Exportadas")
+        destino = _pasta("imagens", "Exportadas")
         os.makedirs(destino, exist_ok=True)
         copiadas = 0
         for caminho in sorted(estado["marcadas"]):
@@ -12067,8 +12087,8 @@ def app_galeria():
                 "saturacao": 0, "nitidez": 0}
 
     def _editavel(caminho):
-        base = os.path.join(HOME, "Pictures") + os.sep
-        return bool(caminho) and caminho.startswith(base)
+        bases = tuple(p + os.sep for p in _pastas("imagens"))
+        return bool(caminho) and caminho.startswith(bases)
 
     def _caminho_original(caminho):
         import hashlib as _hl
@@ -16640,12 +16660,30 @@ def _nivel_busca(nome, chave, qn):
     nome_n = _sem_acento(nome)
     if nome_n.startswith(qn):
         return 0
-    if any(p.startswith(qn)
-           for p in re.split(r"[^a-z0-9]+", nome_n) if p):
+    palavras_nome = [p for p in re.split(r"[^a-z0-9]+", nome_n) if p]
+    if any(p.startswith(qn) for p in palavras_nome):
         return 1
     if qn in nome_n or qn in chave:
         return 2
-    return None
+    # Duas palavras ou mais ("forma peixe", "studio bambu"):
+    # cada palavra da busca precisa casar, em qualquer ordem e
+    # com qualquer separador no nome (hifen, underline, ponto) --
+    # igual as acoes rapidas ja faziam, mas apps/arquivos nao.
+    # Todas comecando palavra = 1; alguma so no meio = 2.
+    termos = [t for t in re.split(r"[^a-z0-9]+", qn) if t]
+    if len(termos) < 2:
+        return None
+    palavras = palavras_nome + [
+        p for p in re.split(r"[^a-z0-9]+", chave or "") if p]
+    nivel = 1
+    for termo in termos:
+        if any(p.startswith(termo) for p in palavras):
+            continue
+        if termo in nome_n or termo in (chave or ""):
+            nivel = 2
+            continue
+        return None
+    return nivel
 
 def _resultados_biblioteca(qn, extras=()):
     """Resultados da busca da Biblioteca, melhor casamento primeiro,
@@ -16784,7 +16822,11 @@ def _biblioteca_tela_cheia():
         _glifo = img.crop(_caixa) if _caixa else img
         if all(img.getpixel(_pt)[3] > 240 and
                min(img.getpixel(_pt)[:3]) > 245
-               for _pt in _pontos):
+               for _pt in _pontos) or (_caixa and
+               _caixa[2] - _caixa[0] >= _w0 * 0.92 and
+               _caixa[3] - _caixa[1] >= _h0 * 0.92):
+            # fundinho ja posto OU icone original completo
+            # (App Store/Bambu): inteiro, sem borda branca
             _dentro = _lado
         else:
             _dentro = int(_lado * 0.80)
@@ -16902,7 +16944,8 @@ def _biblioteca_tela_cheia():
         (o vidro dos cartões entra por cima, translúcido)."""
         if (w, h) in _bg_cache:
             return _bg_cache[(w, h)].copy()
-        caminho = os.path.join(PROJ, "assets/papel-de-parede-aurora.jpg")
+        from configuracoes import aurora_hq
+        caminho = aurora_hq()  # HQ, nao a 630 esticada (2026-12-26)
         try:
             img = Image.open(caminho).convert("RGB")
         except Exception:
@@ -18232,7 +18275,7 @@ def _biblioteca_tela_cheia():
                     {"chave": chave, "nome": nome})
                 desenhar()
                 _mostrar_faixa(
-                    f"{nome} foi pra Dock — aparece ao reabrir a Dock")
+                    f"{nome} foi pra Dock")
             else:
                 desenhar()
         elif acao == "esquecer":
@@ -19308,18 +19351,232 @@ def _arquivos_busca(q, limite=5):
     agora = _time.time()
     if agora - _indice_arquivos["quando"] > 20:
         caminhos = []
-        for pasta in ("Documents", "Pictures", "Downloads", "Desktop"):
-            base = os.path.join(HOME, pasta)
+        bases = []
+        # Musica/Videos tambem (2026-12-26 noite): o indice so
+        # olhava Documentos/Imagens/Downloads/Area de Trabalho --
+        # mp3 em Musica e video em Videos (o timelapse da
+        # impressao) davam Arquivos 0, so "Pedir ao Muse".
+        for chave in ("documentos", "imagens", "downloads",
+                      "area_de_trabalho", "musica", "videos"):
+            bases.extend(_pastas(chave))
+        # Raiz da casa e pasta fora do padrao tambem (mesma
+        # noite): STL salvo direto em ~/ ou em ~/encomendas nao
+        # aparecia. Arquivo solto na raiz entra direto; pasta
+        # nao-oculta que nao e uma das bases entra como base
+        # (ela mesma vira resultado, igual as outras). Oculto
+        # segue fora; snap (Ubuntu) e arvore de programa, fora
+        # pra nao pesar a varredura no HD lento.
+        _bases_norm = {os.path.normpath(b) for b in bases}
+        try:
+            for _entrada in os.scandir(HOME):
+                if _entrada.name.startswith(".") or \
+                        _entrada.name == "snap":
+                    continue
+                try:
+                    if _entrada.is_dir(follow_symlinks=False):
+                        if os.path.normpath(_entrada.path) \
+                                not in _bases_norm:
+                            bases.append(_entrada.path)
+                    elif _entrada.is_file(follow_symlinks=False):
+                        caminhos.append((_sem_acento(_entrada.name),
+                                         _entrada.path, False))
+                except OSError:
+                    continue
+        except OSError:
+            pass
+        for base in bases:
+            # Pasta tambem e resultado (2026-12-26 noite): o
+            # indice so guardava arquivos, entao a pasta do
+            # cliente pelo nome (Documentos/encomendas-cliente)
+            # nao aparecia -- so o zip de mesmo nome, e o Enter
+            # abria o zip. A propria base entra ("documentos"
+            # acha a pasta Documentos); oculta continua fora.
+            if os.path.isdir(base):
+                caminhos.append((_sem_acento(
+                    os.path.basename(base.rstrip(os.sep))),
+                    base, True))
             for raiz, dirs, arquivos in os.walk(base):
                 dirs[:] = [d for d in dirs if not d.startswith(".")]
-                if raiz.count(os.sep) - base.count(os.sep) > 2:
+                nivel_raiz = (raiz.count(os.sep)
+                              - base.count(os.sep))
+                if nivel_raiz <= 2:
+                    caminhos.extend(
+                        (_sem_acento(d), os.path.join(raiz, d),
+                         True) for d in dirs)
+                if nivel_raiz > 2:
                     dirs[:] = []
-                caminhos.extend((_sem_acento(n), os.path.join(raiz, n))
-                            for n in arquivos)
+                caminhos.extend((_sem_acento(n), os.path.join(raiz, n),
+                                 False) for n in arquivos)
         _indice_arquivos.update(quando=agora, caminhos=caminhos)
-    alvo = _sem_acento(q)
-    return [c for nome_norm, c in _indice_arquivos["caminhos"]
-            if alvo in nome_norm][:limite]
+    # "forma peixe" acha forma-peixe-cliente.stl: cada palavra
+    # da busca precisa estar no nome, separador nao importa.
+    termos = [t for t in re.split(r"[^a-z0-9]+",
+                                  _sem_acento(q)) if t]
+    if not termos:
+        return []
+    # Ranqueia ANTES de cortar (2026-12-26 noite): cortar nos
+    # 40 primeiros da ordem do disco escondia o arquivo exato
+    # atras de dezenas de versoes numeradas (forma-peixe-final
+    # sumia atras de forma-peixe-final-01..60) e o Enter abria
+    # a versao errada. Exato > comecando com a busca > palavra
+    # comecando > trecho no meio; empate, nome mais curto (mais
+    # perto do que foi digitado) e ordem alfabetica estavel.
+    # Caminho repetido (mesma pasta por dois nomes XDG) sai uma
+    # vez so; mesmo nome em pastas diferentes fica os dois.
+    achados, vistos = [], set()
+    for nome_norm, c, eh_pasta in _indice_arquivos["caminhos"]:
+        if c in vistos or not all(t in nome_norm for t in termos):
+            continue
+        vistos.add(c)
+        # pasta nao tem extensao pra tirar: "encomendas.cliente"
+        # e o nome inteiro, nao "encomendas"
+        sem_ext = nome_norm if eh_pasta else (
+            nome_norm.rsplit(".", 1)[0]
+            if "." in nome_norm else nome_norm)
+        palavras = [p for p in re.split(r"[^a-z0-9]+", sem_ext)
+                    if p]
+        if palavras == termos:
+            nivel = 0
+        elif palavras[:len(termos)] == termos:
+            nivel = 1
+        elif all(any(p.startswith(t) for p in palavras)
+                 for t in termos):
+            nivel = 2
+        else:
+            nivel = 3
+        # mesmo nivel: pasta antes do arquivo de mesmo nome
+        # (encomendas-cliente/ antes de encomendas-cliente.zip)
+        achados.append((nivel, 0 if eh_pasta else 1,
+                        len(nome_norm), nome_norm, c))
+    achados.sort()
+    return [c for _n, _p, _t, _nome, c in achados[:limite]]
+
+_cache_apps_sistema = None
+
+def _icone_sistema(icone):
+    """Caminho PNG do Icon= de um .desktop (nome de tema ou
+    caminho). SVG nao abre no PIL: fica sem icone e a linha usa
+    o tile de reserva, sem quebrar."""
+    if not icone:
+        return ""
+    if "/" in icone:
+        return icone if os.path.exists(icone) else ""
+    nome = icone[:-4] if icone.lower().endswith(".png") else icone
+    for base in (os.path.join(HOME, ".local/share/icons"),
+                 "/usr/share/icons"):
+        for tam in ("256x256", "128x128", "96x96", "64x64",
+                    "48x48", "32x32"):
+            caminho = os.path.join(base, "hicolor", tam, "apps",
+                                   nome + ".png")
+            if os.path.exists(caminho):
+                return caminho
+    for caminho in (os.path.join("/usr/share/pixmaps",
+                                 nome + ".png"),
+                    os.path.join(HOME, ".local/share/icons",
+                                 nome + ".png")):
+        if os.path.exists(caminho):
+            return caminho
+    return ""
+
+def _apps_sistema():
+    """Apps instalados no sistema (.desktop), igual ao Spotlight
+    do MacBook: antes a busca so conhecia os apps internos do
+    Retrô -- LibreOffice (vem no Mint), VLC e qualquer app que
+    ele instalasse nao apareciam, so o "Pedir ao Muse".
+    Devolve (nome, termos, caminho_do_icone, argv).
+    Cuidados do PC real: le uma vez por abertura do Spotlight
+    (cache no processo, nao a cada tecla no HD lento); NoDisplay/
+    Hidden nao aparece; o mesmo app do Retrô (Firefox, Bambu
+    Studio...) nao duplica pelo .desktop do sistema; os codigos
+    de campo do Exec (%U, %F...) saem, senao o programa recebia
+    "%U" como se fosse um arquivo; Terminal=true abre no
+    terminal, senao o clique nao mostrava nada."""
+    global _cache_apps_sistema
+    if _cache_apps_sistema is not None:
+        return _cache_apps_sistema
+    import shlex, shutil
+    pastas = [os.path.join(HOME, ".local/share/applications"),
+              os.path.join(HOME, ".local/share/flatpak/exports/"
+                                 "share/applications")]
+    for base in os.environ.get(
+            "XDG_DATA_DIRS",
+            "/usr/local/share:/usr/share").split(":"):
+        if base:
+            pastas.append(os.path.join(base, "applications"))
+    pastas.append("/var/lib/flatpak/exports/share/applications")
+    nomes_retro = {_sem_acento(a[0]) for a in APPS}
+    vistos_id, vistos_nome, apps = set(), set(), []
+    for pasta in pastas:
+        try:
+            arquivos = sorted(os.listdir(pasta))
+        except Exception:
+            continue
+        for arquivo in arquivos:
+            if not arquivo.endswith(".desktop") \
+                    or arquivo in vistos_id:
+                continue
+            vistos_id.add(arquivo)
+            dados, secao = {}, None
+            try:
+                with open(os.path.join(pasta, arquivo),
+                          encoding="utf-8", errors="ignore") as f:
+                    for linha in f:
+                        linha = linha.strip()
+                        if linha.startswith("["):
+                            secao = linha
+                            continue
+                        if secao != "[Desktop Entry]" \
+                                or "=" not in linha:
+                            continue
+                        chave, _, valor = linha.partition("=")
+                        dados.setdefault(chave.strip(),
+                                         valor.strip())
+            except Exception:
+                continue
+            if dados.get("Type", "Application") != "Application":
+                continue
+            if dados.get("NoDisplay", "").lower() == "true" \
+                    or dados.get("Hidden", "").lower() == "true":
+                continue
+            nome = (dados.get("Name[pt_BR]")
+                    or dados.get("Name[pt]")
+                    or dados.get("Name", "")).strip()
+            execu = dados.get("Exec", "").strip()
+            if not nome or not execu:
+                continue
+            # app do proprio Retrô (inicio-*.desktop da Dock,
+            # launcher-*, atalho-*) ja entra pela lista interna
+            if _sem_acento(nome) in nomes_retro \
+                    or _sem_acento(nome) in vistos_nome \
+                    or PROJ in execu \
+                    or "computador-retro" in execu:
+                continue
+            try:
+                argv = shlex.split(execu)
+            except Exception:
+                continue
+            argv = [a for a in argv
+                    if not re.fullmatch(r"%[fFuUdDnNickvm]", a)]
+            argv = [a.replace("%%", "%") for a in argv]
+            if not argv:
+                continue
+            if dados.get("Terminal", "").lower() == "true":
+                if shutil.which("x-terminal-emulator"):
+                    argv = ["x-terminal-emulator", "-e"] + argv
+                elif shutil.which("xfce4-terminal"):
+                    argv = ["xfce4-terminal", "--command=" +
+                            shlex.join(argv)]
+            termos = " ".join(
+                dados.get(c, "") for c in
+                ("GenericName[pt_BR]", "GenericName",
+                 "Keywords[pt_BR]", "Keywords",
+                 "Categories")).replace(";", " ")
+            vistos_nome.add(_sem_acento(nome))
+            apps.append((nome, _sem_acento(termos),
+                         _icone_sistema(dados.get("Icon", "")),
+                         argv))
+    _cache_apps_sistema = apps
+    return apps
 
 def _calculo_spotlight(texto):
     """Conta digitada no Spotlight, igual ao MacBook: "125 + 375"
@@ -19328,7 +19585,23 @@ def _calculo_spotlight(texto):
     formatados em pt-BR, ou None se não for uma conta."""
     import ast
     bruto = (texto or "").strip()
-    if not re.fullmatch(r"\(?[0-9][0-9\s\.,\+\-\*/\(\)%]*", bruto):
+    # O Spotlight MOSTRA a conta com × e ÷, mas nao aceitava
+    # digitar ×, ÷, − nem o x de todo dia: "250 x 4" e "1000÷4"
+    # nao calculavam nada (so * e /). Normaliza os simbolos
+    # antes de conferir; o x so vira vezes entre numero/
+    # parenteses, pra busca comum nunca virar conta.
+    bruto = (bruto.replace("×", "*").replace("÷", "/")
+             .replace("−", "-").replace("–", "-"))
+    bruto = re.sub(r"(?<=[0-9\)%])\s*[xX]\s*(?=[0-9\(])",
+                   "*", bruto)
+    # "10% de 250" é a conta de preço/desconto mais comum em pt-BR
+    m_de = re.fullmatch(
+        r"([0-9][0-9\.,]*)\s*%\s+de\s+([0-9][0-9\.,]*)", bruto)
+    exibicao = bruto
+    if m_de:
+        bruto = f"{m_de.group(2)}*{m_de.group(1)}%"
+    # conta comecando negativa ("-5+3") tambem e conta
+    if not re.fullmatch(r"-?\(?[0-9][0-9\s\.,\+\-\*/\(\)%]*", bruto):
         return None
     if not re.search(r"[\+\-\*/%]", bruto[1:]):
         return None
@@ -19336,7 +19609,22 @@ def _calculo_spotlight(texto):
     expr = re.sub(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?",
                   lambda m: m.group(0).replace(".", "")
                                      .replace(",", "."), bruto)
-    expr = expr.replace(",", ".").replace("%", "/100")
+    expr = expr.replace(",", ".")
+    # Porcento guarda a marca PCT(...): depois de + ou - ele é
+    # sobre o valor da esquerda, igual à Calculadora do Mac
+    # (250+10% = 275, não 250,1; 250-10% = 225). Nas outras
+    # posições vale o número dividido por 100 (200*10% = 20).
+    # Parêntese explícito continua absoluto: 250+(10%) = 250,1.
+    def _pct(m):
+        grupo = m.group(1)
+        if grupo.startswith("("):
+            return f"({grupo[1:-1]}/100)"
+        return f"PCT({grupo})"
+    expr = re.sub(r"\(\s*(\d+(?:\.\d+)?)\s*%\s*\)",
+                  r"(\1/100)", expr)
+    expr = re.sub(r"(\d+(?:\.\d+)?|\([^()]*\))\s*%", _pct, expr)
+    if "%" in expr:
+        return None
     try:
         arvore = ast.parse(expr, mode="eval")
     except SyntaxError:
@@ -19351,9 +19639,21 @@ def _calculo_spotlight(texto):
                 isinstance(no.op, (ast.UAdd, ast.USub)):
             v = valor(no.operand)
             return v if isinstance(no.op, ast.UAdd) else -v
+        if isinstance(no, ast.Call) and isinstance(
+                no.func, ast.Name) and no.func.id == "PCT" \
+                and len(no.args) == 1 and not no.keywords:
+            return valor(no.args[0]) / 100
         if isinstance(no, ast.BinOp) and isinstance(
                 no.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
-            a, b = valor(no.left), valor(no.right)
+            a = valor(no.left)
+            # a + b% / a - b%: o porcento é sobre o próprio a
+            if isinstance(no.op, (ast.Add, ast.Sub)) and \
+                    isinstance(no.right, ast.Call) and \
+                    isinstance(no.right.func, ast.Name) and \
+                    no.right.func.id == "PCT":
+                b = a * valor(no.right.args[0]) / 100
+            else:
+                b = valor(no.right)
             if isinstance(no.op, ast.Add): return a + b
             if isinstance(no.op, ast.Sub): return a - b
             if isinstance(no.op, ast.Mult): return a * b
@@ -19371,7 +19671,8 @@ def _calculo_spotlight(texto):
         else:
             s = f"{v:,.6f}".rstrip("0").rstrip(".")
         return s.replace(",", "§").replace(".", ",").replace("§", ".")
-    conta = re.sub(r"\s*([\+\-\*/])\s*", r" \1 ", bruto)
+    conta = re.sub(r"\s*([\+\-\*/])\s*", r" \1 ", exibicao)
+    conta = re.sub(r"^\s*-\s+", "-", conta).strip()
     conta = conta.replace("*", "×").replace("/", "÷")
     return conta, fmt(resultado)
 
@@ -19382,7 +19683,13 @@ def _conversao_spotlight(texto):
     cotacao velha seria numero inventado). Devolve
     (resultado, sub, valor_pra_copiar, extras) ou None; extras
     sao as outras unidades da mesma familia."""
-    bruto = (texto or "").strip().lower()
+    # sem acento antes do regex: a unidade em portugues vem
+    # acentuada (centimetros/pes/galao com acento) e o
+    # [a-z] puro rejeitava a frase inteira -- so calculava
+    # digitando sem acento. "graus celsius/fahrenheit" tambem
+    # e como se fala; vira a unidade sozinha.
+    bruto = _sem_acento((texto or "").strip())
+    bruto = re.sub(r"\bgraus\s+(celsius|fahrenheit)\b", r"\1", bruto)
     m = re.fullmatch(
         r"(-?[0-9][0-9\.,]*)\s*([a-z\u00b0]+)\s+"
         r"(?:em|para|pra|to)\s+([a-z\u00b0]+)", bruto)
@@ -19780,7 +20087,7 @@ def _executar_acao_spotlight(aid):
     import shutil, time as _time
     if aid == "captura":
         _time.sleep(0.55)  # o Spotlight some antes da foto
-        pasta = os.path.join(HOME, "Pictures")
+        pasta = _pasta("imagens")
         os.makedirs(pasta, exist_ok=True)
         nome = datetime.datetime.now().strftime(
             "Captura de tela %Y-%m-%d %H.%M.%S.png")
@@ -19886,6 +20193,50 @@ def app_spotlight():
     tinge e desloca os pixels perto do aro (refracao) com PIL +
     numpy; a janela e recortada (XShape) na uniao pilula+cartao,
     entao o vao entre os dois mostra a area de trabalho real."""
+    # Alternancia igual ao Mac (2026-12-26 anti-bug da noite):
+    # Ctrl+Espaco/Super+Espaco e a lupa da barra lancam este
+    # comando a cada vez, sem trava — apertar de novo com ele
+    # aberto abria um SEGUNDO Spotlight por cima (vidro capturado
+    # com o primeiro dentro, texto digitado escondido; medido:
+    # 2 processos) e um Esc fechava so o de cima, o outro ficava
+    # na tela. Agora o segundo lancamento manda o aberto fechar
+    # (SIGUSR1) e sai sem gerar vidro nenhum — no Core 2 Duo isso
+    # tambem poupa a geracao do vidro, que e a parte pesada.
+    # Pid velho reusado nao fecha ninguem: so sinaliza se o
+    # cmdline for outro Spotlight de verdade (mesmo cuidado da
+    # trava da Dock).
+    _trava_spot = os.path.join(CONF, "spotlight.pid")
+    _fechar_spot = {"pedido": False}
+    try:
+        with open(_trava_spot, encoding="utf-8") as _f:
+            _pid_spot = int(_f.read().strip())
+    except Exception:
+        _pid_spot = None
+    if _pid_spot and _pid_spot != os.getpid():
+        try:
+            with open(f"/proc/{_pid_spot}/cmdline", "rb") as _f:
+                _cmd_spot = [p.decode("utf-8", "replace")
+                             for p in _f.read().split(b"\0") if p]
+            if (any(p.endswith("apps_v9.py") for p in _cmd_spot)
+                    and _cmd_spot[-1:] == ["spotlight"]):
+                import signal as _signal
+                os.kill(_pid_spot, _signal.SIGUSR1)
+                return
+        except Exception:
+            pass
+    try:
+        os.makedirs(CONF, exist_ok=True)
+        with open(_trava_spot, "w", encoding="utf-8") as _f:
+            _f.write(str(os.getpid()))
+    except Exception:
+        pass
+    try:
+        import signal as _signal
+        _signal.signal(
+            _signal.SIGUSR1,
+            lambda *_a: _fechar_spot.update(pedido=True))
+    except Exception:
+        pass
     import tkinter as tk
     from liquid import _rr
     r = tk.Tk(); r.withdraw(); r.title("Spotlight")
@@ -19895,16 +20246,22 @@ def app_spotlight():
         r.overrideredirect(True)
     r.attributes("-topmost", True)
     tela_w, tela_h = r.winfo_screenwidth(), r.winfo_screenheight()
-    largura = 540
-    destino_x = tela_w - largura - 16
+    # Tela menor (1280x720/1024x600 do PC real/UTM): o cartao
+    # nunca passa da tela. Antes a largura era fixa 540 (x
+    # negativo em tela estreita) e a altura inicial 560 passava
+    # do maximo em tela baixa, com o pe do cartao fora da tela.
+    largura = min(540, max(320, tela_w - 32))
+    destino_x = max(8, tela_w - largura - 16)
     topo_y = 46
     PILULA_H, VAO = 74, 10
     CARTAO_Y = PILULA_H + VAO
     CARTAO_X, CARTAO_W = 0, largura
     RAIO_CARTAO = 40
-    altura_max = tela_h - topo_y - 64
-    estado = {"h": 560, "remap": None, "mapeada": False,
+    altura_max = max(240, tela_h - topo_y - 64)
+    estado = {"h": min(560, altura_max), "remap": None,
+              "mapeada": False,
               "texto": "", "cursor": 0, "pisca": True,
+              "tudo": False,
               "modo": "busca", "plano": None, "filtro": "tudo"}
     TEXTO, SUB = "#ffffff", "#d3dbe6"
     PLACEHOLDER = "Busque ou pergunte"
@@ -19920,20 +20277,38 @@ def app_spotlight():
             return ImageGrab.grab(bbox=caixa).convert("RGB")
         except Exception:
             pass
-        try:
-            import tempfile
-            with tempfile.NamedTemporaryFile(suffix=".png") as tmp:
-                subprocess.run(["scrot", "-z", "-o", tmp.name],
-                               check=True, timeout=5)
-                from PIL import Image
-                return Image.open(tmp.name).convert("RGB").crop(caixa)
-        except Exception:
-            pass
+        # scrot nao vem no Mint limpo; o xfce4-screenshooter vem.
+        # Com scrot, captura so a regiao do Spotlight (igual a
+        # Dock): tela cheia em PNG a cada abertura pesava no
+        # Core 2 Duo/HD lento (2026-12-26 anti-bug da noite)
+        regiao = (f"{caixa[0]},{caixa[1]},"
+                  f"{caixa[2] - caixa[0]},{caixa[3] - caixa[1]}")
+        for cmd in (["scrot", "-z", "-a", regiao, "-o"],
+                    ["xfce4-screenshooter", "-f", "-s"]):
+            try:
+                import tempfile
+                with tempfile.NamedTemporaryFile(
+                        suffix=".png") as tmp:
+                    subprocess.run(cmd + [tmp.name],
+                                   check=True, timeout=8)
+                    from PIL import Image
+                    img = Image.open(tmp.name).convert("RGB")
+                    if img.size == (caixa[2] - caixa[0],
+                                    caixa[3] - caixa[1]):
+                        return img
+                    return img.crop(caixa)
+            except Exception:
+                pass
         from PIL import Image
-        papel = os.path.join(PROJ, "assets",
-                             "papel-de-parede-aurora.jpg")
-        return Image.open(papel).convert("RGB").resize(
-            (tela_w, tela_h)).crop(caixa)
+        # reserva sem captura: aurora HQ cover + LANCZOS (antes
+        # 630x360 esticada sem filtro = vidro pixelado, 2026-12-26)
+        from configuracoes import aurora_hq
+        img = Image.open(aurora_hq()).convert("RGB")
+        esc = max(tela_w / img.width, tela_h / img.height)
+        img = img.resize((round(img.width * esc),
+                          round(img.height * esc)), Image.LANCZOS)
+        x = (img.width - tela_w) // 2; y = (img.height - tela_h) // 2
+        return img.crop((x, y, x + tela_w, y + tela_h)).crop(caixa)
 
     def _sdf_arredondado(forma, x1, y1, x2, y2, raio):
         """Distancia com sinal ate a borda do retangulo arredondado
@@ -20038,42 +20413,104 @@ def app_spotlight():
              altura_max - 1, RAIO_CARTAO, (68, 82, 102), 0.47),
         ]
         for x1, y1, x2, y2, raio, tinta, forca in formas:
-            dist, nx, ny = _sdf_arredondado((alt, larg), x1, y1,
-                                            x2, y2, raio)
+            # Anti-bug da noite 2026-12-26: cada forma so na sua
+            # faixa de linhas. Antes pilula (74px) E cartao eram
+            # calculados na altura inteira (1090px em 1920x1200)
+            # a cada abertura -- processo novo, sem reaproveitar
+            # nada -- e a refracao era buscada ate no miolo, onde
+            # o alfa e zero. Margem de 40 linhas alem da forma
+            # (suavizar normal: 2 passes raio 16 = alcance 32),
+            # entao o resultado e o mesmo de calcular tudo; a
+            # refracao entra so na banda do aro (alfa > 0 ate
+            # 68px da borda), como correcao sobre o miolo.
+            r0 = max(0, y1 - 40)
+            r1 = min(alt, y2 + 41)
+            dist, nx, ny = _sdf_arredondado(
+                (r1 - r0, larg), x1, y1 - r0, x2, y2 - r0, raio)
             dentro = dist >= 0
             nx_s = _suavizar_campo(nx, 16)
             ny_s = _suavizar_campo(ny, 16)
-            desloc = 150.0 * np.exp(-np.maximum(dist, 0) / 21.0)
-            sx = np.clip(xx + nx_s * desloc + margem, 0,
-                         larg + 2 * margem - 1).astype(int)
-            sy = np.clip(yy + ny_s * desloc + margem, 0,
-                         alt + 2 * margem - 1).astype(int)
-            refratado = fonte_pad[sy, sx]
+            c0, c1 = y1 - r0, y2 - r0 + 1
+            dist = dist[c0:c1]
+            dentro = dentro[c0:c1]
+            nx_s = nx_s[c0:c1]
+            ny_s = ny_s[c0:c1]
+            xx_f = xx[y1:y2 + 1]
+            yy_f = yy[y1:y2 + 1]
             tinta_a = np.array(tinta, dtype="float32")
-            ting_refr = refratado * (1 - forca) + tinta_a * forca
-            ting_base = base * (1 - forca) + tinta_a * forca
-            # fade cosseno: refracao cheia no aro, zero a 68px
-            # pra dentro (transicao suave e continua, sem corte)
-            t = np.clip(np.maximum(dist, 0) / 68.0, 0, 1)
-            alfa = (0.5 + 0.5 * np.cos(np.pi * t))[..., None]
-            tingido = ting_base * (1 - alfa) + ting_refr * alfa
+            ting_base = (base[y1:y2 + 1] * (1 - forca) +
+                         tinta_a * forca)
             # reflexo MEDIO (20:31 "Vc tirou muito o reflexo"):
             # faixa diagonal larga e suave (metade da forte de
             # antes, gradiente continuo sem linha dura) ...
-            faixa = np.exp(-(((xx - 0.72 * larg) +
-                              (yy - y1) * 0.55) / 230.0) ** 2)
-            tingido += (faixa * 30.0)[..., None]
+            faixa = np.exp(-(((xx_f - 0.72 * larg) +
+                              (yy_f - y1) * 0.55) / 230.0) ** 2)
             # ... e filete claro do aro, mais forte em cima
             aro = np.exp(-np.maximum(dist, 0) / 5.0)
             cima = np.clip(-ny_s, 0, 1)
-            tingido += (aro * (38 + 64 * cima))[..., None]
-            saida[dentro] = tingido[dentro]
+            tingido = (ting_base + (faixa * 30.0)[..., None] +
+                       (aro * (38 + 64 * cima))[..., None])
+            # fade cosseno: refracao cheia no aro, zero a 68px
+            # pra dentro (transicao suave e continua, sem corte)
+            banda = dentro & (dist < 68)
+            desloc = 150.0 * np.exp(
+                -np.maximum(dist[banda], 0) / 21.0)
+            sx = np.clip(xx_f[banda] + nx_s[banda] * desloc +
+                         margem, 0,
+                         larg + 2 * margem - 1).astype(int)
+            sy = np.clip(yy_f[banda] + ny_s[banda] * desloc +
+                         margem, 0,
+                         alt + 2 * margem - 1).astype(int)
+            refratado = fonte_pad[sy, sx]
+            ting_refr = refratado * (1 - forca) + tinta_a * forca
+            t = np.clip(np.maximum(dist[banda], 0) / 68.0, 0, 1)
+            alfa = (0.5 + 0.5 * np.cos(np.pi * t))[..., None]
+            tingido[banda] += ((ting_refr - ting_base[banda]) *
+                               alfa)
+            saida_f = saida[y1:y2 + 1]
+            saida_f[dentro] = tingido[dentro]
         imagem = Image.fromarray(
             np.clip(saida, 0, 255).astype("uint8"))
         return imagem.crop((0, 0, largura, altura_max))
 
+    def _gerar_vidro_pil():
+        """Vidro sem numpy (2026-12-26 anti-bug da noite): o
+        instalador do PC nao garantia python3-numpy e o
+        _gerar_vidro() sem protecao matava o Spotlight antes de
+        abrir (ImportError, foto/log antes). Reserva so com
+        PIL: fundo real desfocado + tinta da pilula/cartao +
+        aro claro, sem refracao — abre e le em qualquer Mint."""
+        from PIL import (Image, ImageDraw, ImageEnhance,
+                         ImageFilter)
+        fundo = _capturar_fundo()
+        if fundo.size != (largura + 16, altura_max):
+            fundo = fundo.resize((largura + 16, altura_max))
+        borrado = fundo.filter(ImageFilter.GaussianBlur(16))
+        borrado = ImageEnhance.Color(borrado).enhance(1.35)
+        borrado = ImageEnhance.Brightness(borrado).enhance(1.06)
+        saida = fundo.copy()
+        for (x1, y1, x2, y2, raio, tinta, forca) in [
+                (0, 0, largura - 1, PILULA_H - 1, PILULA_H // 2,
+                 (8, 12, 20), 0.62),
+                (CARTAO_X, CARTAO_Y, CARTAO_X + CARTAO_W - 1,
+                 altura_max - 1, RAIO_CARTAO, (68, 82, 102),
+                 0.47)]:
+            tingido = Image.blend(borrado, Image.new(
+                "RGB", borrado.size, tinta), forca)
+            mascara = Image.new("L", borrado.size, 0)
+            ImageDraw.Draw(mascara).rounded_rectangle(
+                [x1, y1, x2, y2], radius=raio, fill=255)
+            saida.paste(tingido, (0, 0), mascara)
+            ImageDraw.Draw(saida, "RGBA").rounded_rectangle(
+                [x1 + 1, y1 + 1, x2 - 1, y2 - 1], radius=raio,
+                outline=(255, 255, 255, 110), width=2)
+        return saida.crop((0, 0, largura, altura_max))
+
     from PIL import ImageTk
-    vidro_img = _gerar_vidro()
+    try:
+        vidro_img = _gerar_vidro()
+    except Exception:
+        vidro_img = _gerar_vidro_pil()
     vidro_ph = ImageTk.PhotoImage(vidro_img)
 
     # ---------- forma da janela: pilula + cartao (vao livre) ----------
@@ -20224,13 +20661,26 @@ def app_spotlight():
             return _tiles[chave_cache]
         from PIL import Image, ImageDraw, ImageFilter
         caminho = None
-        for base in (os.path.join(HOME, ".local/share/icons/"
-                                  "liquidglass/apps/128"),
-                     os.path.join(PROJ, "assets/icones-originais")):
-            if os.path.exists(os.path.join(base, chave + ".png")):
-                caminho = os.path.join(base, chave + ".png")
-                break
+        if chave.startswith("sistema:"):
+            # icone do app instalado no sistema, no mesmo
+            # fundinho branco dos apps do Retrô
+            _arq = chave[len("sistema:"):]
+            caminho = _arq if _arq and os.path.exists(_arq) else None
+        else:
+            for base in (os.path.join(HOME, ".local/share/icons/"
+                                      "liquidglass/apps/128"),
+                         os.path.join(PROJ,
+                                      "assets/icones-originais")):
+                if os.path.exists(os.path.join(base,
+                                               chave + ".png")):
+                    caminho = os.path.join(base, chave + ".png")
+                    break
         resultado = None
+        if caminho:
+            try:
+                Image.open(caminho).verify()
+            except Exception:
+                caminho = None  # icone quebrado nao derruba a busca
         if caminho:
             escala = 3
             lado = tamanho * escala
@@ -20299,6 +20749,15 @@ def app_spotlight():
                 pass
         if tipo == "app":
             fechar(); abrir_app(alvo)
+        elif tipo == "app_sistema":
+            # argv ja sem %U/%F e sem shell (ver _apps_sistema)
+            fechar()
+            try:
+                subprocess.Popen(alvo, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            except Exception:
+                pass
         elif tipo == "launcher":
             fechar(); sh(alvo)
         elif tipo == "atalho_usuario":
@@ -20307,26 +20766,31 @@ def app_spotlight():
         elif tipo == "muft_app":
             fechar(); sh(alvo)
         elif tipo == "arquivo":
-            fechar(); sh(f'xdg-open "{alvo}"')
+            fechar(); abrir_externo(alvo)
         elif tipo == "copiado":
-            # Copia de novo e FICA aberto (sem compositor, fechar
-            # mataria o dono da area de transferencia): a linha
-            # ganha o certo verde "Copiado, pronto pra colar".
-            r.clipboard_clear(); r.clipboard_append(alvo); r.update()
+            # Copia de novo e FICA aberto: a linha ganha o certo
+            # verde "Copiado, pronto pra colar". Quem segura a
+            # copia depois do Esc e o segurador do
+            # area_transferencia.copiar -- antes o dono era o
+            # proprio Spotlight e colar em outro app vinha vazio
+            # (2026-12-26 noite).
             try:
                 import area_transferencia as _at
+                _at.copiar(alvo, raiz=r)
                 _at.registrar(alvo)
             except Exception:
-                pass
+                r.clipboard_clear(); r.clipboard_append(alvo)
+                r.update()
             estado["copiado_feedback"] = alvo
             desenhar()
         elif tipo == "calculo":
-            r.clipboard_clear(); r.clipboard_append(alvo); r.update()
             try:
                 import area_transferencia as _at
+                _at.copiar(alvo, raiz=r)
                 _at.registrar(alvo)
             except Exception:
-                pass
+                r.clipboard_clear(); r.clipboard_append(alvo)
+                r.update()
             estado["texto"] = alvo
             estado["cursor"] = len(alvo)
             desenhar()
@@ -20338,8 +20802,12 @@ def app_spotlight():
             if alvo == "copiar-data":
                 agora = datetime.datetime.now()
                 valor = agora.strftime("%d/%m/%Y %H:%M")
-                r.clipboard_clear(); r.clipboard_append(valor)
-                r.update()
+                try:
+                    import area_transferencia as _at
+                    _at.copiar(valor, raiz=r)
+                except Exception:
+                    r.clipboard_clear(); r.clipboard_append(valor)
+                    r.update()
                 estado["texto"] = valor
                 estado["cursor"] = len(valor)
                 desenhar()
@@ -20445,6 +20913,7 @@ def app_spotlight():
         regioes.clear()
         plano = estado.get("plano")
         chave = (estado["texto"], estado["cursor"], estado["pisca"],
+                 estado.get("tudo", False),
                  estado["modo"], sel[0], hover[0],
                  tuple((n, c) for n, c, _i in desenho["grade"]),
                  tuple(tuple(str(x) for x in linha[:5]) +
@@ -20668,6 +21137,19 @@ def app_spotlight():
         def icone_arquivo_img(x, y, ext):
             if not ativo:
                 return
+            if ext == "pasta":
+                # pasta azul estilo Finder: aba atras, corpo na
+                # frente, sem virar documento com "PAST" escrito
+                sombra_caixa((x - 3, y + 8, x + 37, y + 40), 7,
+                             alfa=60, dy=2, blur=5)
+                d.polygon([(X(x - 3), X(y + 38)), (X(x - 3), X(y + 10)),
+                           (X(x + 11), X(y + 10)), (X(x + 16), X(y + 15)),
+                           (X(x + 37), X(y + 15)), (X(x + 37), X(y + 38))],
+                          fill=(64, 156, 255, 255))
+                caixa_grad((x - 3, y + 17, x + 37, y + 40), 6,
+                           "#6db9ff", "#2f8df6",
+                           contorno="#bfe0ff", contorno_alfa=150)
+                return
             sombra_caixa((x, y, x + 34, y + 44), 6, alfa=60, dy=2,
                          blur=5)
             caixa_grad((x, y, x + 34, y + 44), 6, "#ffffff",
@@ -20715,10 +21197,59 @@ def app_spotlight():
         linha_suave([(46, cy_p + 8), (54, cy_p + 16)], "#d7e1ec",
                     larg=3)
         if texto:
-            texto_img(84, cy_p, _cortar(texto, 23, largura - 220),
-                      23, TEXTO)
-            if estado["pisca"] and ativo:
-                cx = 84 + _fonte(23).measure(texto[:estado["cursor"]])
+            # Ctrl+A de verdade (2026-12-26 noite): a selecao
+            # aparece atras do texto, igual a qualquer campo;
+            # antes ele so movia o cursor pro fim e digitar
+            # grudava no texto velho
+            # Janela do texto segue o cursor (2026-12-26 noite):
+            # busca longa mostrava sempre o COMECO cortado
+            # ("chaveiro personali...") e o que ele acabava de
+            # digitar ficava invisivel, cursor solto no fim da
+            # pilula. Igual a qualquer campo: a parte visivel
+            # termina no cursor (com ... na frente quando rolou)
+            # e Home volta a mostrar o comeco.
+            _f23 = _fonte(23)
+            _max_txt = largura - 220
+            _cur = max(0, min(estado["cursor"], len(texto)))
+            _ini = 0
+            if _f23.measure(texto) > _max_txt:
+                # Mantem a janela onde estava se o cursor continua
+                # dentro dela e o texto antes dela nao mudou:
+                # recalcular do zero fazia a janela pular pra tras
+                # ao clicar/seta no meio do texto longo, e a letra
+                # digitada sumia atras do "..." do fim.
+                _prev = desenho.get("texto_ini", 0)
+                if 0 < _prev <= _cur and \
+                        texto[:_prev] == desenho.get(
+                            "texto_ini_prefixo") and \
+                        _f23.measure("…" + texto[_prev:_cur]) \
+                        <= _max_txt:
+                    _ini = _prev
+                else:
+                    _pre = "…" if _cur else ""
+                    while _ini < _cur and _f23.measure(
+                            _pre + texto[_ini:_cur]) > _max_txt:
+                        _ini += 1
+                        _pre = "…"
+            _visivel = ("…" if _ini else "") + texto[_ini:]
+            _visivel = _cortar(_visivel, 23, _max_txt)
+            # onde a janela do texto comeca, pro clique na pilula
+            # pousar o cursor na letra clicada (ver clicar())
+            desenho["texto_ini"] = _ini
+            desenho["texto_ini_prefixo"] = texto[:_ini]
+            if estado.get("tudo") and ativo:
+                _larg_sel = min(_f23.measure(_visivel), _max_txt)
+                d.rounded_rectangle(
+                    [X(80), X(20), X(88 + _larg_sel),
+                     X(PILULA_H - 20)],
+                    radius=10 * _E, fill=(10, 132, 255, 190))
+            texto_img(84, cy_p, _visivel, 23, TEXTO)
+            if estado["pisca"] and ativo \
+                    and not estado.get("tudo"):
+                cx = 84 + min(
+                    _f23.measure(("…" if _ini else "")
+                                 + texto[_ini:_cur]),
+                    _max_txt)
                 d.rounded_rectangle(
                     [X(cx + 1), X(24), X(cx + 3), X(PILULA_H - 24)],
                     radius=_E, fill=(255, 255, 255, 255))
@@ -20733,6 +21264,8 @@ def app_spotlight():
             regioes.append((lx - 16, 8, lx + 16, PILULA_H - 8,
                             ("limpar", None)))
         else:
+            desenho["texto_ini"] = 0
+            desenho["texto_ini_prefixo"] = ""
             if estado["pisca"] and ativo:
                 d.rounded_rectangle(
                     [X(76), X(24), X(78), X(PILULA_H - 24)],
@@ -21129,6 +21662,7 @@ def app_spotlight():
     # ---------- busca (mesma logica, nova pintura) ----------
     def desenhar():
         estado["modo"] = "busca"
+        estado["tudo"] = False
         sel[0] = -1
         hover[0] = -1
         q = estado["texto"].strip().lower()
@@ -21179,12 +21713,25 @@ def app_spotlight():
                 achados.sort(key=lambda a: (a[0], a[1]))
                 return [linha for _n, _o, linha in achados]
             if _mostra_apps:
-                linhas += _ordenadas(
+                # apps do Retrô e apps instalados no sistema na
+                # mesma regua: "libreoffice" acha o LibreOffice do
+                # Mint (antes: Apps 0, so "Pedir ao Muse"), e um
+                # nome exato do sistema nao fica atras de um
+                # casamento fraco interno. Empate: interno primeiro.
+                _candidatos = [
                     (nome, chave,
                      ("Aplicativos", nome,
                       CATEGORIA_DE.get(chave, "Aplicativo"),
                       chave, ("app", chave)))
-                    for nome, chave, _cmd, _t in APPS)
+                    for nome, chave, _cmd, _t in APPS]
+                _candidatos += [
+                    (nome, termos,
+                     ("Aplicativos", nome, "Aplicativo",
+                      "sistema:" + icone,
+                      ("app_sistema", argv)))
+                    for nome, termos, icone, argv
+                    in _apps_sistema()]
+                linhas += _ordenadas(_candidatos)
             try:
                 import atalhos_usuario as _atalhos
                 linhas += _ordenadas(
@@ -21240,17 +21787,30 @@ def app_spotlight():
                       "md": "Texto", "doc": "Documento",
                       "docx": "Documento", "zip": "Arquivo ZIP",
                       "stl": "Modelo 3D STL", "3mf": "Modelo 3D 3MF"}
+            # Dedup por CAMINHO, nao por nome (2026-12-26
+            # noite): chaveiro-cassia.stl em Documentos e em
+            # Downloads sao dois arquivos; esconder um fazia o
+            # Enter abrir a copia errada sem ele saber da outra.
+            # O subtitulo ja mostra a pasta de cada um.
             _vistos, _arquivos = set(), []
             for caminho in (_arquivos_busca(q, limite=40)
                             if _mostra_arquivos else ()):
                 nome = os.path.basename(caminho)
-                if nome.lower() in _vistos:
+                if caminho in _vistos:
                     continue
-                _vistos.add(nome.lower())
-                ext = nome.rsplit(".", 1)[-1].lower() \
-                    if "." in nome else ""
-                pasta = os.path.basename(os.path.dirname(caminho))
-                detalhe = _tipos.get(ext, "Arquivo")
+                _vistos.add(caminho)
+                # pasta no resultado: icone de pasta e subtitulo
+                # "Pasta", sem o tamanho do inode disfarcado de
+                # tamanho do conteudo
+                _eh_pasta = os.path.isdir(caminho)
+                ext = "pasta" if _eh_pasta else (
+                    nome.rsplit(".", 1)[-1].lower()
+                    if "." in nome else "")
+                _pai = os.path.dirname(caminho)
+                pasta = ("Início" if _pai == HOME else
+                         os.path.basename(_pai))
+                detalhe = ("Pasta" if _eh_pasta
+                           else _tipos.get(ext, "Arquivo"))
                 # "Documento PDF" -> "PDF": o subtitulo cabe
                 # inteiro com tamanho, data e pasta
                 for _prefixo in ("Documento ", "Imagem ",
@@ -21274,7 +21834,8 @@ def app_spotlight():
                                 "ontem" if (hoje - quando).days == 1
                                 else f"{quando.day} de "
                                      f"{meses[quando.month - 1]}")
-                    detalhe += f" · {tamanho} · {data_txt}"
+                    detalhe += (f" · {data_txt}" if _eh_pasta
+                                else f" · {tamanho} · {data_txt}")
                 except Exception:
                     pass
                 _arquivos.append(
@@ -21289,7 +21850,9 @@ def app_spotlight():
                 _copiados = []
                 for _item in _at.historico():
                     _txt = _item.get("texto", "")
-                    if qs in _sem_acento(_txt):
+                    _txt_n = _sem_acento(_txt)
+                    if all(t in _txt_n for t in
+                           re.split(r"[^a-z0-9]+", qs) if t):
                         _ok = estado.get("copiado_feedback") == _txt
                         _copiados.append((
                             "Área de transferência",
@@ -21427,6 +21990,38 @@ def app_spotlight():
                     linhas.append(("Ações rápidas", titulo, sub,
                                    acao[3],
                                    ("acao_sistema", _aid)))
+        # Tela baixa: so entram linhas que cabem inteiras no
+        # cartao, com o rodape de dicas visivel. Antes iam 9
+        # linhas sempre: em 1280x720 as ultimas ficavam fora
+        # do cartao, a seta selecionava item invisivel e o
+        # Enter abria o que ele nao estava vendo (foto
+        # 2026-12-26 02:46). A conta espelha as alturas do
+        # pintar(); em tela grande nada e cortado.
+        _y = CARTAO_Y
+        if desenho.get("filtros"):
+            _y += 52
+        if grade:
+            _y += 182
+        _categoria = None
+        _visiveis = []
+        for _linha in linhas:
+            _grande = _linha[0] == "Atalhos de Apps"
+            _cabecalho = 0
+            if _linha[0] != _categoria:
+                _cabecalho = (38 if _grande else
+                              46 if _categoria is None
+                              and not grade else 42)
+            _altura_linha = (64 if _grande else
+                             76 if _linha[0] in ("Cálculo",
+                                                 "Conversão")
+                             else 60)
+            if _visiveis and _y + _cabecalho + _altura_linha \
+                    + 60 > altura_max:
+                break
+            _y += _cabecalho + _altura_linha
+            _categoria = _linha[0]
+            _visiveis.append(_linha)
+        linhas = _visiveis
         desenho["linhas"] = linhas
         desenho["grade"] = grade
         itens.clear()
@@ -21442,6 +22037,34 @@ def app_spotlight():
         return None
 
     def clicar(evento):
+        # Clique no texto da pilula pousa o cursor onde clicou,
+        # igual a qualquer campo (2026-12-26 anti-bug da noite):
+        # antes o clique nao fazia nada -- corrigir uma letra no
+        # comeco exigia Home/seta segurada e digitar grudava no
+        # fim ("calculadorax" clicando no comeco); com Ctrl+A o
+        # clique nem desfazia a selecao e digitar apagava tudo.
+        # Respeita a janela rolada do texto longo (texto_ini) e
+        # nao rouba o x de limpar (a partir de largura-116) nem
+        # o microfone, que seguem nas regioes abaixo.
+        if estado["modo"] == "busca" and evento.y < PILULA_H \
+                and evento.x < largura - 116:
+            texto = estado["texto"]
+            ini = min(desenho.get("texto_ini", 0), len(texto))
+            prefixo = "…" if ini else ""
+            f = _fonte(23)
+            alvo = evento.x - 84
+            pos, melhor = ini, None
+            for p in range(ini, len(texto) + 1):
+                larg = f.measure(prefixo + texto[ini:p])
+                if larg > largura - 220 and p > ini:
+                    break  # alem do que esta visivel na pilula
+                if melhor is None or abs(larg - alvo) < melhor:
+                    pos, melhor = p, abs(larg - alvo)
+            estado["cursor"] = pos
+            estado["tudo"] = False
+            estado["pisca"] = True
+            pintar()
+            return
         acao = _regiao(evento.x, evento.y)
         if not acao:
             return
@@ -21513,72 +22136,197 @@ def app_spotlight():
         return "break"
 
     def tecla(evento):
+        # Teclado do PC real (2026-12-26 noite): Enter do
+        # teclado numerico (KP_Enter) nao confirmava nada,
+        # Ctrl+A so movia o cursor (digitar grudava no texto
+        # velho), Ctrl+Backspace apagava 1 letra e colar texto
+        # com quebra de linha vazava da pilula em duas linhas.
         texto, cursor = estado["texto"], estado["cursor"]
-        if evento.keysym == "Escape":
+        ctrl = bool(evento.state & 0x4)
+        tecla_nome = evento.keysym
+        tudo = bool(estado.get("tudo")) and bool(texto)
+
+        def _inicio_palavra(pos):
+            i = pos
+            while i > 0 and texto[i - 1] in " -_/.":
+                i -= 1
+            while i > 0 and texto[i - 1] not in " -_/.":
+                i -= 1
+            return i
+
+        def _fim_palavra(pos):
+            i = pos
+            while i < len(texto) and texto[i] in " -_/.":
+                i += 1
+            while i < len(texto) and texto[i] not in " -_/.":
+                i += 1
+            return i
+
+        if tecla_nome == "Escape":
             if estado.get("confirmar"):
                 estado["confirmar"] = None
                 desenhar()
+            elif tudo:
+                estado["tudo"] = False
+                pintar()
             else:
                 fechar()
-        elif evento.keysym in ("Tab", "ISO_Left_Tab"):
+        elif tecla_nome in ("Tab", "ISO_Left_Tab"):
             if desenho.get("filtros"):
                 _ids = [f[0] for f in desenho["filtros"]]
                 _atual = _ids.index(
                     estado.get("filtro", "tudo")) \
                     if estado.get("filtro", "tudo") in _ids else 0
-                _passo = -1 if evento.keysym == "ISO_Left_Tab" \
+                _passo = -1 if tecla_nome == "ISO_Left_Tab" \
                     or evento.state & 0x1 else 1
                 estado["filtro"] = _ids[
                     (_atual + _passo) % len(_ids)]
                 desenhar()
-        elif evento.keysym == "Return":
+        elif tecla_nome in ("Return", "KP_Enter"):
             confirmar()
-        elif evento.keysym == "Down":
+        elif tecla_nome in ("Down", "KP_Down"):
             selecionar(sel[0] + 1)
-        elif evento.keysym == "Up":
+        elif tecla_nome in ("Up", "KP_Up"):
             selecionar(sel[0] - 1 if sel[0] > 0 else 0)
-        elif evento.keysym == "Prior":
+        elif tecla_nome in ("Prior", "KP_Prior"):
             selecionar(sel[0] - 5)
-        elif evento.keysym == "Next":
+        elif tecla_nome in ("Next", "KP_Next"):
             selecionar(sel[0] + 5)
-        elif evento.keysym == "BackSpace":
+        elif ctrl and tecla_nome.lower() == "a":
+            estado["tudo"] = bool(texto)
+            estado["cursor"] = len(texto)
+            pintar()
+        elif ctrl and tecla_nome.lower() in ("c", "x") and tudo:
+            try:
+                import area_transferencia as _at
+                _at.copiar(texto, raiz=r)
+            except Exception:
+                r.clipboard_clear()
+                r.clipboard_append(texto)
+                r.update()
+            if tecla_nome.lower() == "x":
+                estado["texto"] = ""
+                estado["cursor"] = 0
+                desenhar()
+            else:
+                pintar()
+        elif ctrl and tecla_nome.lower() == "u":
+            estado["texto"] = texto[cursor:]
+            estado["cursor"] = 0
+            desenhar()
+        elif tecla_nome == "BackSpace" and (ctrl or tudo):
+            if tudo:
+                estado["texto"] = ""
+                estado["cursor"] = 0
+            elif cursor > 0:
+                ini_palavra = _inicio_palavra(cursor)
+                estado["texto"] = (texto[:ini_palavra] +
+                                   texto[cursor:])
+                estado["cursor"] = ini_palavra
+            desenhar()
+        elif tecla_nome == "Delete" and (ctrl or tudo):
+            if tudo:
+                estado["texto"] = ""
+                estado["cursor"] = 0
+            elif cursor < len(texto):
+                estado["texto"] = (texto[:cursor] +
+                                   texto[_fim_palavra(cursor):])
+            desenhar()
+        elif tecla_nome == "BackSpace":
             if cursor > 0:
                 estado["texto"] = texto[:cursor - 1] + texto[cursor:]
                 estado["cursor"] = cursor - 1
                 desenhar()
-        elif evento.keysym == "Delete":
+        elif tecla_nome == "Delete":
             if cursor < len(texto):
                 estado["texto"] = texto[:cursor] + texto[cursor + 1:]
                 desenhar()
-        elif evento.keysym == "Left":
-            estado["cursor"] = max(0, cursor - 1); pintar()
-        elif evento.keysym == "Right":
-            estado["cursor"] = min(len(texto), cursor + 1); pintar()
-        elif evento.keysym == "Home":
+        elif tecla_nome in ("Left", "KP_Left"):
+            estado["tudo"] = False
+            estado["cursor"] = (_inicio_palavra(cursor) if ctrl
+                                else 0 if tudo
+                                else max(0, cursor - 1))
+            pintar()
+        elif tecla_nome in ("Right", "KP_Right"):
+            estado["tudo"] = False
+            estado["cursor"] = (_fim_palavra(cursor) if ctrl
+                                else len(texto) if tudo
+                                else min(len(texto), cursor + 1))
+            pintar()
+        elif tecla_nome in ("Home", "KP_Home"):
+            estado["tudo"] = False
             estado["cursor"] = 0; pintar()
-        elif evento.keysym == "End":
+        elif tecla_nome in ("End", "KP_End"):
+            estado["tudo"] = False
             estado["cursor"] = len(texto); pintar()
-        elif evento.state & 0x4 and evento.keysym.lower() == "v":
+        elif ctrl and tecla_nome.lower() == "v":
             try:
                 colado = r.clipboard_get()
             except Exception:
                 colado = ""
+            # quebra de linha/tab colada vira espaco: a pilula
+            # e de uma linha so e a busca e por palavras
+            colado = " ".join(str(colado).split())
             if colado:
-                estado["texto"] = (texto[:cursor] + colado +
-                                   texto[cursor:])
-                estado["cursor"] = cursor + len(colado)
+                if tudo:
+                    estado["texto"] = colado
+                    estado["cursor"] = len(colado)
+                else:
+                    estado["texto"] = (texto[:cursor] + colado +
+                                       texto[cursor:])
+                    estado["cursor"] = cursor + len(colado)
                 desenhar()
-        elif evento.state & 0x4 and evento.keysym.lower() == "a":
-            estado["cursor"] = len(texto); pintar()
         elif len(evento.char) == 1 and evento.char.isprintable() \
-                and not (evento.state & 0x4):
-            estado["texto"] = texto[:cursor] + evento.char + texto[cursor:]
-            estado["cursor"] = cursor + 1
+                and not ctrl:
+            if tudo:
+                estado["texto"] = evento.char
+                estado["cursor"] = 1
+            else:
+                estado["texto"] = (texto[:cursor] + evento.char +
+                                   texto[cursor:])
+                estado["cursor"] = cursor + 1
             desenhar()
         estado["pisca"] = True
         return "break"
 
     r.bind("<KeyPress>", tecla)
+
+    # Clicar fora fecha, igual ao Mac (2026-12-26 anti-bug da
+    # noite): sem isso, abrir o Spotlight e clicar num app atras
+    # (Bambu Studio, Notas) deixava o vidro flutuando por cima do
+    # app ate apertar Esc/Ctrl+Espaco de novo. O xfwm4 do Mint da
+    # o foco pra janela clicada; aqui, perder o foco pra fora do
+    # processo fecha. Cuidados: espera curta antes de conferir
+    # (clique DENTRO move o foco da raiz pro canvas e nao pode
+    # fechar), carencia na abertura (o focus_force vem 120 ms
+    # depois de mapear) e modo plano/resposta nao fecha no
+    # clique -- fechar mataria a thread do Muse no meio de um
+    # plano confirmado; ali quem fecha continua sendo o Esc.
+    estado["pode_fechar_fora"] = False
+    r.after(900, lambda: estado.__setitem__(
+        "pode_fechar_fora", True))
+
+    def _perdeu_foco(_e=None):
+        def conferir():
+            try:
+                if not estado.get("pode_fechar_fora"):
+                    # clicou fora na carencia da abertura: sem
+                    # reconferir, nao vem outro FocusOut e ele
+                    # ficaria aberto por cima do app
+                    r.after(600, conferir)
+                    return
+                if estado["modo"] != "busca":
+                    return
+                if r.focus_get() is None:
+                    fechar()
+            except Exception:
+                pass
+        try:
+            r.after(180, conferir)
+        except Exception:
+            pass
+
+    r.bind("<FocusOut>", _perdeu_foco)
 
     def piscar():
         estado["pisca"] = not estado["pisca"]
@@ -21599,7 +22347,24 @@ def app_spotlight():
     estado["mapeada"] = True
     r.after(120, lambda: (r.lift(), r.focus_force()))
     r.after(530, piscar)
+
+    def _vigiar_fechar():
+        # segundo Ctrl+Espaco (SIGUSR1): fecha igual ao Mac
+        if _fechar_spot["pedido"]:
+            r.destroy()
+            return
+        r.after(120, _vigiar_fechar)
+
+    r.after(120, _vigiar_fechar)
     r.mainloop()
+    # limpa a trava se ainda for nossa (outro Spotlight que ja
+    # abriu depois nao pode perder a trava dele)
+    try:
+        with open(_trava_spot, encoding="utf-8") as _f:
+            if int(_f.read().strip()) == os.getpid():
+                os.remove(_trava_spot)
+    except Exception:
+        pass
 
 
 

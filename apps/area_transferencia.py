@@ -13,7 +13,7 @@ Desliga em Ajustes > Busca > Historico da Area de Transferencia
 Texto vazio ou gigante nao entra; repetir a mesma copia so traz o
 item pro topo, sem duplicar. Maximo de 20 itens.
 """
-import datetime, json, os, re
+import datetime, json, os, re, subprocess, sys
 
 HOME = os.path.expanduser("~")
 DATA = os.path.join(HOME, ".local/share/computador-retro")
@@ -67,6 +67,77 @@ def registrar(texto, agora=None):
                      "quando": agora.isoformat(timespec="seconds")})
     _salvar(itens[:MAX_ITENS])
     return True
+
+
+# Quem segura a copia depois que quem copiou fecha: no X11 a
+# area de transferencia mora no processo dono da selecao --
+# o Spotlight copiava o resultado da conta, o Gustavo apertava
+# Esc e colar no Notas/Bambu vinha vazio, porque o dono tinha
+# morrido (medido 2026-12-26 noite; o instalador nem punha
+# xclip/xsel no PC dele). O segurador e um python3-tk minimo
+# (ja garantido pelo instalador) que le o texto pelo stdin --
+# nunca pela linha de comando, que qualquer um le no ps --,
+# assume a selecao e sai sozinho quando outra copia toma o
+# lugar. Com xclip/xsel/wl-copy na maquina, eles fazem esse
+# papel (forkam e seguram a selecao) e nenhum segurador nasce.
+_SEGURADOR = (
+    "import sys, tkinter as tk\n"
+    "texto = sys.stdin.read()\n"
+    "if not texto:\n"
+    "    raise SystemExit\n"
+    "r = tk.Tk(); r.withdraw()\n"
+    "r.clipboard_clear(); r.clipboard_append(texto); r.update()\n"
+    "def conferir():\n"
+    "    try:\n"
+    "        atual = r.clipboard_get()\n"
+    "    except Exception:\n"
+    "        atual = None\n"
+    "    if atual != texto:\n"
+    "        r.destroy(); return\n"
+    "    r.after(1500, conferir)\n"
+    "r.after(1500, conferir)\n"
+    "r.mainloop()\n")
+
+
+def copiar(texto, raiz=None):
+    """Copia de verdade: cola em outro app mesmo depois que
+    quem copiou (Spotlight) fechar. A janela atual assume na
+    hora (colar imediato funciona) e o segurador assume em
+    seguida, sem mudar o texto. Devolve True se algum caminho
+    segurou a copia."""
+    texto = str(texto or "")
+    if not texto:
+        return False
+    if raiz is not None:
+        try:
+            raiz.clipboard_clear()
+            raiz.clipboard_append(texto)
+            raiz.update()
+        except Exception:
+            pass
+    for cmd in (["xclip", "-selection", "clipboard"],
+                ["xsel", "--clipboard", "--input"],
+                ["wl-copy"]):
+        try:
+            p = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            p.communicate(texto.encode("utf-8"), timeout=2)
+            if p.returncode == 0:
+                return True
+        except Exception:
+            continue
+    try:
+        p = subprocess.Popen(
+            [sys.executable, "-c", _SEGURADOR],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+        p.stdin.write(texto.encode("utf-8"))
+        p.stdin.close()
+        return True
+    except Exception:
+        return raiz is not None
 
 
 def apagar(texto):

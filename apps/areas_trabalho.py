@@ -87,10 +87,20 @@ def _salvar_json(caminho, dados, modo=None):
 
 
 def papel_padrao():
-    for caminho in (os.path.join(HOME, "Pictures",
+    # aurora HQ primeiro: a copia em Pictures pode ser a baixa
+    # (630x360) gravada por versao antiga (2026-12-26)
+    try:
+        from configuracoes import aurora_hq
+        from configuracoes import pasta_usuario as _pasta_img
+        hq = aurora_hq()
+    except Exception:
+        hq = os.path.join(PROJ, "assets",
+                          "papel-de-parede-aurora-1890.jpg")
+    for caminho in (hq,
+                    _pasta_img("imagens",
+                               "papel-de-parede-aurora.jpg"),
+                    os.path.join(HOME, "Pictures",
                                  "papel-de-parede-aurora.jpg"),
-                    os.path.join(PROJ, "assets",
-                                 "papel-de-parede-aurora-1890.jpg"),
                     os.path.join(PROJ, "assets",
                                  "papel-de-parede-aurora.jpg")):
         if os.path.isfile(caminho):
@@ -113,8 +123,9 @@ def config_da_area_agora():
 
 
 def gerar_papel(arquivo, topo, base):
-    """Degradê 1920x1200 salvo em ~/Pictures (uma vez só)."""
-    pasta = os.path.join(HOME, "Pictures", "computador-retro-papeis")
+    """Degradê 1920x1200 salvo em Imagens (uma vez só)."""
+    from configuracoes import pasta_usuario as _pasta_img
+    pasta = _pasta_img("imagens", "computador-retro-papeis")
     caminho = os.path.join(pasta, arquivo)
     if os.path.isfile(caminho):
         return caminho
@@ -723,8 +734,9 @@ class Areas:
                   for a in self.estado["areas"]}
         papel = None
         for _nome, arquivo, topo, base in PAPEIS_NOVOS:
-            candidato = os.path.join(
-                HOME, "Pictures", "computador-retro-papeis", arquivo)
+            from configuracoes import pasta_usuario as _pasta_img
+            candidato = _pasta_img(
+                "imagens", "computador-retro-papeis", arquivo)
             if candidato not in usados:
                 papel = gerar_papel(arquivo, topo, base)
                 break
@@ -1783,28 +1795,76 @@ class Lateral:
 
 
 # --- daemon ------------------------------------------------------------
+_trava_fd = None
+
 def _instancia_unica():
+    """Um daemon so. Anti-bug 2026-12-26 (noite, PC real): a
+    trava antiga so lia o pidfile e fazia os.kill(pid, 0) --
+    depois de reiniciar, o pid velho reusado por outro
+    programa barrava o daemon pra sempre e o Ctrl+T mandava
+    comando pra ninguem (medido: --mostrar saia 0 sem abrir
+    a lateral). Agora e flock segurado a vida toda, igual
+    Ilha/barra/guardião: quem perde sai, o kernel solta se
+    morrer, pid reusado nao barra ninguem; espera curta
+    pro relancamento imediato."""
+    global _trava_fd
+    if _trava_fd is not None:
+        return True
+    import fcntl
     try:
-        with open(TRAVA, encoding="utf-8") as f:
-            pid = int(f.read().strip())
-        os.kill(pid, 0)
-        return False
+        os.makedirs(os.path.dirname(TRAVA), exist_ok=True)
+        fd = open(TRAVA, "a+")
     except Exception:
-        pass
-    os.makedirs(CONF_DIR, exist_ok=True)
-    with open(TRAVA, "w", encoding="utf-8") as f:
-        f.write(str(os.getpid()))
-    return True
+        return True    # sem trava, melhor abrir do que sumir
+    for _ in range(15):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fd.seek(0)
+            fd.truncate()
+            fd.write(str(os.getpid()))
+            fd.flush()
+            _trava_fd = fd
+            return True
+        except OSError:
+            time.sleep(0.1)
+    fd.close()
+    return False
 
 
 def _daemon_vivo():
+    """Daemon de verdade de pe? Trava flock segurada = sim.
+    Sem trava (daemon de versao antiga, pre-flock, ainda
+    rodando na troca de atualizacao) so conta se o pid do
+    arquivo for mesmo um areas_trabalho.py -- pid velho
+    reusado por outro programa nao pode fazer o --mostrar
+    mandar o comando pra ninguem e sair em silencio."""
+    import fcntl
+    try:
+        fd = open(TRAVA, "a+")
+    except Exception:
+        fd = None
+    if fd is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            fd.seek(0)
+            try:
+                return int(fd.read().strip())
+            except Exception:
+                return 1
+            finally:
+                fd.close()
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        fd.close()
     try:
         with open(TRAVA, encoding="utf-8") as f:
             pid = int(f.read().strip())
-        os.kill(pid, 0)
-        return pid
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"areas_trabalho.py" in f.read():
+                return pid
     except Exception:
-        return None
+        pass
+    return None
 
 
 def _mandar_comando(acao, valor=""):

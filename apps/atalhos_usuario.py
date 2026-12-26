@@ -38,6 +38,8 @@ import datetime, json, os, re, subprocess, sys, time, unicodedata
 
 HOME = os.path.expanduser("~")
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from configuracoes import pasta_usuario as _pasta
 CONF = os.path.join(HOME, ".config/computador-retro/atalhos-usuario.json")
 DATA = os.path.join(HOME, ".local/share/computador-retro")
 sys.path.insert(0, os.path.join(PROJ, "apps"))
@@ -1129,8 +1131,9 @@ def ler_arquivo_atalho(caminho):
 
 def arquivos_importaveis():
     achados = []
-    for pasta in ("Downloads", "Documents"):
-        base = os.path.join(os.path.expanduser("~"), pasta)
+    from configuracoes import pastas_usuario as _pastas
+    for base in (_pastas("downloads") + _pastas("documentos")):
+        pasta = os.path.basename(base)
         try:
             nomes = os.listdir(base)
         except Exception:
@@ -1427,6 +1430,30 @@ def _sh(cmd):
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+def _abrir_externo(alvo):
+    """Arquivo no app padrao SEM shell (nome com $/aspas/$(...)
+    nao pode virar outro caminho nem executar): alvo literal."""
+    for cmd in (["xdg-open", alvo], ["gio", "open", alvo],
+                ["exo-open", alvo]):
+        try:
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def _abrir_site(url):
+    """Site do atalho SEM shell: URL com $/aspas/$(...) literal."""
+    subprocess.Popen([os.path.join(PROJ, "abrir-webapp"),
+                      "atalho", url],
+                     stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
 def _copiar(texto):
     for cmd in (["xclip", "-selection", "clipboard"],
                 ["xsel", "--clipboard", "--input"], ["wl-copy"]):
@@ -1603,7 +1630,7 @@ def _executar_acao(acao, confirmar=False):
         return f"Abri {nome}." if nome else f"App '{param}' não achei."
     if tipo == "abrir_site":
         url = param if "://" in param else "https://" + param
-        _sh(f'"{PROJ}/abrir-webapp" atalho "{url}"')
+        _abrir_site(url)
         return f"Abri {url}."
     if tipo == "nota":
         caminho = os.path.join(DATA, "notas.json")
@@ -1666,12 +1693,12 @@ def _executar_acao(acao, confirmar=False):
                 else "Notificação mostrada.")
     if tipo == "abrir_pasta":
         pastas = {"inicio": HOME, "casa": HOME,
-                  "documentos": os.path.join(HOME, "Documents"),
-                  "downloads": os.path.join(HOME, "Downloads"),
-                  "imagens": os.path.join(HOME, "Pictures"),
-                  "fotos": os.path.join(HOME, "Pictures"),
-                  "desktop": os.path.join(HOME, "Desktop"),
-                  "area de trabalho": os.path.join(HOME, "Desktop"),
+                  "documentos": _pasta("documentos"),
+                  "downloads": _pasta("downloads"),
+                  "imagens": _pasta("imagens"),
+                  "fotos": _pasta("imagens"),
+                  "desktop": _pasta("area_de_trabalho"),
+                  "area de trabalho": _pasta("area_de_trabalho"),
                   "lixeira": "lixeira"}
         destino = pastas.get(_sem_acento(param).strip(),
                              os.path.expanduser(param or "~"))
@@ -1686,13 +1713,13 @@ def _executar_acao(acao, confirmar=False):
         caminho = os.path.expanduser(param)
         if not os.path.exists(caminho):
             return f"Arquivo '{param}' não achei."
-        _sh(f'xdg-open "{caminho}"')
+        _abrir_externo(caminho)
         return f"Abri {os.path.basename(caminho)}."
     if tipo == "pesquisar_web":
         import urllib.parse
         url = ("https://duckduckgo.com/?q="
                + urllib.parse.quote(param))
-        _sh(f'"{PROJ}/abrir-webapp" atalho "{url}"')
+        _abrir_site(url)
         return f"Pesquisando '{param}' na web."
     if tipo == "resumir_web":
         import agente
@@ -1782,7 +1809,8 @@ def _executar_acao(acao, confirmar=False):
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return f"Brilho em {valor}%."
     if tipo == "captura":
-        pasta = os.path.join(HOME, "Pictures")
+        from configuracoes import pasta_usuario as _pasta
+        pasta = _pasta("imagens")
         os.makedirs(pasta, exist_ok=True)
         nome = "captura-" + datetime.datetime.now().strftime(
             "%Y%m%d-%H%M%S") + ".png"
@@ -1889,10 +1917,10 @@ def _executar_acao(acao, confirmar=False):
         return texto
     if tipo == "contar_arquivos":
         pastas = {"inicio": HOME, "casa": HOME,
-                  "documentos": os.path.join(HOME, "Documents"),
-                  "downloads": os.path.join(HOME, "Downloads"),
-                  "imagens": os.path.join(HOME, "Pictures"),
-                  "desktop": os.path.join(HOME, "Desktop"),
+                  "documentos": _pasta("documentos"),
+                  "downloads": _pasta("downloads"),
+                  "imagens": _pasta("imagens"),
+                  "desktop": _pasta("area_de_trabalho"),
                   "lixeira": os.path.join(
                       HOME, ".local/share/Trash/files")}
         destino = pastas.get(_sem_acento(param).strip(),
@@ -3043,7 +3071,7 @@ def app(inicial=None):
             linha.pack(fill="x", padx=28, pady=6)
             n = len(info["acoes"])
             sub = (f"{n} {'ação' if n == 1 else 'ações'} · "
-                   f"{'Documentos' if pasta == 'Documents' else pasta}"
+                   f"{'Documentos' if pasta in ('Documents', 'Documentos') else pasta}"
                    f" · {os.path.basename(caminho)}")
             if len(sub) > 38:
                 sub = sub[:37].rstrip() + "…"
@@ -3100,7 +3128,7 @@ def app(inicial=None):
                 "Os atalhos dela voltam pra Todos os atalhos.",
                 botoes=("Cancelar", "Excluir"))
         except Exception:
-            escolha = "Excluir"
+            escolha = "Cancelar"  # dialogo falhou: nao exclui
         if escolha != "Excluir":
             return
         apagar_pasta(nome)
