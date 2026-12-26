@@ -87,20 +87,38 @@ def agora():
     except Exception:
         return base
 
+_config_sistema_cache = {"marca": None, "cfg": {}}
+
+
 def ler_config_sistema():
     """config.json dos Ajustes ({} se ainda nao existe).
 
     Cortada/tipo errado recupera da copia boa .bak: antes a
     barra de menus quebrava com AttributeError a cada tick
-    se o JSON fosse uma lista."""
+    se o JSON fosse uma lista. Cache por data+tamanho
+    (2026-12-26 17:50, desempenho em repouso): a barra chama
+    isto 1x/s pra sempre; reler+reparsear o mesmo JSON no
+    Core 2 Duo/HD morrendo era acordar disco a toa. Mudou o
+    arquivo, rele na hora (mesma latencia). Copia rasa na
+    saida pra quem mexer no dict nao envenenar o cache."""
     caminho = os.path.expanduser(
         "~/.config/computador-retro/config.json")
+    try:
+        st = os.stat(caminho)
+        marca = (st.st_mtime_ns, st.st_size)
+    except Exception:
+        marca = None
+    if marca is not None and             marca == _config_sistema_cache["marca"]:
+        return dict(_config_sistema_cache["cfg"])
     try:
         from configuracoes import ler_json_seguro
         cfg = ler_json_seguro(caminho, {})
     except Exception:
         cfg = {}
-    return cfg if isinstance(cfg, dict) else {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    _config_sistema_cache["marca"] = marca
+    _config_sistema_cache["cfg"] = cfg
+    return dict(cfg)
 
 
 def formatar_hora(quando=None, cfg=None, segundos=None):

@@ -1901,7 +1901,7 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
         elif contando:
             espera = max(33, int((1 - (time.time() % 1)) * 1000) + 5)
         else:
-            espera = 250
+            espera = 800  # parado: despertar() acorda na hora
         estado["animar_id"] = r.after(espera, animar)
 
     def despertar():
@@ -1919,10 +1919,15 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
         _antes = (estado["alvo_w"], estado["alvo_h"],
                   estado["expandido"], str(estado.get("foco_ativo")),
                   (estado.get("evento") or {}).get("ts"))
-        try:
-            r.lift()  # acima da barra de menus, mesmo fechada
-        except Exception:
-            pass
+        # lift a cada 200 ms era restack+expose 5x/s pra
+        # sempre (2026-12-26 17:50); 1x/s mantem a Ilha acima
+        # da barra sem martelar o servidor X
+        if time.time() - estado.get("lift_quando", 0) > 1:
+            estado["lift_quando"] = time.time()
+            try:
+                r.lift()  # acima da barra de menus, mesmo fechada
+            except Exception:
+                pass
         # Recorte ainda de pe? Se o xfwm4 remapear a Ilha e
         # a mascara cair da janela externa, ela volta a ser
         # o retangulo preto largo (2026-12-26 16:04) sem
@@ -2111,7 +2116,12 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
                       str(estado.get("foco_ativo")),
                       (estado.get("evento") or {}).get("ts")):
             despertar()
-        r.after(200, vigiar)
+        # fechada e sem atividade viva: 500 ms basta pro
+        # evento novo aparecer (antes 200 ms pra sempre);
+        # expandida/contando segue 200 ms
+        ativo = estado["expandido"] or estado.get("compacto") \
+            or estado.get("musica")
+        r.after(200 if ativo else 500, vigiar)
 
     def abrir_lado(lado):
         """Expande mostrando a atividade daquele lado (musica,
@@ -2316,6 +2326,14 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
         pass
 
     def vigiar_copiados():
+        # clipboard_get pede o texto ao dono da selecao (o
+        # Firefox, por exemplo) a cada olhada: 1,2 s acordava
+        # o app da frente pra sempre, e mesmo com o historico
+        # DESLIGADO nos Ajustes (2026-12-26 17:50). Desligado,
+        # nem pergunta; ligado, 2,5 s anota igual.
+        if ler_config().get("historico_copiados", True) is False:
+            r.after(5000, vigiar_copiados)
+            return
         try:
             texto = r.clipboard_get()
         except Exception:
@@ -2327,7 +2345,7 @@ def daemon():  # evento velho (>60s) e ignorado ao ligar
                 _at.registrar(texto)
             except Exception:
                 pass
-        r.after(1200, vigiar_copiados)
+        r.after(2500, vigiar_copiados)
 
     canvas.bind("<Button-1>", clicar)
     canvas.bind("<Button-3>", clique_direito)

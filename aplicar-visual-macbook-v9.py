@@ -55,7 +55,20 @@ def main():
                    check=False,
                    env={**os.environ,
                         "COMPUTADOR_RETRO_SEM_DOCK_V8": "1"})
-    subprocess.run([sys.executable, os.path.join(PROJ,"gerar-icones-v9.py"), HOME], check=False)
+    # Icones: falha NAO pode sumir (2026-12-26 17:44, PC real: a
+    # geracao nova nao chegou e a atualizacao anunciou sucesso com
+    # o fundinho velho). Continua aplicando o resto (autostarts
+    # etc.), mas sai com erro no fim pra quem chamou registrar e
+    # nao anunciar sucesso falso; a conferencia do
+    # atualizar-sistema.sh tenta gerar de novo.
+    icones = subprocess.run(
+        [sys.executable, os.path.join(PROJ,"gerar-icones-v9.py"), HOME],
+        check=False)
+    if icones.returncode != 0:
+        print("ERRO: gerar-icones-v9.py falhou "
+              f"(codigo {icones.returncode}); icones podem estar "
+              "velhos, a conferencia vai tentar de novo.",
+              file=sys.stderr)
     subprocess.run([sys.executable, os.path.join(PROJ,"gerar-cursor-mac.py"), HOME], check=False)
 
     # .desktop de todos os apps (Spotlight/Launchpad/menu enxergam todos)
@@ -366,6 +379,8 @@ check:checked, radio:checked { background: #0071e3; color: #ffffff; }
     print("v10.3 tudo MacBook aplicado: Biblioteca de Aplicativos, Dock aberta na "
           "tela inicial (vigia), semaforo em todas as janelas, ponteiro "
           "MacBook, Spotlight com o Muse")
+    if icones.returncode != 0:
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

@@ -33,7 +33,8 @@ Uso: gerar-icones-v9.py [HOME]"""
 import math, os, sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-HOME = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~")
+HOME = next((a for a in sys.argv[1:] if not a.startswith("--")),
+            os.path.expanduser("~"))
 PROJ = os.path.dirname(os.path.abspath(__file__))
 ORIGINAIS = os.path.join(PROJ, "assets", "icones-originais")
 
@@ -824,18 +825,44 @@ def sistema(chave, s=512):
 
     return img.resize((s, s), Image.LANCZOS)
 
+def _decodificar_b64(caminho_png):
+    """O snapshot do GitHub e UTF-8: so o .b64 viaja, o .png nao.
+    Na atualizacao o .png VELHO continua na pasta do projeto e o
+    .b64 novo chega ao lado — decodificar so quando o .png falta
+    (regra antiga) servia o artwork velho pra sempre. Agora o .b64
+    manda: decodifica e regrava o .png se o conteudo difere.
+    Devolve os bytes decodificados (ou None sem .b64)."""
+    if not os.path.exists(caminho_png + ".b64"):
+        return None
+    import base64
+    with open(caminho_png + ".b64", "rb") as f:
+        dados = base64.b64decode(f.read())
+    atual = None
+    try:
+        with open(caminho_png, "rb") as f:
+            atual = f.read()
+    except OSError:
+        pass
+    if atual != dados:
+        try:
+            tmp = caminho_png + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(dados)
+            os.replace(tmp, caminho_png)
+        except OSError:
+            pass  # pasta sem escrita: quem chama usa os bytes
+    return dados
+
 def icone(chave):
     """Icone original da marca, se houver; senao desenho do sistema."""
     caminho = os.path.join(ORIGINAIS, chave + ".png")
-    if chave in MARCA + COPIADOS_APPLE and not os.path.exists(caminho) \
-            and os.path.exists(caminho + ".b64"):
-        import base64
-        with open(caminho + ".b64", "rb") as f:
-            dados = base64.b64decode(f.read())
-        with open(caminho, "wb") as f:
-            f.write(dados)
-    if chave in MARCA + COPIADOS_APPLE and os.path.exists(caminho):
-        return Image.open(caminho).convert("RGBA")
+    if chave in MARCA + COPIADOS_APPLE:
+        dados = _decodificar_b64(caminho)
+        if dados is not None:
+            import io
+            return Image.open(io.BytesIO(dados)).convert("RGBA")
+        if os.path.exists(caminho):
+            return Image.open(caminho).convert("RGBA")
     return sistema(chave)
 
 def fundinho_branco(img, s=512):
@@ -895,23 +922,132 @@ def icone_inteiro(img, s=512):
                                (s - img.height) // 2))
     return tile
 
-def main():
-    for chave in MARCA + SISTEMA:
-        # tudo inteiro sem borda branca (marca, padrao copiado da
-        # App Store e padrao desenhado squircle completo);
-        # Unity e so o glifo, continua no fundinho
-        if chave != "unity":
-            grande = icone_inteiro(icone(chave))
-        else:
-            grande = fundinho_branco(icone(chave))
-        for tam in (48, 64, 128, 256):
-            pasta = os.path.join(HOME, f".local/share/icons/liquidglass/apps/{tam}")
-            os.makedirs(pasta, exist_ok=True)
-            grande.resize((tam, tam), Image.LANCZOS).save(
-                os.path.join(pasta, f"{chave}.png"))
-    print(f"icones gerados (todos inteiros sem borda, Unity no fundinho): "
-          f"{len(MARCA)+len(SISTEMA)} apps "
-          f"({len(MARCA)} de marca, sem gloss/reflexo)")
+# ------------------------------------------------------------------
+# Geracao incremental com carimbo (2026-12-26 17:44, PC real: os
+# icones novos nao chegaram). Antes toda atualizacao redesenhava
+# os 39 icones (~11 s aqui, bem mais no Core 2 Duo/HD lento) e,
+# pior, se a geracao quebrava no meio ninguem sabia: o
+# aplicar-visual ignorava o erro e a atualizacao anunciava
+# sucesso com o fundinho velho na tela. Agora cada icone tem uma
+# impressao digital (este arquivo + o .b64/.png de origem; o
+# Calendario inclui a data) gravada em
+# ~/.local/share/icons/liquidglass/geracao.json: so regenera o
+# que mudou ou falta, falha sai com codigo != 0 e NAO carimba o
+# icone que falhou (a proxima conferencia tenta de novo).
+# Uso: gerar-icones-v9.py [HOME] [--forcar]
+# ------------------------------------------------------------------
+TAMANHOS = (48, 64, 128, 256)
+CARIMBO = os.path.join(HOME, ".local/share/icons/liquidglass",
+                       "geracao.json")
+
+def _impressao(chave, hash_gerador):
+    import datetime, hashlib
+    h = hashlib.sha256(hash_gerador)
+    if chave in MARCA + COPIADOS_APPLE:
+        for sufixo in (".png.b64", ".png"):
+            caminho = os.path.join(ORIGINAIS, chave + sufixo)
+            if os.path.exists(caminho):
+                with open(caminho, "rb") as f:
+                    h.update(f.read())
+                break
+    if chave == "calendario":
+        h.update(datetime.date.today().isoformat().encode())
+    return h.hexdigest()
+
+def _saidas(chave):
+    return [os.path.join(HOME, f".local/share/icons/liquidglass/apps/{tam}",
+                         f"{chave}.png") for tam in TAMANHOS]
+
+def _gerar_um(chave):
+    """Gera um icone em todos os tamanhos, escrita atomica
+    (tmp + replace): leitor nunca pega PNG pela metade e o icone
+    velho so sai de cena quando o novo esta pronto."""
+    # tudo inteiro sem borda branca (marca, padrao copiado da
+    # App Store e padrao desenhado squircle completo);
+    # Unity e so o glifo, continua no fundinho
+    if chave != "unity":
+        grande = icone_inteiro(icone(chave))
+    else:
+        grande = fundinho_branco(icone(chave))
+    for tam, destino in zip(TAMANHOS, _saidas(chave)):
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        tmp = destino + ".tmp"
+        grande.resize((tam, tam), Image.LANCZOS).save(tmp, "PNG")
+        os.replace(tmp, destino)
+    return chave
+
+def main(argv=None):
+    import hashlib, json, time
+    argv = sys.argv[1:] if argv is None else argv
+    forcar = "--forcar" in argv
+    inicio = time.time()
+    with open(os.path.abspath(__file__), "rb") as f:
+        hash_gerador = hashlib.sha256(f.read()).digest()
+    try:
+        with open(CARIMBO, encoding="utf-8") as f:
+            carimbo = json.load(f)
+        if not isinstance(carimbo, dict):
+            carimbo = {}
+    except Exception:
+        carimbo = {}
+    chaves = MARCA + SISTEMA
+    impressoes = {c: _impressao(c, hash_gerador) for c in chaves}
+    pendentes = [c for c in chaves if forcar
+                 or carimbo.get(c) != impressoes[c]
+                 or not all(os.path.exists(p) and os.path.getsize(p) > 0
+                            for p in _saidas(c))]
+    falhas = {}
+    if pendentes:
+        # Core 2 Duo tem 2 nucleos: desenhar em paralelo corta o
+        # tempo quase pela metade sem perder qualidade. Se o
+        # multiprocessing nao subir (ambiente restrito), serial.
+        feitos = []
+        try:
+            import multiprocessing
+            trabalhadores = min(2, os.cpu_count() or 1, len(pendentes))
+            if trabalhadores < 2:
+                raise RuntimeError("um nucleo so")
+            with multiprocessing.Pool(trabalhadores) as pool:
+                for chave, erro in pool.imap_unordered(
+                        _gerar_um_seguro, pendentes):
+                    (falhas.__setitem__(chave, erro) if erro
+                     else feitos.append(chave))
+        except Exception:
+            for chave in pendentes:
+                if chave in feitos or chave in falhas:
+                    continue
+                _c, erro = _gerar_um_seguro(chave)
+                if erro:
+                    falhas[chave] = erro
+                else:
+                    feitos.append(chave)
+        for chave in feitos:
+            carimbo[chave] = impressoes[chave]
+        # carimbo so muda (e so muda o mtime, que a Tela de
+        # Inicio vigia) quando algo foi de fato regenerado
+        if feitos:
+            os.makedirs(os.path.dirname(CARIMBO), exist_ok=True)
+            tmp = CARIMBO + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(carimbo, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, CARIMBO)
+    regenerados = len(pendentes) - len(falhas)
+    print(f"icones: {regenerados} regenerado(s), "
+          f"{len(chaves) - len(pendentes)} ja estavam certos, "
+          f"{len(falhas)} falha(s) em {time.time() - inicio:.1f} s "
+          f"(todos inteiros sem borda, Unity no fundinho)")
+    print(f"ICONES_REGENERADOS={regenerados}")
+    for chave, erro in sorted(falhas.items()):
+        print(f"ERRO ao gerar o icone {chave}: {erro}",
+              file=sys.stderr)
+    return 1 if falhas else 0
+
+def _gerar_um_seguro(chave):
+    try:
+        _gerar_um(chave)
+        return chave, None
+    except Exception as e:
+        return chave, f"{type(e).__name__}: {e}"
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -593,6 +593,11 @@ class Assistente(tk.Tk):
     def __init__(self, primeira_vez=False, reabrir=False, etapa=0,
                  simular_update=""):
         super().__init__()
+        # Nasce escondida (2026-12-26, mesmo flash azul da
+        # Biblioteca): mapeava com o canvas navy vazio e o
+        # desenhar() so vinha 150ms depois do mainloop. Quem
+        # chama desenha e deiconify (ver main()).
+        self.withdraw()
         self.primeira_vez = primeira_vez
         self.reabrir = reabrir
         self.simular_update = simular_update
@@ -1946,7 +1951,11 @@ def main():
         return
     app = Assistente(primeira_vez=primeira_vez, reabrir=reabrir,
                      etapa=etapa, simular_update=simular)
-    app.after(150, app.desenhar)
+    # Primeiro frame completo, sem flash azul (2026-12-26):
+    # desenha escondida, so entao mapeia.
+    app.desenhar()
+    app.deiconify()
+    app.update()
     app.mainloop()
 
 

@@ -95,16 +95,30 @@ def ligado(cfg=None):
     return bool(cfg.get("janelas_divididas", True))
 
 
+_pausa_cache = {"marca": None, "ate": 0.0}
+
+
 def _pausado_pelas_areas():
     """Trocar de área de trabalho restaura janelas: isso não é
-    abrir app novo, então a divisão espera uns segundos."""
+    abrir app novo, então a divisão espera uns segundos.
+    Cache por data+tamanho (2026-12-26 17:50): era abrir+ler
+    o arquivo a cada 0,35 s pra sempre."""
+    caminho = os.path.join(
+        HOME, ".config/computador-retro/areas-trocando")
     try:
-        with open(os.path.join(
-                HOME, ".config/computador-retro/areas-trocando"),
-                encoding="utf-8") as f:
-            return time.time() < float(f.read().strip())
+        st = os.stat(caminho)
+        marca = (st.st_mtime_ns, st.st_size)
     except Exception:
+        _pausa_cache["marca"] = None
         return False
+    if marca != _pausa_cache["marca"]:
+        _pausa_cache["marca"] = marca
+        try:
+            with open(caminho, encoding="utf-8") as f:
+                _pausa_cache["ate"] = float(f.read().strip())
+        except Exception:
+            _pausa_cache["ate"] = 0.0
+    return time.time() < _pausa_cache["ate"]
 
 
 def area_util(tela_w, tela_h):
@@ -597,9 +611,20 @@ def main():
     if not _instancia_unica():
         return 0
     vigia, pendente = Vigia(), None  # (quando_dividir, nova_id)
+    ids_vistos, espera = None, INTERVALO
     while True:
         try:
             jans = janelas()
+            # Backoff (2026-12-26 17:50): conjunto de janelas
+            # parado espaça a varredura X de 0,35 pra ate
+            # 0,7 s; janela nova volta pro ritmo cheio e a
+            # divisao continua ~1 s depois de abrir.
+            if jans is not None:
+                ids = tuple(sorted(j["id"] for j in jans))
+                if ids == ids_vistos and not pendente:
+                    espera = min(0.7, espera * 1.5)
+                else:
+                    ids_vistos, espera = ids, INTERVALO
             if jans is not None:
                 pra_dividir, nova = vigia.passo(
                     jans, ligado() and not _pausado_pelas_areas())
@@ -616,7 +641,7 @@ def main():
                     pendente = None
         except Exception:
             pass  # nunca derruba a sessao por causa da divisao
-        time.sleep(INTERVALO)
+        time.sleep(espera)
 
 
 if __name__ == "__main__":

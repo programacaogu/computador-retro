@@ -57,6 +57,11 @@ TITULOS_IGNORADOS = {
     "barra de menus", "ilha dinâmica", "spotlight", "tela de início",
     "!menu", "configuração inicial", "configurar muse",
     "ias na nuvem do muse", "sombra da janela",
+    # lateral das Areas de Trabalho e tela de instalacao sao
+    # camada do sistema, nao app na frente (janelas_divididas
+    # ja ignorava a lateral; aqui ela escondia a Dock da
+    # tela inicial se ficasse mapeada, 2026-12-26 17:44)
+    "áreas de trabalho", "instalando o computador retrô",
 }
 TIPOS_IGNORADOS = ("_NET_WM_WINDOW_TYPE_DOCK",
                    "_NET_WM_WINDOW_TYPE_DESKTOP",

@@ -26,15 +26,29 @@ TRAVA = os.path.expanduser(
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
 
+_limite_cache = {"marca": None, "valor": None}
+
+
 def limite_segundos():
+    # cache por data+tamanho: ligado, o vigia relia o
+    # config.json a cada poucos segundos pra sempre
+    try:
+        st = os.stat(CONFIG)
+        marca = (st.st_mtime_ns, st.st_size)
+    except Exception:
+        marca = None
+    if marca is not None and marca == _limite_cache["marca"]:
+        return _limite_cache["valor"]
     try:
         with open(CONFIG, encoding="utf-8") as f:
             valor = str(json.load(f).get("bloqueio_auto", "nunca"))
     except Exception:
         return None
-    if valor in ("2", "5", "15"):
-        return int(valor) * 60
-    return None  # "nunca" ou qualquer outra coisa: desligado
+    resultado = int(valor) * 60 if valor in ("2", "5", "15") \
+        else None  # "nunca" ou qualquer outra coisa: desligado
+    _limite_cache["marca"] = marca
+    _limite_cache["valor"] = resultado
+    return resultado
 
 
 class IdleX:

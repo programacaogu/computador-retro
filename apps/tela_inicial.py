@@ -268,7 +268,7 @@ def main():
     tela.pack(fill="both", expand=True)
     refs = []
     estado = {"dados": ler(), "mtime": None, "arrasto": None,
-              "aviso_ate": 0, "hover": None}
+              "aviso_ate": 0, "hover": None, "icones_mtime": None}
     # caches: redesenhar (expose/vigia) nao relê nem redimensiona
     # icone, rotulo e papel de parede de novo — leve no Core 2 Duo
     _cache_icone = {}
@@ -292,10 +292,32 @@ def main():
             _cache_fonte[chave] = fonte or ImageFont.load_default()
         return _cache_fonte[chave]
 
+    _papel_cache = {"marcas": None, "valor": None}
+
     def _papel():
         # o papel escolhido (Ajustes/area de trabalho) vale aqui
         # tambem: antes era sempre a aurora, entao trocar o fundo
-        # nao aparecia na tela inicial
+        # nao aparecia na tela inicial. Cache por data+tamanho
+        # dos dois JSON (2026-12-26 17:50): o vigia chamava
+        # isto a cada 700 ms relendo e reparseando os dois
+        # arquivos pra sempre, mesmo sem nada mudar.
+        marcas = []
+        for arquivo in ("config.json", "tela-bloqueio.json"):
+            try:
+                st = os.stat(os.path.join(
+                    HOME, ".config/computador-retro", arquivo))
+                marcas.append((st.st_mtime_ns, st.st_size))
+            except Exception:
+                marcas.append(None)
+        if _papel_cache["marcas"] == marcas and \
+                _papel_cache["valor"]:
+            return _papel_cache["valor"]
+        valor = _papel_sem_cache()
+        _papel_cache["marcas"] = marcas
+        _papel_cache["valor"] = valor
+        return valor
+
+    def _papel_sem_cache():
         for arquivo in ("config.json", "tela-bloqueio.json"):
             try:
                 with open(os.path.join(
@@ -354,7 +376,13 @@ def main():
         baixa, engrenagem, relogio redondo) diferente da Dock.
         Quem ja foi gerado com fundinho (diagonais brancas
         opacas) passa reto, sem encolher duas vezes — mesma
-        regra da Dock. Desenha em 2x e reduz: canto limpo."""
+        regra da Dock. Icone completo estilo Apple (squircle
+        ocupando o tile, geracao de 2026-12-26) tambem passa
+        reto: sem esta regra a Tela de Inicio encolhia o icone
+        novo pra 80% sobre um squircle branco e o PC mostrava
+        o fundinho velho mesmo com o icone regenerado (video
+        2026-12-26 17:44; Dock e Biblioteca ja tinham a regra).
+        Desenha em 2x e reduz: canto limpo."""
         E = 2
         lado = tamanho * E
         w0, h0 = img.size
@@ -363,7 +391,11 @@ def main():
                    (int(w0 * .10), int(h0 * .90)),
                    (int(w0 * .90), int(h0 * .90))]
         tile = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
-        if all(img.getpixel(pt)[3] > 240 and
+        caixa0 = img.getchannel("A").getbbox()
+        completo = bool(caixa0) and \
+            caixa0[2] - caixa0[0] >= w0 * 0.92 and \
+            caixa0[3] - caixa0[1] >= h0 * 0.92
+        if completo or all(img.getpixel(pt)[3] > 240 and
                min(img.getpixel(pt)[:3]) > 245 for pt in pontos):
             caixa = img.getchannel("A").getbbox()
             glifo = img.crop(caixa) if caixa else img
@@ -768,6 +800,20 @@ def main():
             estado["mtime"] = mtime
             estado["dados"] = ler()
             desenhar()
+        # icones regenerados pela atualizacao/conferencia com a
+        # tela ja aberta: o carimbo do gerar-icones-v9 muda, o
+        # cache de PhotoImage (chave sem mtime) e limpo e a tela
+        # redesenha com os icones novos, sem reiniciar o PC
+        try:
+            icones_mtime = os.path.getmtime(os.path.join(
+                HOME, ".local/share/icons/liquidglass/geracao.json"))
+        except Exception:
+            icones_mtime = None
+        if icones_mtime != estado["icones_mtime"] \
+                and not estado["arrasto"]:
+            estado["icones_mtime"] = icones_mtime
+            _cache_icone.clear()
+            desenhar()
         # Sem r.lower() periódico: medido no Xvfb sem
         # compositor (2026-12-26 16:07) ele enterrava a
         # aurora+ícones embaixo do desktop do Mint 700 ms
@@ -775,7 +821,7 @@ def main():
         # WM reempilha. Quem mantém esta camada atrás dos
         # apps é o tipo "desktop" da janela; barra/Ilha/Dock
         # são janelas próprias acima dela.
-        r.after(700, vigiar)
+        r.after(1200, vigiar)
 
     # Primeiro frame = só a aurora, já cobrindo o Mint; ícones
     # e dica entram logo depois sobre a MESMA aurora. Antes a
@@ -790,8 +836,13 @@ def main():
         estado["mtime"] = os.path.getmtime(CONF)
     except Exception:
         pass
+    try:
+        estado["icones_mtime"] = os.path.getmtime(os.path.join(
+            HOME, ".local/share/icons/liquidglass/geracao.json"))
+    except Exception:
+        estado["icones_mtime"] = None
     r.after(30, desenhar)
-    r.after(700, vigiar)
+    r.after(1200, vigiar)
 
     # Resolução da TV mudou depois do login: ajusta NO LUGAR
     # (janela/canvas/fundo novos sobre a aurora atual), sem

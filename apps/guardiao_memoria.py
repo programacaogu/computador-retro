@@ -3516,9 +3516,17 @@ class Guardiao:
                 # Foto cara de /proc: no aperto, de 2 em 2 s
                 # acima de 80%, ou de 15 em 15 s na folga (o
                 # historico de "parado" continua valendo).
-                if aperto or agora - ultima_foto >= (
-                        2.0 if uso >= 80 or self.marcados
-                        or self.comprimidos else 15.0):
+                # Foto de /proc: 2 s so no aperto de verdade
+                # (>=90%), com comprimido pra acordar ou marca
+                # ativa; 80-90% sem nada disso, 5 s basta pro
+                # historico de parado (2026-12-26 17:50: no PC
+                # de 4 GB com Firefox o uso mora acima de 80 e
+                # a foto completa a cada 2 s era peso fixo).
+                intervalo_foto = (
+                    2.0 if uso >= 90 or self.marcados
+                    or self.comprimidos else
+                    5.0 if uso >= 80 else 15.0)
+                if aperto or agora - ultima_foto >= intervalo_foto:
                     foto = processos()
                     self.observar(foto, agora)
                     # Quem esta na tela agora, pra fila do
@@ -3572,11 +3580,15 @@ class Guardiao:
                                            self.vigia_nascimento)):
                 self.vigia_pid = None
                 self._levantar_vigia()
-            # Olhada barata (meminfo, ~0,02 ms) de 0,25 em
-            # 0,25 s: pico repentino e pego em <0,5 s. Quem
-            # custava era a foto de /proc, e ela ja foi
-            # espacada acima.
-            time.sleep(0.25)
+            # Olhada barata (meminfo) de 0,25 em 0,25 s no
+            # aperto: pico repentino e pego em <0,5 s. Na
+            # folga (<70%, sem comprimido), 1 s: acordar 4x/s
+            # pra sempre so pra ler o meminfo era peso fixo
+            # no Core 2 Duo (2026-12-26 17:50); de <70 ao
+            # gatilho nao se chega em 1 s sem passar pelos
+            # 80, onde o ritmo cheio volta.
+            time.sleep(0.25 if uso >= 70 or self.comprimidos
+                       else 1.0)
         # Saindo: nenhum app fica congelado sem guardiao.
         self.soltar_comprimidos("guardiao saiu")
 

@@ -123,12 +123,18 @@ def assinatura_itens():
     nasce de novo com a lista nova, sem esperar login."""
     partes = []
     base = _base_dock()
-    for caminho in [os.path.join(base, "settings")]:
+    # carimbo dos icones regenerados entra na assinatura: a Dock
+    # aberta percebe icone novo (atualizacao/conferencia) e nasce
+    # de novo com ele, sem esperar login nem reiniciar o PC
+    for rotulo, caminho in [
+            ("settings", os.path.join(base, "settings")),
+            ("icones", os.path.join(
+                HOME, ".local/share/icons/liquidglass/geracao.json"))]:
         try:
             st = os.stat(caminho)
-            partes.append(("settings", st.st_size, st.st_mtime_ns))
+            partes.append((rotulo, st.st_size, st.st_mtime_ns))
         except Exception:
-            partes.append(("settings", -1, -1))
+            partes.append((rotulo, -1, -1))
     try:
         for nome in sorted(os.listdir(os.path.join(base, "launchers"))):
             if not nome.endswith(".dockitem"):
@@ -487,15 +493,31 @@ def ler_itens():
             if biblioteca or c != "biblioteca"]
 
 
+_config_cache_dock = {"marca": None, "cfg": {}}
+
+
 def ler_config():
     # cortada/tipo errado: copia boa .bak vale (nunca lista,
-    # que derrubava cfg.get e congelava a Dock no padrao)
+    # que derrubava cfg.get e congelava a Dock no padrao).
+    # Cache por data+tamanho (2026-12-26 17:50, desempenho
+    # em repouso): o vigia de 700 ms relia e reparseava o
+    # config.json pra sempre; mudou, rele na hora.
+    try:
+        st = os.stat(CONFIG)
+        marca = (st.st_mtime_ns, st.st_size)
+    except Exception:
+        marca = None
+    if marca is not None and marca == _config_cache_dock["marca"]:
+        return dict(_config_cache_dock["cfg"])
     try:
         from configuracoes import ler_json_seguro
         cfg = ler_json_seguro(CONFIG, {})
     except Exception:
         cfg = {}
-    return cfg if isinstance(cfg, dict) else {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    _config_cache_dock["marca"] = marca
+    _config_cache_dock["cfg"] = cfg
+    return dict(cfg)
 
 
 # ---------- vidro liquido (mesma receita do Spotlight) ----------
@@ -685,6 +707,83 @@ def _gerar_vidro_numpy(fundo, largura, altura, raio=RAIO_CANTOS):
         np.clip(saida, 0, 255).astype("uint8"))
 
 
+def _cadeia_x(janela):
+    """(disp, x11, xext, [janela interna ... externa]) ou None.
+
+    O winfo_id() do Tk e a janela INTERNA; quem aparece na
+    tela e a externa (wrapper). A Ilha aprendeu isso no PC
+    real (2026-12-26 16:04: recortar so a interna deixava a
+    externa retangular pintada de preto), mas a Dock seguia
+    recortando so a interna -- medido no Xvfb: externa
+    shaped=0, interna shaped=1. A mascara vai na cadeia toda."""
+    import ctypes
+    x11 = ctypes.CDLL("libX11.so.6")
+    xext = ctypes.CDLL("libXext.so.6")
+    VP, UL, IN = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int
+    x11.XOpenDisplay.restype = VP
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XDefaultScreen.restype = IN
+    x11.XDefaultScreen.argtypes = [VP]
+    x11.XRootWindow.restype = UL
+    x11.XRootWindow.argtypes = [VP, IN]
+    x11.XQueryTree.argtypes = [VP, UL, ctypes.POINTER(UL),
+                               ctypes.POINTER(UL),
+                               ctypes.POINTER(ctypes.POINTER(UL)),
+                               ctypes.POINTER(ctypes.c_uint)]
+    x11.XFree.argtypes = [VP]
+    x11.XFlush.argtypes = [VP]
+    x11.XCloseDisplay.argtypes = [VP]
+    disp = x11.XOpenDisplay(None)
+    if not disp:
+        return None
+    raiz = x11.XRootWindow(disp, x11.XDefaultScreen(disp))
+    cadeia = [janela.winfo_id()]
+    atual = cadeia[0]
+    for _ in range(4):
+        r_, pai = UL(), UL()
+        filhos = ctypes.POINTER(UL)()
+        n = ctypes.c_uint()
+        if not x11.XQueryTree(disp, atual, ctypes.byref(r_),
+                              ctypes.byref(pai),
+                              ctypes.byref(filhos),
+                              ctypes.byref(n)):
+            break
+        if filhos:
+            x11.XFree(filhos)
+        if not pai.value or pai.value == raiz:
+            break
+        cadeia.append(pai.value)
+        atual = pai.value
+    return disp, x11, xext, cadeia
+
+
+def forma_aplicada(janela):
+    """True se a janela EXTERNA esta recortada (XShape),
+    False se voltou a retangulo, None se nao deu pra ver.
+    O vigia usa pra autocura: recorte que caiu se reaplica."""
+    try:
+        import ctypes
+        aberto = _cadeia_x(janela)
+        if not aberto:
+            return None
+        disp, x11, xext, cadeia = aberto
+        try:
+            IN = ctypes.c_int
+            xext.XShapeQueryExtents.argtypes = \
+                [ctypes.c_void_p, ctypes.c_ulong] + \
+                [ctypes.POINTER(IN)] * 10
+            vals = [IN() for _ in range(10)]
+            xext.XShapeQueryExtents(
+                disp, cadeia[-1],
+                *[ctypes.byref(v) for v in vals])
+            return bool(vals[0].value) and vals[3].value > 0 \
+                and vals[4].value > 0
+        finally:
+            x11.XCloseDisplay(disp)
+    except Exception:
+        return None
+
+
 def forma_arredondada(janela, largura, altura, raio, desloc_y=0,
                       coluna=None):
     """Recorta a janela (XShape) num retangulo bem arredondado.
@@ -692,18 +791,16 @@ def forma_arredondada(janela, largura, altura, raio, desloc_y=0,
     janela (faixa do pulo do icone, 2026-12-26 noite); coluna
     (x1, x2) abre so aquela coluna da faixa, pro icone que
     esta pulando subir inteiro pra fora da pilula igual ao
-    Mac, sem a faixa toda bloquear clique no app atras."""
+    Mac, sem a faixa toda bloquear clique no app atras.
+    Mascara na cadeia interna+externa (ver _cadeia_x).
+    Devolve True se aplicou."""
     try:
         import ctypes
-        x11 = ctypes.CDLL("libX11.so.6")
-        xext = ctypes.CDLL("libXext.so.6")
+        aberto = _cadeia_x(janela)
+        if not aberto:
+            return False
+        disp, x11, xext, cadeia = aberto
         VP, UL, IN = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int
-        x11.XOpenDisplay.restype = VP
-        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
-        x11.XDefaultScreen.restype = IN
-        x11.XDefaultScreen.argtypes = [VP]
-        x11.XRootWindow.restype = UL
-        x11.XRootWindow.argtypes = [VP, IN]
         x11.XCreatePixmap.restype = UL
         x11.XCreatePixmap.argtypes = [VP, UL, IN, IN, IN]
         x11.XCreateGC.restype = VP
@@ -714,13 +811,7 @@ def forma_arredondada(janela, largura, altura, raio, desloc_y=0,
         xext.XShapeCombineMask.argtypes = [VP, UL, IN, IN, IN, UL, IN]
         x11.XFreePixmap.argtypes = [VP, UL]
         x11.XFreeGC.argtypes = [VP, VP]
-        x11.XFlush.argtypes = [VP]
-        x11.XCloseDisplay.argtypes = [VP]
-        disp = x11.XOpenDisplay(None)
-        if not disp:
-            return
         janela.update_idletasks()
-        win = janela.winfo_id()
         raiz = x11.XRootWindow(disp, x11.XDefaultScreen(disp))
         pix = x11.XCreatePixmap(disp, raiz, largura,
                                 altura + desloc_y, 1)
@@ -746,13 +837,111 @@ def forma_arredondada(janela, largura, altura, raio, desloc_y=0,
             if cx2 > cx1:
                 x11.XFillRectangle(disp, pix, gc, cx1, 4,
                                    cx2 - cx1, desloc_y + raio - 4)
-        xext.XShapeCombineMask(disp, win, 0, 0, 0, pix, 0)
+        for win in cadeia:
+            xext.XShapeCombineMask(disp, win, 0, 0, 0, pix, 0)
         x11.XFreePixmap(disp, pix)
         x11.XFreeGC(disp, gc)
         x11.XFlush(disp)
         x11.XCloseDisplay(disp)
+        return True
+    except Exception:
+        return False
+
+
+LOG_DOCK = os.path.join(
+    HOME, ".local/share/computador-retro/dock.log")
+BATIMENTO = os.path.join(
+    HOME, ".local/share/computador-retro/dock-batimento")
+
+
+def _log_dock(texto):
+    """Registro da Dock com o MOTIVO de cada mostrar/esconder
+    (2026-12-26 17:44, video do PC real: Dock invisivel na
+    tela inicial e com mouse embaixo, e o log antigo so dizia
+    "escondeu" -- impossivel separar config desligada, app
+    contado errado, captura travada e processo morto).
+    Agora cada transicao registra config lida, janela que
+    causou, geometria e resolucao. Rotacao guarda a geracao
+    anterior (dock.log.1) em vez de apagar a prova."""
+    try:
+        os.makedirs(os.path.dirname(LOG_DOCK), exist_ok=True)
+        try:
+            if os.path.getsize(LOG_DOCK) > 262144:
+                os.replace(LOG_DOCK, LOG_DOCK + ".1")
+        except Exception:
+            pass
+        with open(LOG_DOCK, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%d/%m %H:%M:%S ")
+                    + f"[pid {os.getpid()}] " + texto + "\n")
     except Exception:
         pass
+
+
+def _idade_batimento():
+    """Segundos desde o ultimo sinal de vida da Dock dona da
+    trava, ou None se ela nunca gravou (versao antiga)."""
+    try:
+        return max(0.0, time.time() - os.path.getmtime(BATIMENTO))
+    except Exception:
+        return None
+
+
+def gravar_batimento(estado_txt=""):
+    """Sinal de vida pro relancamento saber se a Dock dona da
+    trava esta viva de verdade ou travada (mainloop preso em
+    captura de tela no GMA, processo em D no HD morrendo):
+    trava ocupada + batimento velho = toma o lugar dela."""
+    try:
+        os.makedirs(os.path.dirname(BATIMENTO), exist_ok=True)
+        with open(BATIMENTO, "w", encoding="utf-8") as f:
+            f.write(f"{time.time():.3f} pid={os.getpid()} "
+                    f"{estado_txt}\n")
+    except Exception:
+        pass
+
+
+def _cfg_bool(cfg, chave, padrao=True):
+    """Interruptor do config.json sem armadilha de tipo:
+    false/0/"false"/"nao"/"off" desligam; o resto liga."""
+    if chave not in cfg:
+        return padrao
+    valor = cfg.get(chave)
+    if isinstance(valor, str):
+        return valor.strip().lower() not in (
+            "false", "nao", "não", "off", "0", "")
+    return bool(valor)
+
+
+def _renascer(motivo):
+    """execv com freio anti-loop: se a Dock renascer mais de
+    6 vezes em 2 min (assinatura mudando sem parar, por
+    exemplo), ela FICA visivel com o que tem em vez de
+    piscar/sumir renascendo pra sempre. Contagem vai no
+    ambiente, que o execv preserva e o relancamento nao."""
+    agora = time.time()
+    try:
+        vezes, desde = os.environ.get(
+            "COMPUTADOR_RETRO_DOCK_RENASCIMENTOS", "0 0").split()
+        vezes, desde = int(vezes), float(desde)
+    except Exception:
+        vezes, desde = 0, agora
+    if agora - desde > 120:
+        vezes, desde = 0, agora
+    if vezes >= 6:
+        _log_dock(f"renascimento barrado ({motivo}): {vezes} "
+                  f"em {agora - desde:.0f}s, ficando visivel "
+                  f"com o estado atual")
+        return False
+    os.environ["COMPUTADOR_RETRO_DOCK_RENASCIMENTOS"] = \
+        f"{vezes + 1} {desde:.0f}"
+    # gancho de teste de travamento e de uma vez so
+    os.environ.pop("COMPUTADOR_RETRO_DOCK_TRAVA_VIGIA_S", None)
+    _log_dock(f"renascendo: {motivo} "
+              f"({vezes + 1}o em {agora - desde:.0f}s)")
+    gravar_batimento("renascendo: " + motivo)
+    os.execv(sys.executable,
+             [sys.executable, os.path.abspath(__file__)])
+    return True
 
 
 _trava_fd = None
@@ -784,17 +973,75 @@ def instancia_unica():
         fd = open(TRAVA, "a+")
     except Exception:
         return True    # sem trava, melhor abrir do que sumir
-    for _ in range(15):
+
+    def tentar():
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fd.seek(0)
-            fd.truncate()
-            fd.write(str(os.getpid()))
-            fd.flush()
+        except OSError:
+            return False
+        fd.seek(0)
+        fd.truncate()
+        fd.write(str(os.getpid()))
+        fd.flush()
+        return True
+
+    for _ in range(15):
+        if tentar():
             _trava_fd = fd
             return True
-        except OSError:
-            time.sleep(0.1)
+        time.sleep(0.1)
+    # Trava ocupada: quem perde NAO sai mais em silencio
+    # (2026-12-26 17:44: processo vivo mas invisivel/travado
+    # segurava a trava e todo relancamento -- atualizador,
+    # Ajustes, abrir-computador-retro -- morria calado, sem
+    # Dock e sem log). Batimento fresco = Dock viva de
+    # verdade, sai registrando. Batimento velho/ausente com
+    # pidfile velho = Dock travada: mata e toma o lugar.
+    dono = None
+    try:
+        fd.seek(0)
+        dono = int(fd.read().strip())
+    except Exception:
+        pass
+    idade = _idade_batimento()
+    try:
+        idade_trava = time.time() - os.path.getmtime(TRAVA)
+    except Exception:
+        idade_trava = None
+    _log_dock(f"trava ocupada pelo pid {dono}; batimento "
+              f"{'nunca gravado' if idade is None else f'{idade:.0f}s atras'}"
+              f", pidfile "
+              f"{'?' if idade_trava is None else f'{idade_trava:.0f}s'}")
+    travada = (idade is not None and idade > 15) or (
+        idade is None and idade_trava is not None
+        and idade_trava > 15)
+    if dono and dono != os.getpid() and travada:
+        # so mata se o pid ainda for uma Dock de verdade
+        try:
+            with open(f"/proc/{dono}/cmdline", "rb") as f:
+                cmd = f.read().decode("utf-8", "replace")
+        except Exception:
+            cmd = ""
+        if "dock_vidro.py" in cmd:
+            import signal
+            for sinal, espera in ((signal.SIGTERM, 3.0),
+                                  (signal.SIGKILL, 3.0)):
+                _log_dock(f"Dock antiga travada (pid {dono}, "
+                          f"sem batimento): mandando "
+                          f"{sinal.name} e tomando o lugar")
+                try:
+                    os.kill(dono, sinal)
+                except OSError:
+                    break
+                limite = time.time() + espera
+                while time.time() < limite:
+                    if tentar():
+                        _trava_fd = fd
+                        _log_dock("trava tomada da Dock "
+                                  "travada; subindo")
+                        return True
+                    time.sleep(0.1)
+    _log_dock("ja ha uma Dock viva; este lancamento sai")
     fd.close()
     return False
 
@@ -942,25 +1189,6 @@ def reserva_baixo(tela_w, tela_h):
     return max(0, min(90, reserva))
 
 
-def _log_dock(texto):
-    """Registro curto da Dock (transicoes), pra proxima vez
-    que ela sumir no PC real dar pra ler o que ela decidiu
-    em vez de adivinhar pela foto."""
-    try:
-        pasta = os.path.join(HOME, ".local/share/computador-retro")
-        os.makedirs(pasta, exist_ok=True)
-        caminho = os.path.join(pasta, "dock.log")
-        try:
-            if os.path.getsize(caminho) > 65536:
-                os.remove(caminho)
-        except Exception:
-            pass
-        with open(caminho, "a", encoding="utf-8") as f:
-            f.write(time.strftime("%d/%m %H:%M:%S ") + texto + "\n")
-    except Exception:
-        pass
-
-
 def main():
     if not instancia_unica():
         return
@@ -1005,17 +1233,39 @@ def main():
     sep_extra = max(8, round(SEP_EXTRA * escala))
     largura = (pad_x * 2 + n * icone_t + (n - 1) * espaco +
                (sep_extra if tem_sep else 0))
-    x0 = (tela_w - largura) // 2
+    # Muitos itens fixados: os minimos acima (icone 28 etc.)
+    # podiam deixar a Dock mais larga que a tela, com x0
+    # negativo e as pontas fora da area visivel. Encolhe o
+    # icone abaixo do minimo ate caber inteira (2026-12-26
+    # 17:44, revisao da Dock invisivel: geometria nunca pode
+    # nascer fora da tela).
+    while largura > tela_w - 16 and icone_t > 18:
+        icone_t -= 2
+        largura = (pad_x * 2 + n * icone_t + (n - 1) * espaco +
+                   (sep_extra if tem_sep else 0))
+    x0 = max(0, (tela_w - largura) // 2)
     # flutua ACIMA do painel do Mint (reserva_baixo), nao atras
     # dele; pos muda se o painel aparecer depois do login
     # (autostart da Dock antes do painel mapear) -- o vigia
     # confere e move a Dock pra cima do painel na hora.
     pos = {"reserva": reserva_baixo(tela_w, tela_h)}
-    pos["y0"] = tela_h - pos["reserva"] - altura - margem_baixo
+    pos["y0"] = max(0, min(tela_h - altura,
+                           tela_h - pos["reserva"] - altura
+                           - margem_baixo))
     y0 = pos["y0"]
-    _log_dock(f"nasceu tela={tela_w}x{tela_h} "
-              f"reserva_baixo={pos['reserva']} "
-              f"dock={largura}x{altura}+{x0}+{y0} itens={n}")
+    _cfg_nascimento = ler_config()
+    _log_dock(
+        f"nasceu tela={tela_w}x{tela_h} "
+        f"reserva_baixo={pos['reserva']} "
+        f"dock={largura}x{altura}+{x0}+{y0} itens={n} "
+        f"[{', '.join(i[0] for i in itens)}] "
+        f"config: dock_visivel="
+        f"{_cfg_nascimento.get('dock_visivel', '(padrao True)')!r} "
+        f"dock_tela_inicial="
+        f"{_cfg_nascimento.get('dock_tela_inicial', '(padrao True)')!r} "
+        f"biblioteca_apps="
+        f"{_cfg_nascimento.get('biblioteca_apps', '(padrao True)')!r}")
+    gravar_batimento("nasceu")
     # faixa acima da pilula pro pulo do icone (2026-12-26
     # noite): a janela era so a pilula, entao icone ampliado
     # no hover + pulo cortava reto no topo da Dock (foto:
@@ -1169,22 +1419,52 @@ def main():
     estado = {"visivel": False, "mouse_x": None, "pulando": None,
               "vidro": None, "assinatura": None, "abertos": set(),
               "assinatura_dock": assinatura_itens(),
-              "assinatura_pendente": None}
+              "assinatura_pendente": None,
+              # autocura/diagnostico (2026-12-26 17:44)
+              "mostrando": 0,        # geracao do mostrar (nunca repete)
+              "mostrar_pendente": False,
+              "captura_quebrada_ate": 0.0,
+              "batimento": time.monotonic(),
+              "nascimento": time.monotonic(),
+              "cfg_dock": None, "tem_app": None,
+              "apps_txt": None, "curas": [],
+              "mouse_perto_log": 0.0, "batimento_arquivo": 0.0}
     try:
         from biblioteca_ajustes import ligada as _bib_ligada
         estado["biblioteca"] = _bib_ligada()
     except Exception:
         estado["biblioteca"] = True
+    # config ja no nascimento: o vigia do mouse nao pode
+    # ressuscitar Dock desligada antes da primeira olhada
+    estado["cfg_dock"] = (
+        _cfg_bool(_cfg_nascimento, "dock_visivel", True),
+        _cfg_bool(_cfg_nascimento, "dock_tela_inicial", True))
 
     def capturar_fundo():
+        """(fundo, metodo). Roda numa thread com teto de tempo
+        (ver mostrar): ImageGrab sem timeout era suspeito
+        numero um da Dock invisivel de 2026-12-26 17:44 --
+        captura presa no driver GMA segurava o mostrar()
+        antes do deiconify pra sempre, processo vivo, hover
+        morto, log sem "mostrou"."""
+        # gancho de teste/diagnostico: simula captura travada
+        lenta = os.environ.get(
+            "COMPUTADOR_RETRO_DOCK_CAPTURA_LENTA_S")
+        if lenta:
+            try:
+                time.sleep(float(lenta))
+            except Exception:
+                pass
         M = 170
         caixa = (max(0, x0 - M), max(0, pos["y0"] - M),
                  min(tela_w, x0 + largura + M),
                  min(tela_h, pos["y0"] + altura + M))
         fundo = None
+        metodo = "aurora-reserva"
         try:
             from PIL import ImageGrab
             fundo = ImageGrab.grab(bbox=caixa).convert("RGB")
+            metodo = "ImageGrab"
         except Exception:
             # scrot nao vem no Mint limpo; o xfce4-screenshooter
             # vem. Sem nenhum dos dois (e sem XCB no Pillow), o
@@ -1203,10 +1483,11 @@ def main():
                     with tempfile.NamedTemporaryFile(
                             suffix=".png") as tmp:
                         subprocess.run(cmd + [tmp.name],
-                                       check=True, timeout=8)
+                                       check=True, timeout=4)
                         fundo = Image.open(tmp.name).convert("RGB")
                         if recortar:
                             fundo = fundo.crop(caixa)
+                    metodo = cmd[0]
                     break
                 except Exception:
                     fundo = None
@@ -1263,7 +1544,7 @@ def main():
                           .transpose(Image.FLIP_TOP_BOTTOM),
                           (0, fundo.height - d))
             fundo = arr
-        return fundo
+        return fundo, metodo
 
     def desenhar():
         tela.delete("all")
@@ -1412,29 +1693,12 @@ def main():
         if not estado.get("pulo_id"):
             estado["pulo_id"] = r.after(40, animar_pulo)
 
-    def mostrar():
-        if estado["visivel"]:
-            return
-        # captura o fundo SEM a Dock (ela esta escondida) e gera o
-        # vidro com a refracao desse fundo, igual ao Spotlight
-        try:
-            fundo = capturar_fundo()
-            estado["vidro"] = ImageTk.PhotoImage(
-                gerar_vidro(fundo, largura, altura, raio_cantos))
-            # foto do fundo da faixa do pulo: no fundo capturado
-            # a pilula fica em (170, 170), a faixa logo acima
-            estado["fundo_topo"] = ImageTk.PhotoImage(
-                fundo.crop((170, 170 - folga_pulo,
-                            170 + largura, 170)))
-        except Exception:
-            estado["vidro"] = None
-            estado["fundo_topo"] = None
+    def _mapear(motivo, detalhe=""):
+        """Mapeia a Dock de verdade e registra geometria real
+        lida de volta do X (nao a pretendida): log que diz
+        "mostrou" com a janela fora da tela/desmapeada nao
+        serve de diagnostico."""
         estado["coluna_pulo"] = None
-        # mapeia ANTES de desenhar e marca visivel mesmo se o
-        # desenho falhar (2026-12-26 16:06): antes, uma excecao
-        # no desenhar/captura deixava a janela withdrawn pra
-        # sempre com o processo "rodando" -- "ja esta aberto"
-        # e nada na tela, sem nenhum sinal do erro.
         estado["visivel"] = True
         try:
             # geometria reaplicada a cada aparicao: geometry()
@@ -1450,20 +1714,120 @@ def main():
             # reafirmado a cada aparicao, nao so no nascimento
             r.attributes("-topmost", True)
             r.lift()
-        except Exception:
-            pass
+            r.update_idletasks()
+        except Exception as e:
+            _log_dock(f"mapear falhou ({motivo}): {e!r}")
         try:
             desenhar()
         except Exception as e:
             _log_dock(f"desenhar falhou: {e!r}")
-        forma_arredondada(r, largura, altura, raio_cantos,
-                          folga_pulo)
-        _log_dock(f"mostrou y0={pos['y0']} "
-                  f"reserva={pos['reserva']}")
+        forma = forma_arredondada(r, largura, altura,
+                                  raio_cantos, folga_pulo)
+        try:
+            real = (f"{r.winfo_width()}x{r.winfo_height()}"
+                    f"+{r.winfo_x()}+{r.winfo_y()} "
+                    f"viewable={bool(r.winfo_viewable())}")
+        except Exception:
+            real = "?"
+        _log_dock(f"mostrou ({motivo}) tela={tela_w}x{tela_h} "
+                  f"dock={largura}x{altura}+{x0}+{pos['y0']} "
+                  f"reserva={pos['reserva']} real={real} "
+                  f"forma={'ok' if forma else 'FALHOU'} "
+                  f"{detalhe}".rstrip())
+        gravar_batimento("visivel: " + motivo)
 
-    def esconder():
-        if not estado["visivel"]:
+    def mostrar(motivo="vigia"):
+        """Captura+vidro numa thread com TETO de 3 s
+        (2026-12-26 17:44, Dock invisivel no PC real): antes
+        capturar_fundo() rodava no mainloop ANTES do
+        deiconify e sem timeout -- ImageGrab preso no GMA
+        (ou screenshooter lento no HD morrendo) segurava a
+        Dock withdrawn pra sempre, processo vivo, hover
+        morto. Agora: capturou a tempo, vidro novo; estourou
+        o teto, a Dock mapeia mesmo assim com o vidro
+        anterior (ou fundo solido + icones, visivel) e a
+        captura fica marcada quebrada por 5 min pra nao
+        repetir o travamento a cada hover."""
+        if estado["visivel"] or estado["mostrar_pendente"]:
             return
+        estado["mostrando"] += 1
+        geracao = estado["mostrando"]
+        if time.monotonic() < estado["captura_quebrada_ate"]:
+            _mapear(motivo, "sem capturar (captura quebrada "
+                            "ha pouco, vidro anterior/solido)")
+            return
+        estado["mostrar_pendente"] = True
+        resultado = {}
+
+        def trabalhar():
+            t0 = time.monotonic()
+            try:
+                fundo, metodo = capturar_fundo()
+                vidro = gerar_vidro(fundo, largura, altura,
+                                    raio_cantos)
+                topo = fundo.crop((170, 170 - folga_pulo,
+                                   170 + largura, 170))
+                resultado.update(vidro=vidro, topo=topo,
+                                 metodo=metodo,
+                                 dur=time.monotonic() - t0)
+            except Exception as e:
+                resultado.update(erro=repr(e),
+                                 dur=time.monotonic() - t0)
+
+        import threading
+        fio = threading.Thread(target=trabalhar, daemon=True,
+                               name="dock-captura")
+        fio.start()
+        limite = time.monotonic() + 3.0
+
+        def conferir():
+            if estado["mostrando"] != geracao:
+                return    # escondeu/renasceu no meio: descarta
+            if fio.is_alive():
+                if time.monotonic() < limite:
+                    r.after(60, conferir)
+                    return
+                # teto estourado: mapeia SEM o vidro novo
+                estado["mostrar_pendente"] = False
+                estado["captura_quebrada_ate"] = \
+                    time.monotonic() + 300
+                _log_dock("captura do fundo nao respondeu em "
+                          "3s (ImageGrab/screenshooter travado?); "
+                          "mapeando com vidro anterior/solido e "
+                          "sem capturar por 5 min")
+                _mapear(motivo, "captura estourou o teto de 3s")
+                return
+            estado["mostrar_pendente"] = False
+            if "vidro" in resultado:
+                estado["vidro"] = ImageTk.PhotoImage(
+                    resultado["vidro"])
+                estado["fundo_topo"] = ImageTk.PhotoImage(
+                    resultado["topo"])
+                detalhe = (f"vidro novo via "
+                           f"{resultado['metodo']} em "
+                           f"{resultado['dur']:.2f}s")
+            else:
+                detalhe = (f"vidro falhou "
+                           f"({resultado.get('erro')}), "
+                           f"anterior/solido")
+            _mapear(motivo, detalhe)
+
+        r.after(30, conferir)
+
+    def esconder(motivo="vigia"):
+        # cancela mostrar pendente: captura que chegar depois
+        # nao ressuscita a Dock que devia estar escondida
+        estado["mostrando"] += 1
+        estado["mostrar_pendente"] = False
+        if not estado["visivel"]:
+            # registra o motivo uma vez por motivo: Dock que
+            # nunca apareceu (config desligada, app na frente
+            # desde o login) tambem deixa prova no log
+            if estado.get("motivo_escondida") != motivo:
+                estado["motivo_escondida"] = motivo
+                _log_dock(f"segue escondida ({motivo})")
+            return
+        estado["motivo_escondida"] = None
         estado["visivel"] = False
         try:
             esconder_rotulo()
@@ -1475,7 +1839,8 @@ def main():
             r.withdraw()
         except Exception:
             pass
-        _log_dock("escondeu")
+        _log_dock(f"escondeu ({motivo})")
+        gravar_batimento("escondida: " + motivo)
 
     def ao_mover(e):
         # quantiza em 4 px: redesenhar a Dock inteira a cada
@@ -1632,13 +1997,15 @@ def main():
         do painel (ou nos ultimos 4 px sem painel), nao nos
         ultimos 4 px da tela, que ficam embaixo do painel e
         fora da area visivel com overscan da TV."""
-        # faixa minima de 14 px (2026-12-26 16:55, PC real):
-        # sem painel detectado a zona era os ultimos 4 px, que
-        # na TV com overscan ficam fora da area visivel e o
-        # mouse "encostando embaixo" nunca entrava nela com a
-        # janela maximizada cobrindo a borda. 14 px continua
-        # sendo encostar embaixo, nao passar perto.
-        return my >= tela_h - max(14, pos["reserva"] + 8)
+        # faixa minima de 24 px (2026-12-26 17:44, video do
+        # PC real: mouse embaixo e a Dock nao subiu; eram
+        # 14 px desde 16:55). Com overscan da TV a borda
+        # VISIVEL fica dezenas de px acima da borda real, e
+        # quem encosta o mouse no que ve pode parar fora dos
+        # 14 px. 24 px continua sendo encostar embaixo, nao
+        # passar perto; o log registra o y alcancado quando
+        # o mouse chega perto sem subir (ver vigiar).
+        return my >= tela_h - max(24, pos["reserva"] + 10)
 
     def _sobre_dock(mx, my):
         """Mouse sobre a Dock ou no caminho dela pro painel:
@@ -1659,7 +2026,9 @@ def main():
         if abs(reserva - pos["reserva"]) < 4:
             return
         pos["reserva"] = reserva
-        pos["y0"] = tela_h - reserva - altura - margem_baixo
+        pos["y0"] = max(0, min(tela_h - altura,
+                           tela_h - reserva - altura
+                           - margem_baixo))
         r.geometry(f"{largura}x{altura + folga_pulo}+{x0}"
                    f"+{pos['y0'] - folga_pulo}")
         _log_dock(f"painel mudou: reserva={reserva} "
@@ -1670,7 +2039,7 @@ def main():
                 r.withdraw()
             except Exception:
                 pass
-            mostrar()
+            mostrar("painel mudou de altura")
 
     def _versao_sistema():
         try:
@@ -1684,56 +2053,87 @@ def main():
 
     def vigiar():
         """Aberta na tela inicial; com app aberto esconde e volta
-        com o mouse bem embaixo. Respeita os Ajustes."""
+        com o mouse bem embaixo. Respeita os Ajustes. Cada
+        decisao vai pro dock.log COM o motivo (config, janela
+        que causou, mouse), e a autocura confere a janela de
+        verdade no X: devia estar visivel e nao esta, remapeia/
+        reposiciona/recorta; repetiu, renasce (2026-12-26
+        17:44, Dock invisivel no PC real)."""
         try:
+            estado["batimento"] = time.monotonic()
+            # gancho de teste: simula mainloop travado uma vez
+            trava = os.environ.get(
+                "COMPUTADOR_RETRO_DOCK_TRAVA_VIGIA_S")
+            if trava:
+                os.environ.pop(
+                    "COMPUTADOR_RETRO_DOCK_TRAVA_VIGIA_S", None)
+                _log_dock(f"teste: travando o vigia por "
+                          f"{trava}s (watchdog deve renascer)")
+                time.sleep(float(trava))
+            if time.monotonic() - estado["batimento_arquivo"] > 4:  # escrita em disco: 4 s basta (trava so cai com >15 s)
+                estado["batimento_arquivo"] = time.monotonic()
+                gravar_batimento(
+                    "visivel" if estado["visivel"] else "escondida")
             # Atualizou com a Dock aberta (2026-12-26 16:55, PC
             # real): o processo velho seguia rodando o codigo
             # velho pra sempre e a correcao nunca entrava sem
             # reiniciar o PC. Versao mudou no disco, renasce.
-            versao_agora = _versao_sistema()
+            estado["ciclos"] = estado.get("ciclos", 0) + 1
+            versao_agora = (_versao_sistema()
+                            if estado["ciclos"] % 10 == 0 else None)
             if versao_agora and estado.get("versao_nascimento") \
                     and versao_agora != estado["versao_nascimento"]:
-                _log_dock(f"versao mudou "
+                _renascer(f"versao mudou "
                           f"{estado['versao_nascimento']} -> "
-                          f"{versao_agora}: renascendo")
-                os.execv(sys.executable,
-                         [sys.executable, os.path.abspath(__file__)])
+                          f"{versao_agora}")
             cfg = ler_config()
+            dock_visivel = _cfg_bool(cfg, "dock_visivel", True)
+            dock_inicial = _cfg_bool(cfg, "dock_tela_inicial",
+                                     True)
+            # config mudou: registra o que foi lido, pra
+            # "Dock sumiu" nunca mais ser misterio -- se
+            # dock_visivel estiver false no config.json
+            # herdado, e ISSO que esconde, hover incluido.
+            if estado["cfg_dock"] != (dock_visivel, dock_inicial):
+                if estado["cfg_dock"] is not None:
+                    _log_dock(
+                        f"config mudou: dock_visivel="
+                        f"{cfg.get('dock_visivel', '(padrao True)')!r} "
+                        f"dock_tela_inicial="
+                        f"{cfg.get('dock_tela_inicial', '(padrao True)')!r}")
+                estado["cfg_dock"] = (dock_visivel, dock_inicial)
             # interruptor da Biblioteca mudou: reinicia a Dock pra
             # o icone sair/voltar na hora (a lista de itens e
             # montada uma vez, na abertura). A trava de instancia
             # unica ja e nossa, entao o processo novo assume.
-            if (cfg.get("biblioteca_apps", True) is not False) != \
+            if _cfg_bool(cfg, "biblioteca_apps", True) != \
                     estado.get("biblioteca", True):
-                # trava flock fecha no execv; nao apagar o
-                # arquivo (ver instancia_unica)
-                os.execv(sys.executable,
-                         [sys.executable, os.path.abspath(__file__)])
+                _renascer("interruptor da Biblioteca mudou")
             # Item fixado/removido com a Dock aberta aparece na
             # hora (antes: nem no proximo login, ver
             # registrar_na_dock). Espera a assinatura estabilizar
             # um ciclo pra nao reiniciar no meio da escrita de
             # quem esta fixando/aplicando o visual.
-            assinatura = assinatura_itens()
+            # assinatura (listdir+stat de cada item) a cada
+            # ~2,8 s: fixar/remover aparece igual, sem varrer
+            # a pasta a cada 700 ms pra sempre
+            assinatura = (assinatura_itens()
+                          if estado["ciclos"] % 4 == 0
+                          else estado.get("assinatura_dock"))
             if assinatura != estado.get("assinatura_dock"):
                 if assinatura == estado.get("assinatura_pendente"):
-                    os.execv(sys.executable,
-                             [sys.executable,
-                              os.path.abspath(__file__)])
+                    _renascer("itens da Dock mudaram "
+                              "(fixado/removido)")
                 estado["assinatura_pendente"] = assinatura
             else:
                 estado["assinatura_pendente"] = None
-            # estado pro vigia rapido do mouse ANTES de decidir:
-            # sem isto, com a Dock desligada nos Ajustes o vigia
-            # de 120 ms lia o padrao (ligada) e ressuscitava a
-            # Dock que o vigia de 700 ms acabava de esconder.
-            estado["cfg_dock"] = (
-                bool(cfg.get("dock_visivel", True)),
-                bool(cfg.get("dock_tela_inicial", True)))
-            if not cfg.get("dock_visivel", True):
-                esconder()
+            if not dock_visivel:
+                esconder("dock_visivel=false nos Ajustes "
+                         "(Mostrar Dock desligado; nem o mouse "
+                         "embaixo mostra)")
             else:
-                _conferir_painel()
+                if estado["ciclos"] % 6 == 0:
+                    _conferir_painel()
                 try:
                     mx, my = r.winfo_pointerxy()
                 except Exception:
@@ -1743,8 +2143,10 @@ def main():
                 try:
                     from dock_vigia import janelas_de_app
                     apps = janelas_de_app()
-                except Exception:
+                except Exception as e:
                     apps = []
+                    _log_dock(f"janelas_de_app falhou: {e!r} "
+                              f"(tratando como tela inicial)")
                 # janela-raiz auxiliar do Tk ("tk") nao e app
                 # aberto: contando, ela escondia a Dock da tela
                 # inicial pra sempre (processo rodando, nada na
@@ -1752,57 +2154,141 @@ def main():
                 apps = [a for a in apps
                         if (a.get("titulo") or "").strip()
                         .lower() not in ("", "tk")]
+                # quem esta na frente, no log, quando muda:
+                # e a prova de "a Tela de Inicio/a cortina
+                # conta como app?" sem adivinhar
+                apps_txt = "; ".join(
+                    f"{a.get('titulo')!r}"
+                    f"[{a.get('classe') or '?'}"
+                    f"{', minimizada' if a.get('minimizada') else ''}"
+                    f"{', maximizada' if a.get('maximizada') else ''}]"
+                    for a in apps) or "(nenhuma: tela inicial)"
+                if apps_txt != estado["apps_txt"]:
+                    estado["apps_txt"] = apps_txt
+                    _log_dock(f"janelas de app: {apps_txt}")
                 # pontinho de app aberto: redesenha so se mudou
                 abertos = _indices_abertos(apps)
                 if abertos != estado["abertos"]:
                     estado["abertos"] = abertos
                     if estado["visivel"]:
                         desenhar()
-                estado["cfg_dock"] = (
-                    bool(cfg.get("dock_visivel", True)),
-                    bool(cfg.get("dock_tela_inicial", True)))
                 # minimizado continua aberto (pontinho aceso,
                 # _indices_abertos usa a lista toda), mas nao e
                 # app na frente: a Dock fica aberta na tela
                 # inicial igual ao Mac
-                estado["tem_app"] = any(
-                    not a.get("minimizada") for a in apps)
-                if not cfg.get("dock_tela_inicial", True):
+                na_frente = [a for a in apps
+                             if not a.get("minimizada")]
+                estado["tem_app"] = bool(na_frente)
+                if not dock_inicial:
                     if mouse_embaixo or sobre_dock:
-                        mostrar()
+                        mostrar("mouse embaixo "
+                                "(dock_tela_inicial=false)")
                     else:
-                        esconder()
+                        esconder("dock_tela_inicial=false e "
+                                 "mouse longe de baixo "
+                                 f"(mouse y={my} de {tela_h})")
+                elif not na_frente:
+                    mostrar("tela inicial, nenhum app na frente")
+                elif mouse_embaixo or sobre_dock:
+                    mostrar(f"mouse embaixo/sobre a Dock "
+                            f"(y={my} de {tela_h}) com app "
+                            f"aberto: {na_frente[0].get('titulo')!r}")
                 else:
-                    # tem_app, nao `not apps`: com so app
-                    # minimizado aberto, este vigia escondia
-                    # (apps nao-vazia) e o vigia rapido de
-                    # 120 ms mostrava de novo (tem_app falso)
-                    # -- Dock piscando a cada ~700 ms, e cada
-                    # mostrar captura o fundo e regenera o
-                    # vidro, pesado no Core 2 Duo (medido
-                    # 2026-12-26 noite: 14 trocas em 5 s)
-                    if (not estado["tem_app"] or mouse_embaixo
-                            or sobre_dock):
-                        mostrar()
-                    else:
-                        esconder()
-                # cura e empilhamento (2026-12-26 16:06): Dock
-                # "visivel" mas desmapeada (withdrawn pra sempre)
-                # remapeia; visivel de verdade sobe acima das
-                # janelas/painel a cada olhada, sem flicker
-                # (lift de janela ja no topo nao repinta).
-                if estado["visivel"]:
-                    if not r.winfo_viewable():
-                        _log_dock("visivel mas desmapeada: "
-                                  "remapeando")
-                        r.deiconify()
-                        forma_arredondada(
-                            r, largura, altura, raio_cantos,
-                            folga_pulo)
-                    r.lift()
-        except Exception:
-            pass
+                    esconder(
+                        f"app na frente: "
+                        f"{na_frente[0].get('titulo')!r} "
+                        f"[{na_frente[0].get('classe') or '?'}], "
+                        f"mouse longe de baixo (y={my} de "
+                        f"{tela_h}, zona a partir de "
+                        f"{tela_h - max(24, pos['reserva'] + 10)})")
+                # mouse quase embaixo mas fora da zona, com a
+                # Dock escondida: registra o y maximo alcancado
+                # (overscan da TV: se o cursor para em y=700
+                # numa tela de 768, e a zona que esta errada)
+                if not estado["visivel"] and not mouse_embaixo \
+                        and my >= tela_h - 80 \
+                        and time.monotonic() \
+                        - estado["mouse_perto_log"] > 5:
+                    estado["mouse_perto_log"] = time.monotonic()
+                    _log_dock(f"mouse perto de baixo sem subir a "
+                              f"Dock: y={my} de {tela_h} "
+                              f"(faltam {tela_h - my}px, zona "
+                              f"comeca a "
+                              f"{max(24, pos['reserva'] + 10)}px "
+                              f"da borda)")
+                _autocurar(dock_visivel, dock_inicial)
+        except Exception as e:
+            _log_dock(f"vigia falhou: {e!r}")
         r.after(700, vigiar)
+
+    def _autocurar(dock_visivel, dock_inicial):
+        """Processo vivo mas janela invisivel estando onde
+        devia aparecer = renasce de verdade, nao espera o
+        proximo login (2026-12-26 17:44). Confere no X:
+        mapeada? na geometria certa? recorte aplicado?
+        Cura leve primeiro (remapear/reposicionar/recortar);
+        3 curas em 30 s sem firmar = execv."""
+        deve = dock_visivel and estado["visivel"]
+        if not deve:
+            return
+
+        def _forma_caiu():
+            # forma_aplicada abre conexao X nova: 1x a cada
+            # ~5 s (igual a Ilha), nao a cada 700 ms
+            if time.monotonic() - estado.get("forma_cheque", 0) <= 5:
+                return False
+            estado["forma_cheque"] = time.monotonic()
+            return forma_aplicada(r) is False
+
+        problema = None
+        try:
+            if not r.winfo_viewable():
+                problema = "marcada visivel mas desmapeada no X"
+            elif (abs(r.winfo_x() - x0) > 4
+                  or abs(r.winfo_y() - (pos["y0"] - folga_pulo)) > 4
+                  or r.winfo_width() < largura - 4
+                  or r.winfo_height() < altura - 4):
+                problema = (f"geometria real "
+                            f"{r.winfo_width()}x{r.winfo_height()}"
+                            f"+{r.winfo_x()}+{r.winfo_y()} fora do "
+                            f"esperado {largura}x"
+                            f"{altura + folga_pulo}+{x0}"
+                            f"+{pos['y0'] - folga_pulo}")
+            elif _forma_caiu():
+                problema = "recorte XShape caiu da janela externa"
+        except Exception:
+            return
+        if problema is None:
+            if estado["curas"]:
+                estado["curas"] = []
+            # lift a cada 700 ms era restack+expose pra
+            # sempre; ~2,8 s mantem acima de app/painel
+            if estado.get("ciclos", 0) % 4 == 0:
+                r.lift()    # empilhamento: acima de app/painel
+            return
+        agora = time.monotonic()
+        estado["curas"] = [t for t in estado["curas"]
+                           if agora - t < 30]
+        estado["curas"].append(agora)
+        _log_dock(f"autocura {len(estado['curas'])}/3: "
+                  f"{problema}; remapeando/reposicionando/"
+                  f"recortando")
+        if len(estado["curas"]) >= 3:
+            estado["curas"] = []
+            _renascer(f"autocura nao firmou: {problema}")
+            return
+        try:
+            r.geometry(f"{largura}x{altura + folga_pulo}+{x0}"
+                       f"+{pos['y0'] - folga_pulo}")
+            r.update_idletasks()
+            r.deiconify()
+            r.attributes("-topmost", True)
+            r.lift()
+            desenhar()
+        except Exception as e:
+            _log_dock(f"autocura falhou: {e!r}")
+        forma_arredondada(r, largura, altura, raio_cantos,
+                          folga_pulo)
 
     def vigiar_mouse():
         """Mouse bem embaixo sobe a Dock na hora (2026-12-26
@@ -1815,23 +2301,77 @@ def main():
         700 ms, sem pesar."""
         try:
             visivel_cfg, tela_inicial = estado.get(
-                "cfg_dock", (True, True))
+                "cfg_dock") or (True, True)
+            estado["batimento"] = time.monotonic()
             if visivel_cfg:
                 mx, my = r.winfo_pointerxy()
-                deve = (_mouse_embaixo(my)
+                embaixo = _mouse_embaixo(my)
+                deve = (embaixo
                         or _sobre_dock(mx, my)
                         or _menu_aberto()
                         or (tela_inicial
-                            and not estado.get("tem_app")))
+                            and estado.get("tem_app") is False))
                 if deve and not estado["visivel"]:
-                    mostrar()
+                    mostrar(f"mouse embaixo (y={my} de "
+                            f"{tela_h})" if embaixo else
+                            "tela inicial (vigia do mouse)")
                 elif not deve and estado["visivel"]:
-                    esconder()
+                    esconder(f"mouse saiu de baixo (y={my} "
+                             f"de {tela_h}) com app na frente")
         except Exception:
             pass
-        r.after(120, vigiar_mouse)
+        # 120 ms so quando o mouse decide (escondida, ou
+        # visivel com app na frente/dock_tela_inicial=false);
+        # aberta na tela inicial sem app, nada muda com o
+        # mouse: 600 ms (2026-12-26 17:50)
+        cfg_mouse = estado.get("cfg_dock") or (True, True)
+        decide = (not estado["visivel"] or estado.get("tem_app")
+                  or not cfg_mouse[1])
+        r.after(120 if decide else 600, vigiar_mouse)
 
-    r.after(250, mostrar)
+    # Watchdog do mainloop (2026-12-26 17:44): se o Tk
+    # travar de verdade (captura presa ja nao trava, mas X/
+    # driver/HD podem), o batimento para e esta thread
+    # renasce o processo -- Dock invisivel com processo
+    # vivo nao fica assim ate o proximo login. Carencia de
+    # 20 s no nascimento (login no HD lento) e teto de 12 s
+    # sem batimento (mostrar legitimo leva ~3 s no maximo).
+    def _watchdog():
+        try:
+            teto = float(os.environ.get(
+                "COMPUTADOR_RETRO_DOCK_WATCHDOG_S", "12"))
+        except Exception:
+            teto = 12.0
+        while True:
+            time.sleep(2)
+            agora = time.monotonic()
+            try:
+                carencia = float(os.environ.get(
+                    "COMPUTADOR_RETRO_DOCK_WATCHDOG_CARENCIA_S",
+                    "20"))
+            except Exception:
+                carencia = 20.0
+            if agora - estado["nascimento"] < carencia:
+                continue
+            parado = agora - estado["batimento"]
+            if parado > teto:
+                _log_dock(f"watchdog: mainloop sem batimento "
+                          f"ha {parado:.0f}s (travado?); "
+                          f"renascendo")
+                _renascer("watchdog: mainloop travado")
+                return
+    import threading as _threading
+    _threading.Thread(target=_watchdog, daemon=True,
+                      name="dock-watchdog").start()
+    def _mostrar_nascimento():
+        if estado["cfg_dock"] and not estado["cfg_dock"][0]:
+            _log_dock("nao mostrou no nascimento: "
+                      "dock_visivel=false nos Ajustes "
+                      "(Mostrar Dock desligado)")
+            estado["motivo_escondida"] = "dock_visivel=false"
+            return
+        mostrar("nascimento")
+    r.after(250, _mostrar_nascimento)
     r.after(900, vigiar)
     r.after(1000, vigiar_mouse)
     # TV ligou / resolucao corrigida depois do login: nasce de

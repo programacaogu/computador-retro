@@ -1,5 +1,51 @@
 # Novidades do Computador Retrô
 
+## v10.13.2 — publicado no GitHub em 2026-12-26 (autorização do Gustavo 17:56)
+
+- **Dock invisível no PC real mesmo na 10.13.1** (vídeo 17:44,
+  tela inicial sem janela e Dock nenhuma): duas causas reproduzem
+  o sintoma exato — captura de fundo travada no `mostrar()` antes
+  do `deiconify` (ImageGrab sem timeout, processo vivo e nenhuma
+  Dock) e `dock_visivel=false` herdado no config. Correção ataca
+  as duas e a trava flock presa: captura+vidro em thread com teto
+  de 3 s (estourou, mapeia mesmo assim), autocura que confere no X
+  se a janela devia estar visível e está (remapeia/reposiciona/
+  recorta, execv com freio anti-loop), watchdog de mainloop,
+  tomada de trava com batimento velho, máscara XShape na cadeia
+  inteira, hover 24 px, log detalhado com motivo de cada
+  mostrar/esconder em `dock.log`. Testado Xvfb sem compositor
+  1366×768 e 1920×1080, captura travada antes/depois, autocura e
+  watchdog provados quebrando por fora.
+- **Flash azul ao abrir a Biblioteca** (vídeo 17:44): janela
+  nascia visível com canvas navy e o desenho pesado vinha 60 ms
+  depois — laje azul sólida por segundos no Core 2 Duo (1,7 s
+  medidos aqui). Agora nasce escondida, desenha aurora+ícones e
+  só então aparece pronta; blur do fundo em ¼ de resolução.
+  Mesma correção na Configuração Inicial. Teste: 0 frames azuis
+  em 1920×1080 e 1366×768.
+- **Ícones novos não apareciam na Tela de Início** (vídeo 17:44,
+  fundinho branco antigo): a Tela de Início e o Spotlight
+  redesenhavam o fundinho por cima do ícone completo novo; quem
+  já estava na versão nova nunca regenerava; falha de geração era
+  silenciosa com sucesso falso; PNG velho vencia o .b64 novo.
+  Agora regra do ícone completo (≥92% passa reto) em todas as
+  superfícies, geração incremental com carimbo (só o que mudou,
+  .b64 manda), conferência de boot regenera e reinicia superfícies,
+  falha vira aviso honesto sem sucesso falso. Geração completa
+  11,0 s → 8,3–8,9 s aqui; incremental 0,12 s.
+- **Camada pesada em repouso** (relato 17:50, Firefox travou sem
+  nada aberto): relitura de JSON em loop e polling curto em
+  barra/Dock/tela inicial/Ilha/áreas/janelas/guardião cortados com
+  cache por mtime e backoff, sem perder função; Ilha não pergunta
+  mais clipboard desligada. Medido Xvfb 1920×1080 sem compositor,
+  camada completa 60 s: CPU parada 2,80% → 1,55% de um núcleo
+  (−45%), acordadas ~309/s → ~176/s, nenhum spawn em loop, nenhum
+  log crescendo, nenhuma captura repetindo. Novo
+  `pc/diagnostico.sh` coleta versão/carga/memória/resolução/
+  processos da camada/dock.log num arquivo texto, sem senha.
+  Limite honesto: PSS da camada ~290 MB não mudou (Dock ~139 MB)
+  — próximo alvo se o diagnóstico confirmar pressão de RAM.
+
 ## v10.13.1 — publicado no GitHub em 2026-12-26
 
 - **Dock não voltava no PC real** (relato 16:55, Arquivos

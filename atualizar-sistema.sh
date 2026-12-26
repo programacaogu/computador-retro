@@ -185,6 +185,29 @@ PY
 # Gustavo: Dock/Ilha desligadas nos Ajustes e compositor desligado
 # por modo desempenho/reduzir transparencia ficam como estao.
 AVISO_REPARO=""
+# Reinicia so as superficies que ja estavam rodando (Dock, barra,
+# Ilha, Tela de Inicio) pra icone/codigo novo valer na hora, sem
+# ressuscitar superficie que o usuario fechou nem brigar com o
+# autostart no boot. A Tela de Inicio tambem percebe o carimbo
+# dos icones sozinha; a Dock idem pela assinatura — isto e a
+# garantia pra versao antiga ainda rodando em memoria.
+reiniciar_superficies_rodando() {
+  [ -n "${DISPLAY:-}" ] || return 0
+  local superficie rodando=""
+  for superficie in dock_vidro barra_menus ilha tela_inicial; do
+    if pgrep -f "apps/$superficie.py" >/dev/null 2>&1; then
+      rodando="$rodando $superficie"
+      pkill -f "apps/$superficie.py" >/dev/null 2>&1 || true
+    fi
+  done
+  [ -n "$rodando" ] || return 0
+  sleep 1
+  for superficie in $rodando; do
+    (python3 "$SCRIPT_DIR/apps/abrir_app.py" \
+      "$SCRIPT_DIR/apps/$superficie.py" >/dev/null 2>&1 &)
+  done
+  registrar "Superficies reiniciadas pra valer o visual novo:$rodando"
+}
 conferir_e_consertar() {
   local consertos=0 auto="$HOME/.config/autostart" f nome
   mkdir -p "$auto" "$CONFIG_DIR"
@@ -324,6 +347,37 @@ EOF
     fi
   fi
 
+  # icones (2026-12-26 17:44, PC real na 10.13.1 com fundinho
+  # velho): quem ja esta na versao nova nunca mais passava pelo
+  # aplicar-visual, entao icone que nao regenerou na atualizacao
+  # ficava velho pra sempre. A conferencia regenera o que mudou
+  # (gerador/assets) ou falta — incremental pelo carimbo do
+  # gerar-icones-v9.py, ~0,1 s quando esta tudo certo, entao
+  # pode rodar em todo boot. Falha vai pro log + aviso nos
+  # Ajustes e tenta de novo na proxima conferencia; nunca
+  # anuncia sucesso falso.
+  local saida_icones status_icones
+  saida_icones="$(python3 "$SCRIPT_DIR/gerar-icones-v9.py" "$HOME" 2>&1)"
+  status_icones=$?
+  printf '%s\n' "$saida_icones" >> "$LOG"
+  if [ "$status_icones" -ne 0 ]; then
+    registrar "Autoconserto: gerar os icones falhou (detalhe acima no log); tento de novo na proxima conferencia."
+    if [ -z "$AVISO_REPARO" ]; then
+      AVISO_REPARO="Os icones nao regeneraram nesta conferencia (detalhe no log de atualizacoes); vou tentar de novo na proxima vez que ligar."
+    else
+      AVISO_REPARO="$AVISO_REPARO Os icones tambem nao regeneraram nesta conferencia; vou tentar de novo na proxima vez que ligar."
+    fi
+    export AVISO_REPARO
+  else
+    case "$saida_icones" in
+      *ICONES_REGENERADOS=[1-9]*)
+        registrar "Autoconserto: icones regenerados; reiniciando as superficies abertas."
+        consertos=$((consertos+1))
+        reiniciar_superficies_rodando
+        ;;
+    esac
+  fi
+
   [ "$consertos" -gt 0 ] \
     && registrar "Autoconserto: $consertos conserto(s) aplicado(s)."
   return 0
@@ -385,8 +439,13 @@ if [ "$COMPARACAO" != "nova" ] && [ "$MODO" != "force" ]; then
   if [ "$MODO" != "check" ] && [ "$MODO" != "simular" ]; then
     conferir_e_consertar
   fi
-  avisar "Você já está na versão mais recente ($VERSAO_LOCAL)."
-  gravar_status "atualizado" "$VERSAO_REMOTA"
+  if [ -n "$AVISO_REPARO" ]; then
+    avisar "Você já está na versão mais recente ($VERSAO_LOCAL), mas uma parte do visual nao aplicou (detalhe em Ajustes > Atualizações); vou tentar de novo na proxima vez que ligar."
+    gravar_status "atualizado-com-aviso" "$VERSAO_REMOTA"
+  else
+    avisar "Você já está na versão mais recente ($VERSAO_LOCAL)."
+    gravar_status "atualizado" "$VERSAO_REMOTA"
+  fi
   sair 0
 fi
 
@@ -508,10 +567,18 @@ PY
 # Antes a saida ia pra /dev/null: se o aplicar-visual quebrava
 # (pacote faltando, por exemplo), os autostarts velhos ficavam e
 # ninguem sabia. Agora vai pro log e o autoconserto confere depois.
+VISUAL_OK=1
 if ! python3 "$SCRIPT_DIR/aplicar-visual-macbook-v9.py" >>"$LOG" 2>&1; then
-  registrar "AVISO: aplicar-visual falhou (detalhe acima no log); seguindo pro autoconserto."
+  VISUAL_OK=0
+  registrar "AVISO: aplicar-visual falhou (detalhe acima no log); seguindo pro autoconserto, que tenta gerar os icones de novo."
 fi
 conferir_e_consertar
+# o autoconserto pode ter consertado os icones; se ainda ha aviso
+# de reparo pendente, o sucesso nao e limpo (nada de anunciar
+# "atualizado" com fundinho velho, 2026-12-26 17:44)
+if [ -n "$AVISO_REPARO" ]; then
+  VISUAL_OK=0
+fi
 if [ -n "${DISPLAY:-}" ]; then
   pkill -x plank >/dev/null 2>&1 || true
   # Reinicia a camada visual (2026-12-26 16:55, PC real): antes,
@@ -519,8 +586,12 @@ if [ -n "${DISPLAY:-}" ]; then
   # nada e o codigo novo nunca entrava sem reiniciar o PC -- a
   # correcao da Dock da 10.13.0 "nao funcionou" porque quem
   # rodava era a Dock da 10.12. Mata e relanca Dock, barra de
-  # menus e Ilha pra versao nova valer na hora.
-  for superficie in dock_vidro barra_menus ilha; do
+  # menus e Ilha pra versao nova valer na hora. A Tela de
+  # Inicio entra se estava rodando: ela guarda os icones em
+  # cache na memoria e ficava com o fundinho velho (17:44).
+  TELA_RODANDO=0
+  pgrep -f "apps/tela_inicial.py" >/dev/null 2>&1 && TELA_RODANDO=1
+  for superficie in dock_vidro barra_menus ilha tela_inicial; do
     pkill -f "apps/$superficie.py" >/dev/null 2>&1 || true
   done
   sleep 1
@@ -528,9 +599,18 @@ if [ -n "${DISPLAY:-}" ]; then
     (python3 "$SCRIPT_DIR/apps/abrir_app.py" \
       "$SCRIPT_DIR/apps/$superficie.py" >/dev/null 2>&1 &)
   done
+  if [ "$TELA_RODANDO" -eq 1 ]; then
+    (python3 "$SCRIPT_DIR/apps/abrir_app.py" \
+      "$SCRIPT_DIR/apps/tela_inicial.py" >/dev/null 2>&1 &)
+  fi
 fi
 
 VERSAO_LOCAL="$VERSAO_REMOTA"
-avisar "Computador Retrô atualizado para a versão $VERSAO_REMOTA. Seus jogos e arquivos foram mantidos."
-gravar_status "atualizado-agora" "$VERSAO_REMOTA"
+if [ "$VISUAL_OK" -eq 1 ]; then
+  avisar "Computador Retrô atualizado para a versão $VERSAO_REMOTA. Seus jogos e arquivos foram mantidos."
+  gravar_status "atualizado-agora" "$VERSAO_REMOTA"
+else
+  avisar "Computador Retrô atualizado para a versão $VERSAO_REMOTA, mas uma parte do visual nao aplicou (detalhe em Ajustes > Atualizações); vou tentar de novo na proxima vez que ligar. Seus jogos e arquivos foram mantidos."
+  gravar_status "atualizado-com-aviso" "$VERSAO_REMOTA"
+fi
 sair 0

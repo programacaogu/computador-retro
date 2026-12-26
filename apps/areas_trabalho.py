@@ -1944,11 +1944,25 @@ def daemon(mostrar_no_inicio=False):
                 if evento.tipo == 2 and evento.keycode == tecla \
                         and evento.state & 4:
                     alternar()
-        raiz.after(90, vigiar_tecla)
+        raiz.after(200, vigiar_tecla)  # Ctrl+T: 200 ms nao se percebe; 90 acordava 11x/s
+
+    _vigia_areas = {"ids": None, "espera": INTERVALO_MS}
 
     def vigiar():
         try:
             areas.passo()
+            # Backoff (2026-12-26 17:50): passo() varre as
+            # janelas no X; com o conjunto parado, espaça ate
+            # 1,4 s. Janela nova/fechada volta pros 350 ms.
+            # O comando de fora continua conferido em toda
+            # olhada (stat barato).
+            ids = tuple(sorted(areas.dono))
+            if ids == _vigia_areas["ids"]:
+                _vigia_areas["espera"] = min(
+                    1400, _vigia_areas["espera"] * 2)
+            else:
+                _vigia_areas["ids"] = ids
+                _vigia_areas["espera"] = INTERVALO_MS
             # comando de fora (barra de menus, Ajustes, terminal)
             try:
                 st = os.stat(COMANDO)
@@ -1972,7 +1986,7 @@ def daemon(mostrar_no_inicio=False):
                         mostrar()
         except Exception:
             pass  # nunca derruba a sessão por causa das áreas
-        raiz.after(INTERVALO_MS, vigiar)
+        raiz.after(_vigia_areas["espera"], vigiar)
 
     areas.passo()
     if mostrar_no_inicio:
