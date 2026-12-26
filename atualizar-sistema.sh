@@ -332,46 +332,45 @@ EOF
     fi
   fi
 
-  # pacotes que o codigo importa/chama vs o que o PC tem de fato
-  # (imagetk e pacote separado do pil: foi o que quebrou os Ajustes)
-  local faltando=""
-  python3 -c "import tkinter" 2>/dev/null || faltando="$faltando python3-tk"
-  python3 -c "from PIL import Image" 2>/dev/null || faltando="$faltando python3-pil"
-  python3 -c "from PIL import ImageTk" 2>/dev/null || faltando="$faltando python3-pil.imagetk"
-  python3 -c "import numpy" 2>/dev/null || faltando="$faltando python3-numpy"
-  local cmd
-  for cmd in xdotool wmctrl scrot xclip xsel; do
-    command -v "$cmd" >/dev/null 2>&1 || faltando="$faltando $cmd"
-  done
-  command -v notify-send >/dev/null 2>&1 || faltando="$faltando libnotify-bin"
-  if [ -n "$faltando" ]; then
-    registrar "Autoconserto: pacotes faltando:$faltando"
+  # Dependencias: JA VEM INSTALADO (relatos 2026-12-26
+  # 19:40/19:42: nada de biblioteca por biblioteca, nada de
+  # surpresa no clique do Bambu/.exe/.apk). Lista unica em
+  # pc/dependencias.sh (Retro + Bambu + Wine + Waydroid/GAPPS +
+  # App Store). Se faltar algo: sudo em cache instala tudo de
+  # uma vez em segundo plano; sem senha em cache, abre a janela
+  # nativa de UMA senha (no maximo uma vez por conjunto faltante
+  # a cada 7 dias se ele disser "agora nao") e o aviso fica nos
+  # Ajustes ate resolver. Nunca terminal, nunca uma por uma.
+  local faltando_deps=""
+  faltando_deps="$(bash "$SCRIPT_DIR/pc/dependencias.sh" --conferir 2>/dev/null || true)"
+  if [ -n "$faltando_deps" ]; then
+    registrar "Autoconserto: dependencias faltando (todas de uma vez): $(printf '%s' "$faltando_deps" | tr '\n' ' ')"
     if [ -n "${COMPUTADOR_RETRO_SEM_APT:-}" ]; then
-      registrar "Autoconserto: instalacao de pacotes pulada (COMPUTADOR_RETRO_SEM_APT)."
-    elif command -v apt-get >/dev/null 2>&1 \
-         && sudo -n true 2>/dev/null; then
-      # sudo -n: sem senha em cache falha na hora, nunca trava
-      # a atualizacao esperando senha invisivel
-      if timeout 300 sudo -n env DEBIAN_FRONTEND=noninteractive \
-           apt-get install -y --no-install-recommends $faltando \
-           >>"$LOG" 2>&1; then
-        registrar "Autoconserto: pacotes instalados:$faltando"
+      registrar "Autoconserto: instalacao de dependencias pulada (COMPUTADOR_RETRO_SEM_APT)."
+      AVISO_REPARO="Faltam dependencias do sistema; a instalacao automatica esta desligada neste ambiente."
+      export AVISO_REPARO
+    elif command -v apt-get >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+      if timeout 1800 bash "$SCRIPT_DIR/pc/dependencias.sh" --instalar >>"$LOG" 2>&1; then
+        registrar "Autoconserto: dependencias instaladas todas de uma vez."
         consertos=$((consertos+1))
-        faltando=""
+        faltando_deps=""
       else
-        registrar "Autoconserto: apt nao conseguiu instalar:$faltando (veja o log)."
+        registrar "Autoconserto: dependencias nao instalaram inteiras (veja o log)."
       fi
     fi
-    if [ -n "$faltando" ]; then
-      AVISO_REPARO="Falta instalar:$faltando. Rode uma vez no Terminal: sudo apt install$faltando (pede sua senha; depois disso nao precisa mais)."
+    if [ -n "$faltando_deps" ] && [ -z "${COMPUTADOR_RETRO_SEM_APT:-}" ]; then
+      AVISO_REPARO="Falta instalar dependências do sistema (Bambu, .exe, .apk, App Store). Clique em Instalar tudo que falta: uma senha só, tudo de uma vez."
       export AVISO_REPARO
       registrar "Autoconserto: $AVISO_REPARO"
-      # avisa na tela no maximo uma vez por dia, sem encher
-      local carimbo="$CONFIG_DIR/aviso-pacote-$(date '+%Y%m%d')"
-      if [ ! -f "$carimbo" ]; then
-        rm -f "$CONFIG_DIR"/aviso-pacote-* 2>/dev/null || true
+      local carimbo="$CONFIG_DIR/deps-janela-$(printf '%s' "$faltando_deps" | md5sum | cut -c1-12)"
+      local agora_epoch carimbo_epoch
+      agora_epoch="$(date +%s)"
+      carimbo_epoch=0
+      [ -f "$carimbo" ] && carimbo_epoch="$(stat -c%Y "$carimbo" 2>/dev/null || echo 0)"
+      if [ -n "${DISPLAY:-}" ] && [ $((agora_epoch - carimbo_epoch)) -gt 604800 ]; then
         : > "$carimbo" 2>/dev/null || true
-        avisar "Falta um pacotinho pro Computador Retrô funcionar inteiro:$faltando. Detalhes em Ajustes > Atualizações."
+        (bash "$SCRIPT_DIR/pc/dependencias.sh" --janela >>"$LOG" 2>&1 &)
+        registrar "Autoconserto: janela Instalar tudo que falta aberta (uma senha so)."
       fi
     fi
   fi

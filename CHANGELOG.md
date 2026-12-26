@@ -1,5 +1,31 @@
 # Novidades do Computador Retrô
 
+## v10.13.6 — publicado no GitHub em 2026-12-26 (relatos do Gustavo 19:40/19:42/19:43)
+
+- **Já vem instalado, tudo de uma vez**: lista única
+  `pc/dependencias.sh` com o conjunto completo (Retrô + Bambu
+  Studio + Wine completo 64/32-bit + Waydroid/GAPPS + backends da
+  App Store + icoutils/aapt). Instalador do PC e autoconserto da
+  atualização instalam tudo numa transação só, uma senha só
+  (janela nativa "Instalar tudo que falta" quando precisa senha;
+  sudo em cache instala em segundo plano). Sem binder no kernel,
+  o limite do Android fica escrito na tela/arquivo, sem fingir.
+- **Bambu nunca uma por uma**: abridor confere os sonames antes de
+  abrir, `ldd` no extraído lista todas as faltantes de uma vez e o
+  diagnóstico junta todas as bibliotecas do erro; conserto instala
+  as 24 do conjunto numa transação, verifica e abre sozinho.
+  Bônus do teste: "not-installed" contém "installed" — conferência
+  agora exige "install ok installed".
+- **.exe/.apk reconhecido ao instalar**: `apps/registrar_instalados.py`
+  varre o prefixo Wine (vigia durante o instalador) e o Waydroid,
+  gera .desktop com nome e ícone extraídos do próprio app em
+  ~/.local/share/applications — Biblioteca, Spotlight e Tela de
+  Início leem daí, fixável na Dock. Associação .apk agora aponta
+  pro abrir-apk (antes abrir-jogo) e atalho de app Android chama
+  pelo pacote. Testes Xvfb sem compositor com apt/exe/apk falsos:
+  53 pacotes numa transação, 24 do Bambu numa transação, registro
+  .exe/.apk com ícone conferido.
+
 ## v10.13.5 — publicado no GitHub em 2026-12-26 (relato do Gustavo 19:28)
 
 - **Loop da biblioteca do Bambu**: o botão "Instalar a biblioteca

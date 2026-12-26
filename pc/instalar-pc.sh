@@ -4,8 +4,9 @@
 #
 # O que ele faz:
 #   1. confere arquitetura e memória (avisa, não bloqueia);
-#   2. instala as dependências pelo apt, uma por uma (uma que falhar
-#      não trava as outras);
+#   2. instala TODAS as dependências de uma vez (Retrô + Bambu +
+#      Wine/.exe + Android/.apk + App Store), uma senha só --
+#      "já tem que vir instalado" (2026-12-26 19:42);
 #   3. faz backup das configurações que serão alteradas, para o
 #      desinstalador conseguir voltar atrás;
 #   4. copia os apps para ~/computador-retro (sem apagar arquivos
@@ -82,36 +83,19 @@ if [ "$RAM_GB" -lt 4 ]; then
   echo "não espere fluidez antes do upgrade."
 fi
 
-# --- 2. dependências ---------------------------------------------------
-# python3-numpy: vidro liquido da Dock/Spotlight (sem ele cai
-# no vidro de reserva PIL); scrot: captura do fundo do vidro;
-# xclip: segura a copia do Spotlight depois que ele fecha
-# (sem ele, um segurador python3-tk faz esse papel);
-# python3-pil.imagetk: pacote SEPARADO do python3-pil no
-# Mint/Debian — sem ele o PIL nao tem ImageTk e os Ajustes
-# quebravam ao abrir (PC real do Gustavo, 2026-12-26 15:47)
-PACOTES="python3 python3-tk python3-pil python3-pil.imagetk python3-numpy scrot xclip
-plank xdotool wmctrl x11-utils
-fonts-noto papirus-icon-theme materia-gtk-theme curl xdg-utils
-librsvg2-common dconf-cli thunar mousepad xfce4-terminal eog"
+# --- 2. dependências: tudo de uma vez, já vem instalado ---------
+# Lista única em pc/dependencias.sh: Retrô + Bambu Studio +
+# Wine (.exe) + Waydroid/GAPPS (.apk, se o kernel tiver binder) +
+# backends da App Store. Uma transação, uma senha. Nada de
+# descobrir biblioteca faltando no clique do app.
 if [ "$SEM_APT" = 1 ]; then
   echo "== Dependências puladas (--sem-apt) =="
 elif ! command -v apt-get >/dev/null 2>&1; then
-  echo "AVISO: apt-get não encontrado. Instale manualmente: $PACOTES"
+  echo "AVISO: apt-get não encontrado; dependências não instaladas."
 else
-  echo "== Instalando dependências (pode pedir sua senha) =="
-  SUDO=""; [ "$(id -u)" != 0 ] && SUDO="sudo"
-  rodar $SUDO apt-get update -y || echo "AVISO: apt-get update falhou; seguindo."
-  for p in $PACOTES; do
-    if dpkg -s "$p" >/dev/null 2>&1; then
-      echo "  já tem: $p"
-    else
-      echo "  instalando: $p"
-      rodar $SUDO env DEBIAN_FRONTEND=noninteractive \
-        apt-get install -y --no-install-recommends "$p" \
-        || echo "  AVISO: não consegui instalar $p; seguindo sem ele."
-    fi
-  done
+  echo "== Instalando todas as dependências de uma vez (pode pedir sua senha) =="
+  rodar bash "$ORIGEM/pc/dependencias.sh" --instalar \
+    || echo "AVISO: nem tudo instalou (veja acima); a atualização tenta de novo com janela de uma senha só."
 fi
 
 # --- 3. backup do que será alterado ------------------------------------

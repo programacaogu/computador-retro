@@ -20,7 +20,10 @@ sed "s|/workspaces/computador-retro/abrir-jogo|$DIR/abrir-jogo|" \
 sed "s|/workspaces/computador-retro/abrir-exe|$DIR/abrir-exe|" \
   "$DIR/associacoes/abrir-exe.desktop" \
   > "$HOME/.local/share/applications/abrir-exe.desktop"
-chmod +x "$DIR/abrir-exe" "$DIR/abrir-jogo" 2>/dev/null || true
+sed "s|/workspaces/computador-retro/abrir-apk|$DIR/abrir-apk|" \
+  "$DIR/associacoes/abrir-apk.desktop" \
+  > "$HOME/.local/share/applications/abrir-apk.desktop"
+chmod +x "$DIR/abrir-exe" "$DIR/abrir-jogo" "$DIR/abrir-apk" 2>/dev/null || true
 
 cp "$DIR/associacoes/retro-jogo.xml" "$HOME/.local/share/mime/packages/"
 
@@ -54,4 +57,4 @@ fi
 command -v update-mime-database >/dev/null 2>&1 && update-mime-database "$HOME/.local/share/mime" || true
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" || true
 
-echo "Associacoes instaladas: clicar num jogo abre no emulador certo; clicar num .exe abre no Wine."
+echo "Associacoes instaladas: jogo no emulador, .exe no Wine, .apk no Android (Waydroid)."

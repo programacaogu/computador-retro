@@ -4,5 +4,5 @@ application/x-ms-dos-executable=abrir-exe.desktop
 application/vnd.microsoft.portable-executable=abrir-exe.desktop
 application/x-msi=abrir-exe.desktop
 application/x-msdownload=abrir-exe.desktop
-application/vnd.android.package-archive=abrir-jogo.desktop
+application/vnd.android.package-archive=abrir-apk.desktop
 application/x-ios-app=abrir-jogo.desktop

@@ -16,7 +16,8 @@
 #      falhar, usa a última versão conhecida, também oficial);
 #   3. baixa o AppImage para ~/.local/opt/bambu-studio/ (rodar de
 #      novo com a mesma versão não baixa outra vez);
-#   4. instala a biblioteca do AppImage (libfuse2) se faltar;
+#   4. instala TODAS as bibliotecas do Bambu de uma vez, numa
+#      transacao so (nunca uma por uma, relato 2026-12-26 19:40);
 #   5. cria atalho no menu e na área de trabalho do Mint e põe o
 #      Bambu Studio na Dock do Computador Retrô (ele também aparece
 #      na Biblioteca de Aplicativos, em Criatividade).
@@ -165,6 +166,18 @@ if [ -f "$LOG" ] && [ "$(stat -c%s "$LOG" 2>/dev/null || echo 0)" -gt 1048576 ];
 fi
 registrar() { printf '%s %s\n' "$(date '+%F %T' 2>/dev/null)" "$*" >>"$LOG" 2>/dev/null; }
 
+# TODAS as dependencias conhecidas do Bambu Studio Linux no
+# Mint/Ubuntu, grupos separados por ; e alternativas por | (o nome
+# certo muda entre Mint 21/22, ex. libfuse2 x libfuse2t64). Elas sao
+# instaladas TODAS de uma vez, numa transacao so do apt -- nunca
+# uma biblioteca por clique (relato 2026-12-26 19:40: "tu quer que
+# eu aperte pra instalar uma por uma?").
+DEPS_TODAS="libfuse2t64|libfuse2;libwebkit2gtk-4.1-0|libwebkit2gtk-4.0-37;libsoup-3.0-0|libsoup2.4-1;libgtk-3-0t64|libgtk-3-0;libegl1;libgl1;libcurl4t64|libcurl4;libssl3t64|libssl3;libgstreamer1.0-0;libgstreamer-plugins-base1.0-0;libasound2t64|libasound2;libxkbcommon0;libdbus-1-3;libfontconfig1;libfreetype6;libpng16-16t64|libpng16-16;libjpeg-turbo8;libtiff6|libtiff5;libwebp7|libwebp6;libsecret-1-0;libnotify4;libayatana-appindicator3-1|libappindicator3-1;libusb-1.0-0;libudev1"
+# Sonames correspondentes (alternativas por |): se algum grupo nao
+# aparece no ldconfig, o abridor instala o conjunto inteiro ANTES
+# de tentar abrir, em vez de abrir, cair, pedir uma, abrir, cair...
+SONAMES="libfuse.so.2 libwebkit2gtk-4.1.so.0|libwebkit2gtk-4.0.so.37 libsoup-3.0.so.0|libsoup-2.4.so.1 libgtk-3.so.0 libEGL.so.1 libGL.so.1 libcurl.so.4 libssl.so.3|libssl.so.1.1 libgstreamer-1.0.so.0 libasound.so.2 libxkbcommon.so.0 libdbus-1.so.3 libfontconfig.so.1 libfreetype.so.6 libpng16.so.16 libjpeg.so.8 libsecret-1.so.0 libnotify.so.4 libusb-1.0.so.0"
+
 # Argumentos: tira codigos de campo .desktop que uma Dock antiga
 # possa mandar literais ("%F" não é arquivo) e mantem os arquivos.
 ARGS=()
@@ -209,16 +222,18 @@ except Exception:
 fila = queue.Queue()
 resultado = {"codigo": 2}
 raiz = tk.Tk()
-raiz.title("Instalar biblioteca do Bambu Studio")
+raiz.title("Instalar as bibliotecas do Bambu Studio")
 raiz.configure(bg="#f5f5f7")
 raiz.attributes("-topmost", True)
 nomes = ", ".join(" ou ".join(g) for g in grupos)
-tk.Label(raiz, text="Instalar a biblioteca que falta",
+tk.Label(raiz, text="Instalar todas as bibliotecas de uma vez",
          font=("Sans", 15, "bold"), bg="#f5f5f7",
          fg="#1d1d1f").pack(anchor="w", padx=20, pady=(16, 4))
-tk.Label(raiz, text="O Bambu Studio precisa de: %s. Vou instalar "
-         "o nome certo para este Mint, conferir se entrou de "
-         "verdade e abrir o Bambu em seguida." % nomes,
+tk.Label(raiz, text="O Bambu Studio precisa destas bibliotecas: "
+         "%s. Vou instalar TODAS as que faltam de uma vez, numa "
+         "transação só, com o nome certo para este Mint, conferir "
+         "se entraram de verdade e abrir o Bambu em seguida. "
+         "Nada de instalar uma por uma." % nomes,
          font=("Sans", 11), wraplength=520, justify="left",
          bg="#f5f5f7", fg="#1d1d1f").pack(anchor="w", padx=20, pady=4)
 tk.Label(raiz, text="Sua senha do PC (fica só na memória):",
@@ -276,7 +291,18 @@ def existe(pacote):
         if "Candidate:" in linha or "Candidato:" in linha:
             return "(none)" not in linha and "nenhum" not in linha.lower()
     return False
+def instalado(pacote):
+    try:
+        q = subprocess.run([DPKG, "-W", "-f=${Status}", pacote],
+                           capture_output=True, text=True, timeout=30)
+        return "install ok installed" in q.stdout
+    except Exception:
+        return False
 def trabalhador(senha_txt):
+    # Ja tem tudo? Nem pede senha nem roda apt.
+    if all(any(instalado(p) for p in grupo) for grupo in grupos):
+        fila.put(("sucesso", "Todas as bibliotecas já estavam instaladas. Abrindo o Bambu Studio..."))
+        return
     r = rodar([SUDO, "-S", "-v"], senha_txt, "Conferindo a senha...")
     if r[0] != 0:
         fila.put(("erro", "A senha não foi aceita. Confira e tente de novo; nada foi instalado."))
@@ -287,27 +313,35 @@ def trabalhador(senha_txt):
         fila.put(("erro", "Não consegui atualizar a lista de pacotes (internet?). Erro do apt:\n" + "\n".join(r[1][-4:])))
         return
     escolhidos = []
+    sem_nome = []
     for grupo in grupos:
+        if any(instalado(p) for p in grupo):
+            continue
         achado = next((p for p in grupo if existe(p)), None)
         if not achado:
-            fila.put(("erro", "Nenhum destes pacotes existe nesta versão do Mint: %s. Nada foi instalado; o registro guarda os detalhes." % ", ".join(grupo)))
+            # Grupo sem nome nesta distro nao derruba o conjunto:
+            # registra, pula e instala o resto todo junto.
+            sem_nome.append(" ou ".join(grupo))
+            fila.put(("linha", "Sem pacote neste Mint (pulando): %s" % ", ".join(grupo)))
             registrar("sem candidato para %s" % grupo)
-            return
+            continue
         escolhidos.append(achado)
         fila.put(("linha", "Nome certo neste Mint: %s" % achado))
+    if not escolhidos:
+        if sem_nome:
+            fila.put(("erro", "Nenhum destes pacotes existe nesta versão do Mint: %s. Nada foi instalado; o registro guarda os detalhes." % "; ".join(sem_nome)))
+        else:
+            fila.put(("sucesso", "Todas as bibliotecas já estavam instaladas. Abrindo o Bambu Studio..."))
+        return
+    # UMA transacao so com TODAS as faltantes.
     r = rodar([SUDO, "-S", APT, "install", "-y"] + escolhidos,
-              senha_txt, "Instalando %s..." % ", ".join(escolhidos))
+              senha_txt, "Instalando todas de uma vez (%d pacotes): %s..." % (len(escolhidos), ", ".join(escolhidos)))
     if r[0] != 0:
         fila.put(("erro", "A instalação falhou. Erro real do apt:\n" + "\n".join(r[1][-5:])))
         return
-    fila.put(("estado", "Conferindo se entrou de verdade..."))
+    fila.put(("estado", "Conferindo se entraram de verdade..."))
     for pacote in escolhidos:
-        try:
-            q = subprocess.run([DPKG, "-W", "-f=${Status}", pacote],
-                               capture_output=True, text=True, timeout=30)
-            ok = "installed" in q.stdout
-        except Exception:
-            ok = False
+        ok = instalado(pacote)
         registrar("verificacao %s: %s" % (pacote, "ok" if ok else "FALHOU"))
         if not ok:
             fila.put(("erro", "O apt disse que instalou, mas o pacote %s não consta como instalado. Não vou fingir sucesso; o registro tem a saida completa." % pacote))
@@ -317,11 +351,12 @@ def trabalhador(senha_txt):
             ld = subprocess.run([LDCONFIG, "-p"], capture_output=True,
                                 text=True, timeout=30)
             if "libfuse.so.2" not in ld.stdout:
-                fila.put(("erro", "O pacote entrou, mas a biblioteca libfuse.so.2 ainda não aparece no sistema. Reinicie o PC e tente abrir o Bambu; se voltar, me mande foto desta janela."))
+                fila.put(("erro", "Os pacotes entraram, mas a biblioteca libfuse.so.2 ainda não aparece no sistema. Reinicie o PC e tente abrir o Bambu; se voltar, me mande foto desta janela."))
                 return
         except Exception:
             pass
-    fila.put(("sucesso", "Biblioteca instalada e conferida: %s. Abrindo o Bambu Studio..." % ", ".join(escolhidos)))
+    aviso = (" (sem pacote neste Mint, pulados: %s)" % "; ".join(sem_nome)) if sem_nome else ""
+    fila.put(("sucesso", "Bibliotecas instaladas e conferidas de uma vez: %s.%s Abrindo o Bambu Studio..." % (", ".join(escolhidos), aviso)))
 def instalar():
     txt = senha.get()
     if not txt:
@@ -335,7 +370,12 @@ def cancelar():
     raiz.destroy()
 botao_cancelar = tk.Button(botoes, text="Cancelar", command=cancelar)
 botao_cancelar.pack(side="left", padx=4)
-botao_instalar = tk.Button(botoes, text="Instalar e abrir o Bambu",
+def abrir_mesmo_assim():
+    resultado["codigo"] = 3
+    raiz.destroy()
+tk.Button(botoes, text="Abrir mesmo assim",
+          command=abrir_mesmo_assim).pack(side="left", padx=4)
+botao_instalar = tk.Button(botoes, text="Instalar todas e abrir o Bambu",
                            command=instalar, bg="#0a84ff", fg="white",
                            font=("Sans", 11, "bold"))
 botao_instalar.pack(side="left", padx=4)
@@ -378,9 +418,9 @@ sys.exit(resultado["codigo"])
 PY_INSTALADOR
   COD_INSTALADOR=$?
   registrar "instalador terminou com codigo $COD_INSTALADOR"
-  if [ "$COD_INSTALADOR" = 0 ]; then
+  if [ "$COD_INSTALADOR" = 0 ] || [ "$COD_INSTALADOR" = 3 ]; then
     unset BAMBU_INSTALAR_PACOTES
-    exec "$EU" "${ARGS[@]}"
+    exec env BAMBU_DEPS_FEITAS=1 "$EU" "${ARGS[@]}"
   fi
   exit 0
 fi
@@ -664,34 +704,50 @@ preparar_extraido() {
   return 1
 }
 
+# ldd no binario extraido: lista TODAS as bibliotecas faltantes de
+# uma vez. Se faltar alguma e ainda nao instalamos o conjunto nesta
+# abertura, vai direto pro instalador de todas (sem abrir, cair e
+# pedir uma por uma).
+conferir_ldd() {
+  [ -n "${BAMBU_DEPS_FEITAS:-}" ] && return 0
+  command -v ldd >/dev/null 2>&1 || return 0
+  [ -x "$EXTRAIDO/AppRun" ] || return 0
+  local bin faltantes
+  bin="$(find "$EXTRAIDO/usr/bin" -maxdepth 1 -type f -executable -iname '*bambu*' 2>/dev/null | head -1)"
+  [ -n "$bin" ] || return 0
+  faltantes="$(ldd "$bin" 2>/dev/null | awk '/not found/ {print $1}' | sort -u | paste -sd, - | sed 's/,/, /g')"
+  if [ -n "$faltantes" ]; then
+    registrar "ldd: bibliotecas faltantes de uma vez: $faltantes"
+    fechar_abrindo
+    exec env BAMBU_INSTALAR_PACOTES="$DEPS_TODAS" "$EU" "${ARGS[@]}"
+  fi
+  return 0
+}
+
 # --- diagnostico do erro ------------------------------------------
 # Define MOTIVO, ROTULO, ACAO, EXTRA a partir do registro da tentativa.
 diagnosticar() { # ARQ_TENTATIVA CODIGO MODO
-  local arq="$1" codigo="$2" modo="$3" lib
+  local arq="$1" codigo="$2" modo="$3" libs
   MOTIVO="O Bambu Studio fechou sozinho logo ao abrir (código $codigo)."
   ROTULO="Reinstalar o Bambu e tentar de novo"; ACAO="reinstalar"; EXTRA=""
   if grep -qiE 'libfuse|fusermount|fuse: |dlopen\(\).*fuse' "$arq" 2>/dev/null; then
     MOTIVO="Faltou a biblioteca FUSE, que o AppImage usa para abrir (comum no Mint novo, que não traz a libfuse2)."
-    if [ "$modo" = "normal" ]; then
+    if [ "$modo" = "normal" ] && [ -z "${BAMBU_DEPS_FEITAS:-}" ]; then
+      ROTULO="Instalar todas as bibliotecas de uma vez"; ACAO="pacotes"; EXTRA="$DEPS_TODAS"
+    elif [ "$modo" = "normal" ]; then
       ROTULO="Abrir sem FUSE (extraído)"; ACAO="modo"; EXTRA="extraido"
     else
-      ROTULO="Instalar a biblioteca que falta"; ACAO="pacotes"; EXTRA="libfuse2t64|libfuse2"
+      ROTULO="Instalar todas as bibliotecas de uma vez"; ACAO="pacotes"; EXTRA="$DEPS_TODAS"
     fi
   elif grep -qiE 'GLIBC_[0-9.]+.not found|GLIBCXX' "$arq" 2>/dev/null; then
     MOTIVO="A versão baixada e para outra base do Ubuntu/Mint (biblioteca do sistema incompatível). Reinstalar baixa a variante certa para este PC."
-  elif lib="$(grep -oiE 'error while loading shared libraries: [^: ]+' "$arq" 2>/dev/null | head -1 | sed 's/.*: //')" && [ -n "$lib" ]; then
-    MOTIVO="Falta uma biblioteca do sistema que o Bambu usa: $lib."
-    ROTULO="Instalar a biblioteca que falta"; ACAO="pacotes"
-    case "$lib" in
-      libGL.so*) EXTRA="libgl1" ;;
-      libEGL.so*) EXTRA="libegl1" ;;
-      libgtk-3*) EXTRA="libgtk-3-0t64|libgtk-3-0" ;;
-      libwebkit2gtk-4.1*) EXTRA="libwebkit2gtk-4.1-0" ;;
-      libwebkit2gtk-4.0*) EXTRA="libwebkit2gtk-4.0-37" ;;
-      libcurl*) EXTRA="libcurl4t64|libcurl4" ;;
-      libssl*|libcrypto*) EXTRA="libssl3t64|libssl3" ;;
-      *) EXTRA="libfuse2t64|libfuse2;libgl1;libegl1" ;;
-    esac
+  elif libs="$( { grep -oiE 'error while loading shared libraries: [^: ]+' "$arq" 2>/dev/null | sed 's/.*: //'; grep -oiE 'lib[^: /]+\.so[^: /]*: cannot open shared object file' "$arq" 2>/dev/null | sed 's/:.*//'; } | sort -u | paste -sd, - | sed 's/,/, /g')" && [ -n "$libs" ]; then
+    # TODAS as faltantes detectadas de uma vez (nunca uma por
+    # clique): o conserto instala o conjunto inteiro conhecido
+    # numa transacao so, nao so a primeira da lista.
+    MOTIVO="Faltam bibliotecas do sistema que o Bambu usa: $libs."
+    ROTULO="Instalar todas as bibliotecas de uma vez"; ACAO="pacotes"
+    EXTRA="$DEPS_TODAS"
   elif grep -qiE 'permission denied' "$arq" 2>/dev/null; then
     MOTIVO="O sistema negou permissão para executar o Bambu (pasta sem permissão de execução)."
     ROTULO="Abrir extraído"; ACAO="modo"; EXTRA="extraido"
@@ -722,6 +778,7 @@ tentar() { # MODO
       ;;
     extraido)
       if preparar_extraido; then
+        conferir_ldd
         ( "$EXTRAIDO/AppRun" "${ARGS[@]}" >"$TENTATIVA" 2>&1; echo $? >"$codigo_arq" ) &
       else
         ( "$APPIMAGE" --appimage-extract-and-run "${ARGS[@]}" >"$TENTATIVA" 2>&1; echo $? >"$codigo_arq" ) &
@@ -729,6 +786,7 @@ tentar() { # MODO
       ;;
     software)
       if preparar_extraido; then
+        conferir_ldd
         ( LIBGL_ALWAYS_SOFTWARE=1 "$EXTRAIDO/AppRun" "${ARGS[@]}" >"$TENTATIVA" 2>&1; echo $? >"$codigo_arq" ) &
       else
         ( LIBGL_ALWAYS_SOFTWARE=1 "$APPIMAGE" --appimage-extract-and-run "${ARGS[@]}" >"$TENTATIVA" 2>&1; echo $? >"$codigo_arq" ) &
@@ -777,6 +835,29 @@ tentar() { # MODO
   diagnosticar "$TENTATIVA" "$codigo" "$modo"
   return "$codigo"
 }
+
+# Antes de abrir: se qualquer biblioteca conhecida falta no
+# sistema, instala TODAS de uma vez primeiro (janela nativa senha+
+# progresso). BAMBU_DEPS_FEITAS evita loop se algum soname nao
+# aparecer mesmo depois de instalar: ai tenta abrir e o
+# diagnostico mostra o erro real.
+if [ -z "${BAMBU_DEPS_FEITAS:-}" ] && command -v ldconfig >/dev/null 2>&1; then
+  CACHE_LD="$(ldconfig -p 2>/dev/null || true)"
+  if [ -n "$CACHE_LD" ]; then
+    FALTAM=""
+    for grupo in $SONAMES; do
+      achou=0
+      for soname in $(echo "$grupo" | tr '|' ' '); do
+        case "$CACHE_LD" in *"$soname"*) achou=1 ;; esac
+      done
+      [ "$achou" = 0 ] && FALTAM="$FALTAM $grupo"
+    done
+    if [ -n "$FALTAM" ]; then
+      registrar "antes de abrir, bibliotecas faltando:$FALTAM -- instalando todas de uma vez"
+      exec env BAMBU_INSTALAR_PACOTES="$DEPS_TODAS" "$EU" "${ARGS[@]}"
+    fi
+  fi
+fi
 
 mostrar_abrindo
 if [ -n "${BAMBU_MODO:-}" ]; then
@@ -991,7 +1072,7 @@ echo "Destino: $APPIMAGE"
 
 if [ "$DRY" = 1 ]; then
   echo "[dry-run] baixaria o AppImage oficial (cerca de 189 MB),"
-  echo "[dry-run] instalaria libfuse2 se faltasse e criaria os"
+  echo "[dry-run] instalaria todas as bibliotecas de uma vez e criaria os"
   echo "[dry-run] atalhos no menu, área de trabalho, Dock e"
   echo "[dry-run] Biblioteca. Nada foi alterado."
   exit 0
@@ -1035,19 +1116,41 @@ else
   echo "$VERSAO" > "$VERSAO_ARQ"
 fi
 
-# --- biblioteca do AppImage ---------------------------------------------
-if ! ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; then
-  echo "Instalando a biblioteca do AppImage (pode pedir sua senha)..."
+# --- bibliotecas do Bambu: TODAS de uma vez -----------------------
+# Numa transacao so do apt, escolhendo o nome que existe nesta
+# distro por grupo de alternativas e pulando grupo sem nome.
+# Nunca uma biblioteca por clique (relato 2026-12-26 19:40).
+echo "Conferindo as bibliotecas do Bambu Studio (todas de uma vez)..."
+GRUPOS_DEPS="libfuse2t64|libfuse2 libwebkit2gtk-4.1-0|libwebkit2gtk-4.0-37 libsoup-3.0-0|libsoup2.4-1 libgtk-3-0t64|libgtk-3-0 libegl1 libgl1 libcurl4t64|libcurl4 libssl3t64|libssl3 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libasound2t64|libasound2 libxkbcommon0 libdbus-1-3 libfontconfig1 libfreetype6 libpng16-16t64|libpng16-16 libjpeg-turbo8 libtiff6|libtiff5 libwebp7|libwebp6 libsecret-1-0 libnotify4 libayatana-appindicator3-1|libappindicator3-1 libusb-1.0-0 libudev1"
+FALTANTES=""
+for grupo in $GRUPOS_DEPS; do
+  ja=0
+  for pacote in $(echo "$grupo" | tr '|' ' '); do
+    if dpkg-query -W -f='${Status}' "$pacote" 2>/dev/null | grep -q 'install ok installed'; then ja=1; fi
+  done
+  [ "$ja" = 0 ] && FALTANTES="$FALTANTES $grupo"
+done
+if [ -z "$FALTANTES" ]; then
+  echo "Todas as bibliotecas ja estao instaladas."
+else
+  echo "Instalando todas as que faltam, de uma vez (pode pedir sua senha)..."
   SUDO=""; [ "$(id -u)" != 0 ] && SUDO="sudo"
-  # Mint 21 (base 22.04): libfuse2; Mint 22 (base 24.04): libfuse2t64.
-  # Se a lista de pacotes estiver velha, atualiza e tenta de novo --
-  # sem esconder o erro (2>/dev/null aqui já escondeu a causa).
-  $SUDO apt-get install -y libfuse2 \
-    || $SUDO apt-get install -y libfuse2t64 \
-    || { $SUDO apt-get update \
-         && { $SUDO apt-get install -y libfuse2 \
-              || $SUDO apt-get install -y libfuse2t64; }; } \
-    || echo "AVISO: não consegui instalar a libfuse2; o Bambu abre mesmo assim pelo modo extraido (sem FUSE), só a primeira abertura demora mais."
+  $SUDO apt-get update || echo "AVISO: nao consegui atualizar a lista de pacotes; tentando com a lista atual."
+  ESCOLHIDOS=""
+  for grupo in $FALTANTES; do
+    for pacote in $(echo "$grupo" | tr '|' ' '); do
+      if apt-cache policy "$pacote" 2>/dev/null | grep -qiE 'Candidate: [^(]|Candidato: [^(]'; then
+        ESCOLHIDOS="$ESCOLHIDOS $pacote"; break
+      fi
+    done
+  done
+  if [ -n "$ESCOLHIDOS" ]; then
+    # shellcheck disable=SC2086
+    $SUDO apt-get install -y $ESCOLHIDOS \
+      || echo "AVISO: a instalacao das bibliotecas falhou (erro acima). Ao clicar no Bambu, o abridor tenta de novo com janela de senha e progresso, todas de uma vez."
+  else
+    echo "AVISO: nenhum pacote das bibliotecas existe nesta distro; o abridor mostra o motivo ao clicar."
+  fi
 fi
 
 extrair_icone || echo "AVISO: não consegui extrair o ícone original; usando ícone genérico de impressora."

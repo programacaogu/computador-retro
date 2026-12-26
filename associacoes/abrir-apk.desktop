@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=App Android (.apk)
+Comment=Instala e abre app Android pelo Waydroid (ja vem com o sistema)
+Exec=/workspaces/computador-retro/abrir-apk %f
+Icon=application-vnd.android.package-archive
+Terminal=false
+Categories=Utility;
+MimeType=application/vnd.android.package-archive;

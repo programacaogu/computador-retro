@@ -4,8 +4,19 @@
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 APK="${1:-}"
-if [ -z "$APK" ] || [ ! -f "$APK" ]; then
+if [ -z "$APK" ]; then
   echo "Uso: ./abrir-apk caminho/do/app.apk"
+  exit 1
+fi
+# App Android ja instalado e reconhecido: o atalho gerado chama
+# com o nome do pacote, nao com arquivo -- abre direto.
+if [ ! -f "$APK" ]; then
+  if command -v waydroid >/dev/null 2>&1; then
+    waydroid session start >/dev/null 2>&1 &
+    sleep 2
+    exec waydroid app launch "$APK"
+  fi
+  echo "App Android nao encontrado: $APK"
   exit 1
 fi
 if ! command -v waydroid >/dev/null 2>&1; then
@@ -24,6 +35,11 @@ if ! waydroid app install "$APK"; then
 fi
 depois="$(waydroid app list 2>/dev/null | grep -o 'packageName: [^ ]*' | sort)"
 novo="$(comm -13 <(echo "$antes") <(echo "$depois") | head -1 | cut -d' ' -f2)"
+# Reconhecido na hora (2026-12-26 19:43): atalho com nome e icone
+# do proprio .apk na Biblioteca/Spotlight, fixavel na Dock.
+command -v python3 >/dev/null 2>&1 \
+  && python3 "$DIR/apps/registrar_instalados.py" apk "$novo" "$APK" \
+       >/dev/null 2>&1 || true
 if [ -n "$novo" ]; then
   echo "Abrindo o app ($novo)..."
   exec waydroid app launch "$novo"

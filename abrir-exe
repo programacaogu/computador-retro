@@ -130,6 +130,14 @@ then
   exit 0
 fi
 echo "Abrindo $(basename "$ARQUIVO") com o Wine..."
+# App instalado vira reconhecido na hora (2026-12-26 19:43): o
+# vigia registra no Biblioteca/Spotlight/Dock assim que o
+# instalador cria o programa no prefixo, com nome e icone dele.
+if command -v python3 >/dev/null 2>&1 \
+   && [ -f "$DIR/apps/registrar_instalados.py" ]; then
+  (python3 "$DIR/apps/registrar_instalados.py" vigiar-exe \
+     >/dev/null 2>&1 &)
+fi
 
 # No ARM64 (UTM SE/iPad), .exe de PC precisa do box64 traduzindo.
 if [ "$ARQ" = "aarch64" ] || [ "$ARQ" = "arm64" ]; then
