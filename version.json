@@ -2,16 +2,17 @@
  "branch": "main",
  "canal": "estavel",
  "data": "2026-12-26",
- "nome": "v10.12",
+ "nome": "v10.13",
  "novidades": [
-  "v10.12 publicada no GitHub com aprovacao do Gustavo (2026-12-26): junta tudo que entrou desde a v10.8, incluindo v10.9-v10.11 que nunca tinham sido publicadas",
-  "Guardiao de memoria que comprime o app parado em vez de fechar (95% de RAM: comprime o que nao e util, descomprime quando a RAM cai ou ao reabrir, sem perder estado; fechar so cache/Wine parado), com zram e swap de emergencia no PC",
-  "Todos os apps com fundinho branco igual ao do iPad, na Dock, Biblioteca, Spotlight, Tela de Inicio e Launcher",
-  "Ponte iPhone sem aplicativo: QR e codigo de pareamento, arquivos e fotos nos dois sentidos, area de transferencia, teclado/mouse do iPhone, tela do PC no iPhone, avisos, Lembretes, Notas e Calendario do PC no iPhone (interruptores sensiveis desligados por padrao)",
-  "Janelas divididas ao abrir (so ao abrir, depois nada se move sozinho), areas de trabalho no Ctrl+T com apps, papel de parede e configuracao proprios, e usuarios nos Ajustes com senha numerica e dados separados",
-  "Polimento visual completo: Ilha Dinamica, menus e botoes Liquid Glass nos lugares certos, curvatura das janelas, Dock com pontinho de app aberto, Spotlight, Biblioteca, Tela de Inicio, todos os apps e todas as paginas dos Ajustes revisadas, interruptores mortos removidos",
-  "Instalado e rodando no PC real do Gustavo (Core 2 Duo E8400, 4 GB, Linux Mint Xfce) com Bambu Studio oficial; reparo v5 corrigiu Dock escondida, papel de parede aurora no monitor real e janelas azuis presas no primeiro login"
+  "v10.13 publicada com aprovacao do Gustavo (2026-12-26): correcoes do PC real e tudo que acumulou desde a v10.12",
+  "Janela nasce cabendo inteira na tela da TV, zoom respeita a area util, e o foco do teclado vai pra janela do Retro ao abrir e ao clicar (senha nao cai mais no terminal)",
+  "Ilha Dinamica vira pilula arredondada de verdade sem compositor, Dock aparece e sobe com o mouse embaixo mesmo com o painel do Mint",
+  "Entrada numa tela so: aurora desde o comeco, sem desktop do Mint aparecendo no meio, pasta e zip abrem no Retro",
+  "Ajustes sem texto de iPad, UTM, Face ID ou hash no PC: Wi-Fi le Ethernet no cabo e o codigo de bloqueio e explicado em linguagem simples",
+  "Icones originais da App Store e padrao Apple sem borda branca, semaforo refeito, e o pacote que faltava pros Ajustes nao quebrarem mais",
+  "Anti-bug da noite inteira: Dock e Spotlight corrigidos, Spotlight acha app do sistema, pasta e arquivo exato, atualizador nao trava nem anuncia sucesso falso",
+  "O atualizador confere e conserta sozinho o que faltar da instalacao (autostart, permissao, pacote), sem digitar nada"
  ],
  "repositorio": "programacaogu/computador-retro",
- "versao": "10.12.0"
+ "versao": "10.13.0"
 }
