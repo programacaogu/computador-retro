@@ -1,1 +1,14 @@
-{"branch": "main", "canal": "estavel", "data": "2026-12-26", "nome": "v10.13.7", "novidades": ["v10.13.7: dependencias durante a atualizacao, sem erro de pacote inexistente", "Dependencias instalam DURANTE a atualizacao, no mesmo fluxo: senha uma vez so na propria janela de atualizacao, progresso nas mesmas linhas, nada de janela separada depois", "Pacote sem nome nesta distro (materia-gtk-theme no Mint dele) e pulado em silencio: nunca derruba a transacao, nunca vira erro, opcional nao bloqueia essencial", "Se algo essencial nao instalar, a mensagem diz em portugues o que fazer (nada: sistema segue, proxima atualizacao tenta de novo)"], "repositorio": "programacaogu/computador-retro", "versao": "10.13.7"}
+{
+  "branch": "main",
+  "canal": "estavel",
+  "data": "2026-12-26",
+  "nome": "v10.13.8",
+  "novidades": [
+    "v10.13.8: erro do apt nunca some, recuperacao automatica",
+    "Erro de instalacao fica registrado (causa em portugues + ultimas linhas do apt) e aparece em Ajustes > Atualizacoes ao reabrir, com botao Tentar de novo; fechar a tela nao apaga",
+    "Recuperacao automatica durante a atualizacao: trava de outro apt espera, dpkg interrompido conserta (dpkg --configure -a), pacotes quebrados conserta (apt-get -f install), repositorio quebrado tolera e repete com --fix-missing",
+    "Disco cheio e sem internet sao ditos em portugues, com o que fazer; instalador do Bambu usa a mesma recuperacao e o mesmo registro"
+  ],
+  "repositorio": "programacaogu/computador-retro",
+  "versao": "10.13.8"
+}
