@@ -6072,74 +6072,31 @@ class Ajustes(tk.Tk):
         tk.Frame(c2, bg=self.CARD, height=6).pack()
 
     def _instalar_exe(self):
-        # a instalacao roda fora da janela: antes, sem o
-        # xfce4-terminal, o subprocess sincrono congelava os
-        # Ajustes inteiros por ate 30 minutos com o botao azul
-        # e clicavel na aparencia (mesmo padrao de Atualizacoes)
-        if getattr(self, "_instalando_exe", False):
-            return
-        self._instalando_exe = True
-        botao = self.botao_instalar_exe
-        botao.cor = "#aeaeb2"
-        botao.configure(cursor="arrow")
-        botao.definir_texto("Instalando…")
-        resultado = {}
-
-        def instalar():
-            script = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)),
-                "..", "instalar-exe.sh")
-            if not os.path.isfile(script):
-                script = os.path.expanduser(
-                    "~/computador-retro/instalar-exe.sh")
-            try:
-                if shutil.which("xfce4-terminal"):
-                    subprocess.Popen(
-                        ["xfce4-terminal", "--hold", "-e",
-                         f"bash {script}"])
-                    resultado["texto"] = (
-                        "A instalação abriu numa janela. Quando "
-                        "terminar, clique num .exe pra abrir.")
-                    resultado["cor"] = "#30d158"
-                else:
-                    r = subprocess.run(
-                        ["bash", script], capture_output=True,
-                        text=True, timeout=1800)
-                    linhas = (r.stdout or r.stderr).strip() \
-                        .splitlines()
-                    resultado["texto"] = (
-                        linhas[-1] if linhas
-                        else "Instalação concluída.")
-                    resultado["cor"] = "#30d158"
-            except Exception as erro:
-                resultado["texto"] = (
-                    f"Não consegui instalar agora: {erro}")
-                resultado["cor"] = "#ff453a"
-
-        threading.Thread(target=instalar, daemon=True).start()
-        pontos = [0]
-
-        def acompanhar():
-            if "exe" not in getattr(self, "_estados", {}):
-                self._instalando_exe = False
-                return
-            if "texto" in resultado:
-                self._instalando_exe = False
-                if botao.winfo_exists():
-                    self._definir_estado(
-                        "exe", resultado["texto"], resultado["cor"])
-                    botao.cor = self.AZUL
-                    botao.configure(cursor="hand2")
-                    botao.definir_texto("Instalar suporte a .exe")
-                return
-            pontos[0] = pontos[0] % 3 + 1
+        # Janela nativa de instalacao (apps/exe_nativo.py): senha
+        # do Mint + progresso visivel + erro na tela. Antes abria
+        # xfce4-terminal (caminho sem aspas) ou, sem terminal,
+        # rodava o sudo sincrono sem tty -- a senha nao tinha
+        # onde ser digitada e a instalacao morria em silencio
+        # (relato 2026-12-26 18:22). Mesma janela do clique no
+        # .exe sem Wine.
+        janela = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "exe_nativo.py")
+        if not os.path.isfile(janela):
+            janela = os.path.expanduser(
+                "~/computador-retro/apps/exe_nativo.py")
+        try:
+            subprocess.Popen([sys.executable, janela, "--instalar"],
+                             start_new_session=True)
             self._definir_estado(
-                "exe", "Instalando o suporte a .exe" + "." * pontos[0] +
-                " Isso leva alguns minutos e precisa de internet. "
-                "Não feche esta janela.", "#ff9f0a")
-            self.after(420, acompanhar)
-
-        acompanhar()
+                "exe", "Abri a janela de instalação: digite a "
+                "senha do Mint e toque em Instalar. Quando "
+                "terminar, clique num .exe pra abrir.",
+                "#30d158")
+        except Exception as erro:
+            self._definir_estado(
+                "exe", f"Não consegui abrir a instalação: {erro}",
+                "#ff453a")
 
     def _abrir_canva(self):
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)),

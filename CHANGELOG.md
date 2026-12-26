@@ -1,5 +1,32 @@
 # Novidades do Computador Retrô
 
+## v10.13.3 — publicado no GitHub em 2026-12-26 (relatos do Gustavo 18:22/18:23)
+
+- **Skydive sem IA**: sem chave caía em frase enlatada sem dizer
+  que faltava chave; erro de rede/quota era engolido. Agora linha
+  de estado + botão Configurar IA (1 clique), resposta da nuvem
+  assinada, motivo real do erro, Muft com Ajuda IA (código
+  gerado só entra se validar) e etapas Muft no Skydive.
+- **Bambu Studio não abria**: toda falha era invisível (DEVNULL,
+  sem log, FUSE sem reserva). Abridor novo confere arquivo,
+  acorda comprimido, cadeia normal → extraído sem FUSE →
+  gráfico por software, splash, janela de erro com motivo em
+  português e conserto em 1 clique, log permanente. Atualizador
+  regenera o abridor (--so-atalhos).
+- **.exe nativo**: associação nunca registrada no PC real e sem
+  Wine era silêncio. Duplo clique nos Arquivos vai direto ao
+  abrir-exe; sem Wine, janela nativa instala suporte em 1 clique
+  (senha só em memória) e abre o arquivo; associação registrada
+  pelo autoconserto da atualização; lojas saíram da lista
+  fechável do guardião.
+- **Segunda dock do Mint**: autohide=2 levantava o painel no
+  hover. Painel não roda na sessão Retrô (máscara Hidden=true,
+  --quit, vigia), emergência restaura; autoconserto confere.
+- **Sem botão físico**: atualização aplica com PC ligado e
+  relança Dock/barra/Ilha ao terminar; menu Retrô
+  Reiniciar/Desligar com confirmação testado com systemctl
+  stub (poweroff chamado).
+
 ## v10.13.2 — publicado no GitHub em 2026-12-26 (autorização do Gustavo 17:56)
 
 - **Dock invisível no PC real mesmo na 10.13.1** (vídeo 17:44,

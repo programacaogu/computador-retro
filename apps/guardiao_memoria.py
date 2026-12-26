@@ -811,6 +811,12 @@ DOCUMENTO = {
     "soffice.bin", "libreoffice", "mousepad", "gedit", "gnome-text-editor",
     "code", "codium", "bambustudio", "bambu-studio", "inkscape", "gimp",
     "blender", "krita", "audacity", "obs", "kdenlive",
+    # Loja/gerenciador de aplicativos instalando e trabalho em
+    # andamento: nunca fechar (so comprime parado). Antes ficavam
+    # no CACHE e eram os primeiros a fechar no aperto de RAM --
+    # "algo impede instalar aplicativo" (relato 2026-12-26 18:22,
+    # ele tentando instalar suporte a .exe).
+    "mintinstall", "mintupdate", "gnome-software", "snap-store",
 }
 
 
@@ -833,8 +839,8 @@ def _documento(p):
 CACHE = {
     "tumblerd", "tracker-miner-fs-3", "tracker-miner-fs", "tracker-extract-3",
     "tracker-store", "zeitgeist-daemon", "update-notifier",
-    "apport-gtk", "whoopsie", "snap-store", "gnome-software",
-    "mintupdate", "mintwelcome", "blueman-applet", "nm-applet",
+    "apport-gtk", "whoopsie",
+    "mintwelcome", "blueman-applet", "nm-applet",
     "xfce4-power-manager", "xfce4-screensaver", "light-locker",
     "baloo_file", "kactivitymanagerd", "evolution-alarm-notify",
     "evolution-source-registry", "goa-daemon", "gsd-housekeeping",
