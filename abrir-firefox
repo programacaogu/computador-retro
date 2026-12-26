@@ -6,6 +6,22 @@ set -u
 # Semaforo do MacBook: barra de titulo do sistema (XFWM) em vez da
 # decoracao propria do Firefox.
 export MOZ_GTK_TITLEBAR_DECORATION="${MOZ_GTK_TITLEBAR_DECORATION:-system}"
+# Firefox comprimido pelo guardiao de memoria (parado, sem
+# fechar): clicar de novo acorda o que ja esta aberto -- lancar
+# outro encaminha pra instancia congelada e a janela nunca
+# aparece. Com URL, acorda e lanca mesmo assim, pra URL chegar
+# na instancia acordada. Custo no clique comum: test/grep.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+REGISTRO="$HOME/.local/share/computador-retro/comprimidos.json"
+if [ -s "$REGISTRO" ] \
+   && grep -qi 'firefox' "$REGISTRO" 2>/dev/null \
+   && command -v python3 >/dev/null 2>&1 \
+   && python3 "$DIR/apps/abrir_app.py" --acordar-programa \
+        firefox,firefox-esr \
+   && [ $# -eq 0 ]; then
+  echo "Firefox ja estava aberto (comprimido); acordei ele."
+  exit 0
+fi
 if [ -x "$HOME/.local/firefox/firefox" ]; then
   exec "$HOME/.local/firefox/firefox" "$@"
 fi

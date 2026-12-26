@@ -20,6 +20,17 @@ if [ "${CANVA_WINE:-0}" = "1" ] && [ -n "$CANVA_EXE" ] && [ "$(uname -m)" = "x86
   WINE=wine64
   command -v wine64 >/dev/null 2>&1 || WINE=/usr/lib/wine/wine64
   if [ -x "$(command -v "$WINE" 2>/dev/null || echo "$WINE")" ]; then
+    # Canva.exe comprimido pelo guardiao: acorda o aberto.
+    REGISTRO="$HOME/.local/share/computador-retro/comprimidos.json"
+    if [ -s "$REGISTRO" ] \
+       && grep -qi 'canva' "$REGISTRO" 2>/dev/null \
+       && command -v python3 >/dev/null 2>&1 \
+       && python3 "$DIR/apps/abrir_app.py" --acordar-exe \
+            "$CANVA_EXE" --no-sandbox --disable-gpu \
+            --disable-dev-shm-usage; then
+      echo "Canva ja estava aberto (comprimido); acordei ele."
+      exit 0
+    fi
     echo "Abrindo o app do Canva (Windows) pelo Wine..."
     cd "$(dirname "$CANVA_EXE")" || exit 1
     exec "$WINE" Canva.exe --no-sandbox --disable-gpu --disable-dev-shm-usage
@@ -45,6 +56,22 @@ with open(caminho, "w", encoding="utf-8") as f:
     json.dump(prefs, f)
 PYEOF
 }
+
+# Canva web comprimido pelo guardiao de memoria (parado, sem
+# fechar): clicar de novo acorda o que ja esta aberto -- lancar
+# um Chromium novo com o mesmo perfil encaminha o clique pra
+# instancia congelada e a janela nunca aparece.
+REGISTRO="$HOME/.local/share/computador-retro/comprimidos.json"
+if [ -s "$REGISTRO" ] \
+   && grep -qiE 'chrom|brave|vivaldi|opera' "$REGISTRO" 2>/dev/null \
+   && command -v python3 >/dev/null 2>&1; then
+  python3 "$DIR/apps/abrir_app.py" --acordar-perfil \
+    "$HOME/.config/canva-app" "$URL"
+  if [ $? -eq 0 ]; then
+    echo "Canva ja estava aberto (comprimido); acordei ele."
+    exit 0
+  fi
+fi
 
 # 2) Canva como app web em janela própria (Chrome/Chromium modo app)
 for navegador in google-chrome chromium chromium-browser; do

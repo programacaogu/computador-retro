@@ -4,7 +4,9 @@
 IA de verdade capaz de fazer coisas sozinha, com plano em etapas
 mostrado na tela e niveis de permissao:
 
-  - Sozinho (sem perguntar): criar/editar arquivos e notas, criar
+  - Sozinho (sem perguntar): criar atalhos no app Atalhos ("cria um
+    atalho chamado Estudar que liga o Foco Estudo e abre as Notas"),
+    criar/editar arquivos e notas, criar
     projetos de codigo (ex.: PES27) e rodar o teste deles, organizar
     Downloads (mover, nunca apagar), lembretes, eventos de calendario,
     trocar papel de parede e ajustes do sistema, abrir apps,
@@ -171,8 +173,9 @@ def acao_lembrete(texto):
     itens = load_json(caminho, [])
     if not isinstance(itens, list):
         itens = []
+    agora = datetime.datetime.now().isoformat(timespec="seconds")
     itens.append({"texto": texto, "feito": False, "lista": "Lembretes",
-                  "quando": datetime.datetime.now().isoformat()})
+                  "data": agora, "quando": agora})
     save_json(caminho, itens)
     # compatibilidade com o lembrete antigo do Spotlight
     antigos = load_json(os.path.join(DATA, "lembretes-muse.json"), [])
@@ -288,11 +291,46 @@ class Etapa:
         self.resultado = ""
 
 
+def _abrir_muft():
+    import subprocess
+    subprocess.Popen(
+        [sys.executable, os.path.join(PROJ, "apps/muft_playground.py")],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+    return ("Abri o Muft Playground: lições passo a passo, editor "
+            "e prévia ao vivo pra você criar seus apps em Muft.")
+
+
 def montar_plano(texto):
     """Entende o pedido em portugues e monta etapas executaveis."""
     t = texto.strip()
     s = sem_acento(t)
     etapas = []
+
+    # criar atalho no app Atalhos (v10.10): "cria um atalho chamado
+    # Estudar que liga o Foco Estudo e abre as Notas" — cria de
+    # verdade no mesmo arquivo do app; as acoes dentro do atalho
+    # NAO executam agora, so quando ele tocar no play do cartao.
+    try:
+        sys.path.insert(0, os.path.join(PROJ, "apps"))
+        import atalhos_usuario as _atalhos
+        _pedido = _atalhos.interpretar_pedido(t)
+    except Exception:
+        _pedido = None
+    if _pedido:
+        return [Etapa(f"Criar o atalho {_pedido['nome']} no app Atalhos",
+                      lambda texto=t: _atalhos.criar_pelo_agente(texto)[1])]
+
+    # Muft Playground: "cria um app no Muft...", "abre o Muft"
+    if "muft" in s:
+        sys.path.insert(0, os.path.join(PROJ, "apps"))
+        import muft_playground as _muft
+        if any(p in s for p in ("cria", "criar", "crie", "faz",
+                                "fazer", "monta", "montar")):
+            return [Etapa("Criar o app no Muft Playground",
+                          lambda texto=t:
+                              _muft.criar_app_pelo_agente(texto))]
+        return [Etapa("Abrir o Muft Playground", _abrir_muft)]
 
     m = re.search(r"(?:cria|criar|crie|monta|montar|comeca|comecar|inicia|"
                   r"iniciar|faz|fazer)\s+(?:um\s+|o\s+|meu\s+)?"
@@ -452,6 +490,8 @@ APPS_DESKTOP = {
     "biblioteca": ("Biblioteca de Aplicativos",
                    [sys.executable, os.path.join(PROJ, "apps/apps_v9.py"), "biblioteca"]),
     "launcher": ("Launcher", [sys.executable, os.path.join(PROJ, "apps/launcher.py")]),
+    "muft": ("Muft Playground",
+             [sys.executable, os.path.join(PROJ, "apps/muft_playground.py")]),
     "ajustes": ("Ajustes", [sys.executable, os.path.join(PROJ, "apps/ajustes.py")]),
     "configuracoes": ("Ajustes", [sys.executable, os.path.join(PROJ, "apps/ajustes.py")]),
     "lembretes": ("Lembretes", [sys.executable, os.path.join(PROJ, "apps/lembretes.py")]),
@@ -580,17 +620,23 @@ def executar_skydive(texto, progresso=None, parar=None, confirmar=False):
                 + ". Confirme na pilula pra eu fazer.")
 
     # 2) projeto / organizar / lembrete / nota do motor autonomo
+    criando_atalho = any(e.titulo.startswith("Criar o atalho")
+                         for e in plano)
     for e in plano:
         if e.titulo.startswith(("Criar o projeto", "Organizar",
                                 "Criar lembrete", "Criar nota",
+                                "Criar o atalho",
                                 "Marcar no Calendario")):
             passos.append((e.titulo, e.funcao))
 
     # 3) abrir app + agir nele
-    m_conta = re.search(r"calcula(?:r)?\s+([0-9][0-9\s\.,\+\-\*/x×÷%\(\)]*)",
-                        texto, re.I)
-    m_abre = re.search(r"(?:abre|abrir|abra)\s+(?:o\s+|a\s+)?([a-zçãõáéíóú ]+)",
-                       s)
+    # dentro de "cria um atalho ... que abre as Notas", abrir e acao
+    # do atalho, nao ordem pra agora
+    m_conta = None if criando_atalho else re.search(
+        r"calcula(?:r)?\s+([0-9][0-9\s\.,\+\-\*/x×÷%\(\)]*)",
+        texto, re.I)
+    m_abre = None if criando_atalho else re.search(
+        r"(?:abre|abrir|abra)\s+(?:o\s+|a\s+)?([a-zçãõáéíóú ]+)", s)
     alvo = None
     if m_conta:
         alvo = "calculadora"
@@ -635,8 +681,8 @@ def executar_skydive(texto, progresso=None, parar=None, confirmar=False):
 
         passos.append((f"Calcular {expr} clicando/digitando", calcular))
 
-    m_escreve = re.search(r"(?:escreve|digita|anota)\s+[\"“](.+?)[\"”]",
-                          texto, re.I)
+    m_escreve = None if criando_atalho else re.search(
+        r"(?:escreve|digita|anota)\s+[\"“](.+?)[\"”]", texto, re.I)
     if m_escreve and alvo:
         conteudo = m_escreve.group(1)
         titulo_janela = APPS_DESKTOP[alvo][0]

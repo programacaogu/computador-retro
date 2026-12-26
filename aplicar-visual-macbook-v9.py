@@ -14,15 +14,31 @@ sys.path.insert(0, os.path.join(PROJ, "apps"))
 from apps_v9 import APPS  # registro oficial dos apps
 
 DOCK = ["arquivos","biblioteca","launcher","notas","firefox","spotify","youtube","gmail",
-        "maps","chatgpt","canva","calculadora","ajustes","skydive","muse"]
-NOMES_EXTRA = {"biblioteca": ("Biblioteca", f'python3 "{PROJ}/apps/apps_v9.py" biblioteca'),
-               "spotlight": ("Spotlight", f'python3 "{PROJ}/apps/apps_v9.py" spotlight')}
+        "maps","chatgpt","canva","calculadora","ajustes","skydive","muse","galeria",
+        "lixeira"]
+# Login/atalho pelo abrir_app.py (2026-12-24, medido): sem ele cada
+# boot recompilava Ilha/Dock/Barra e cada Ctrl+Espaco recompilava o
+# apps_v9.py inteiro (893 KB) antes do Spotlight aparecer.
+NOMES_EXTRA = {"biblioteca": ("Biblioteca", f'python3 "{PROJ}/apps/abrir_app.py" "{PROJ}/apps/apps_v9.py" biblioteca'),
+               "spotlight": ("Spotlight", f'python3 "{PROJ}/apps/abrir_app.py" "{PROJ}/apps/apps_v9.py" spotlight'),
+               # Lixeira no fim da Dock, igual ao MacBook: abre os
+               # Arquivos ja dentro da Lixeira (icone proprio em
+               # gerar-icones-v9.py; o docklet do Plank fica invisivel
+               # sem gvfs, que o instalador nao traz)
+               "lixeira": ("Lixeira", f'python3 "{PROJ}/apps/abrir_app.py" "{PROJ}/apps/apps_v9.py" arquivos lixeira')}
 
 def write(rel, text):
     p = os.path.join(HOME, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "w", encoding="utf-8") as f: f.write(text)
     return p
+
+INICIAR = f'python3 "{PROJ}/apps/iniciar_autostart.py"'
+# Autostarts escalonados com log (correcao 2026-12-26): delay +
+# nome; log em ~/.local/share/computador-retro/autostart-<nome>.log.
+# Configurar Muse espera a Configuracao Inicial fechar/concluir.
+def exec_auto(delay, nome, cmd):
+    return f"Exec={INICIAR} {delay} {nome} -- {cmd}\n"
 
 def main():
     # Semaforo classico (vermelho/amarelo/verde a esquerda, simbolos no
@@ -73,10 +89,10 @@ def main():
     # metade da altura; 46 estourava e o Plank desenhava quadrado).
     write(".local/share/plank/themes/LiquidGlass/dock.theme",
           "[PlankTheme]\nTopRoundness=30\nBottomRoundness=30\n"
-          "LineWidth=1\nOuterStrokeColor=255;;255;;255;;90\n"
+          "LineWidth=1\nOuterStrokeColor=210;;255;;240;;170\n"
           "FillStartColor=238;;246;;255;;132\n"
           "FillEndColor=226;;240;;255;;118\n"
-          "InnerStrokeColor=255;;255;;255;;36\n\n"
+          "InnerStrokeColor=255;;255;;255;;80\n\n"
           "[PlankDockTheme]\nHorizPadding=2.6\nTopPadding=2.2\n"
           "BottomPadding=2.4\nItemPadding=3.0\nIndicatorSize=4\n"
           "IconShadowSize=1.2\nUrgentBounceHeight=1.6666666666666667\n"
@@ -98,7 +114,7 @@ def main():
           "de Inicio > Manter a Dock visivel na tela inicial\n")
     autostart = (
         "[Desktop Entry]\nType=Application\nName=Dock e ponteiro MacBook\n"
-        "Exec=sh -c \""
+        + exec_auto(3, "dock", "sh -c \"") +
         "S=net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/; "
         "gsettings set $S hide-mode 'none'; "
         "gsettings set $S unhide-delay 0; "
@@ -112,44 +128,98 @@ def main():
         "gsettings set org.gnome.desktop.interface cursor-theme MacCursor; "
         "gsettings set org.gnome.desktop.interface cursor-size 32; "
         "xsetroot -cursor_name left_ptr 2>/dev/null; "
-        "plank\"\nX-GNOME-Autostart-enabled=true\n")
+        # Dock em vidro liquido bem arredondada (20:32): janela
+        # propria com o mesmo efeito do Spotlight; o Plank nao
+        # faz refracao. Ela le os itens da configuracao acima.
+        f"pkill -x plank 2>/dev/null; python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/dock_vidro.py\""
+        "\"\nX-GNOME-Autostart-enabled=true\n")
     write(".config/autostart/dock-macbook-v9.desktop", autostart)
 
     # Spotlight igual ao da Apple: Ctrl+Espaco (e Cmd/Super+Espaco)
     write(".config/autostart/spotlight-atalho.desktop",
           "[Desktop Entry]\nType=Application\nName=Spotlight (atalho)\n"
-          "Exec=sh -c \""
-          f"xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Primary>space' -n -t string -s 'python3 {PROJ}/apps/apps_v9.py spotlight'; "
-          f"xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>space' -n -t string -s 'python3 {PROJ}/apps/apps_v9.py spotlight'\"\n"
+          + exec_auto(4, "spotlight-atalho", "sh -c \"") +
+          f"xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Primary>space' -n -t string -s 'python3 {PROJ}/apps/abrir_app.py {PROJ}/apps/apps_v9.py spotlight'; "
+          f"xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>space' -n -t string -s 'python3 {PROJ}/apps/abrir_app.py {PROJ}/apps/apps_v9.py spotlight'\"\n"
           "X-GNOME-Autostart-enabled=true\n")
     # Muse no Spotlight: configuracao na 1a entrada
     write(".config/autostart/muse-spotlight.desktop",
           "[Desktop Entry]\nType=Application\nName=Muse Spotlight\n"
-          f"Exec=sh -c 'python3 \"{PROJ}/apps/apps_v9.py\" muse'\n"
+          f"Exec=sh -c 'python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/apps_v9.py\" muse'\n"
           "X-GNOME-Autostart-enabled=false\n")
     if not os.path.exists(os.path.join(HOME, ".config/computador-retro/muse.json")):
         write(".config/autostart/configurar-muse.desktop",
               "[Desktop Entry]\nType=Application\nName=Configurar Muse\n"
-              f"Exec=sh -c 'test -f ~/.config/computador-retro/muse.json || "
-              f"python3 \"{PROJ}/apps/apps_v9.py\" configurar-muse'\n"
+              f"Exec={INICIAR} 6 configurar-muse\n"
               "X-GNOME-Autostart-enabled=true\n")
+    # Configuracao inicial estilo MacBook (2026-12-19): assistente
+    # de boas-vindas com idioma, Wi-Fi, tela de update, conta,
+    # aparencia e papel de parede. --primeira-vez so abre em
+    # instalacao nova e marca concluido; quem ja usa nao e
+    # interrompido. Reabrir pra testar: Ajustes > Geral.
+    write(".config/autostart/configuracao-inicial.desktop",
+          "[Desktop Entry]\nType=Application\n"
+          "Name=Configuração Inicial\n"
+          f"Exec={INICIAR} 5 configuracao-inicial -- python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/configuracao_inicial.py\" "
+          "--primeira-vez\n"
+          "X-GNOME-Autostart-enabled=true\n")
     # Ilha Dinamica (v10): pílula no topo, desativável nos Ajustes
     write(".config/autostart/ilha-dinamica.desktop",
           "[Desktop Entry]\nType=Application\nName=Ilha Dinâmica\n"
-          f"Exec=python3 \"{PROJ}/apps/ilha.py\"\n"
+          f"Exec={INICIAR} 2 ilha -- python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/ilha.py\"\n"
+          "X-GNOME-Autostart-enabled=true\n")
+    # Guardiao de memoria (2026-12-24): aos 95% fecha cache, app
+    # parado e .exe/Wine ocioso, nunca o app em uso/documento.
+    write(".config/autostart/guardiao-memoria.desktop",
+          "[Desktop Entry]\nType=Application\n"
+          "Name=Guardião de Memória do Computador Retrô\n"
+          f"Exec={INICIAR} 8 guardiao -- python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/guardiao_memoria.py\"\n"
+          "X-GNOME-Autostart-enabled=true\n")
+    # Bloqueio automatico (2026-12-24): Ajustes > Tela e Brilho >
+    # Bloqueio (Nunca/2/5/15 min sem mouse/teclado abre a tela de
+    # bloqueio). O vigia le o config.json e dorme quando desligado.
+    write(".config/autostart/bloqueio-automatico.desktop",
+          "[Desktop Entry]\nType=Application\n"
+          "Name=Bloqueio Automático do Computador Retrô\n"
+          f"Exec={INICIAR} 9 bloqueio -- python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/bloqueio_automatico.py\"\n"
+          "X-GNOME-Autostart-enabled=true\n")
+    # Ponte iPhone (2026-12-24): interacao PC <-> iPhone sem app
+    # (QR + codigo, pagina no Safari). So sobe se ligada nos
+    # Ajustes > AirDrop e iPhone; desligada, sai sozinha.
+    write(".config/autostart/ponte-iphone.desktop",
+          "[Desktop Entry]\nType=Application\n"
+          "Name=Ponte iPhone do Computador Retrô\n"
+          f"Exec={INICIAR} 10 ponte-iphone -- python3 \"{PROJ}/apps/ponte_iphone.py\" --servidor\n"
+          "X-GNOME-Autostart-enabled=true\n")
+    # Janelas divididas ao abrir (2026-12-25): abriu app novo, as
+    # janelas se dividem na tela naquele momento; depois nada se
+    # mexe sozinho. Interruptor em Ajustes > Multitarefa e Gestos.
+    write(".config/autostart/janelas-divididas.desktop",
+          "[Desktop Entry]\nType=Application\n"
+          "Name=Janelas Divididas ao Abrir\n"
+          f"Exec={INICIAR} 11 janelas-divididas -- python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/janelas_divididas.py\"\n"
+          "X-GNOME-Autostart-enabled=true\n")
+    # Areas de trabalho (2026-12-25): Ctrl+T mostra a lateral
+    # esquerda; cada area guarda apps/janelas, fundo e config.
+    write(".config/autostart/areas-trabalho.desktop",
+          "[Desktop Entry]\nType=Application\n"
+          "Name=Áreas de Trabalho\n"
+          f"Exec={INICIAR} 12 areas-trabalho -- python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/areas_trabalho.py\"\n"
           "X-GNOME-Autostart-enabled=true\n")
     # Vigia da Dock (v10.1): aberta na tela inicial, escondida com app
     # aberto/maximizado/tela cheia, reabre ao voltar pro desktop.
+    # o vigia antigo (hide-mode do Plank) nao roda mais: a Dock
+    # de vidro aberta/escondida se decide sozinha (dock_vidro.py)
     write(".config/autostart/dock-vigia.desktop",
           "[Desktop Entry]\nType=Application\nName=Dock na tela inicial\n"
-          f"Exec=python3 \"{PROJ}/apps/dock_vigia.py\"\n"
-          "X-GNOME-Autostart-enabled=true\n")
+          f"Exec=python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/dock_vigia.py\"\n"
+          "X-GNOME-Autostart-enabled=false\n")
     # Semaforo em todas as janelas: reaplica tema+layout no login via
     # xfconf (vale na hora, mesmo se o xfwm4.xml tiver sido sobrescrito
     # pelo xfconfd) e regenera os botoes se faltarem.
     write(".config/autostart/semaforo-mac.desktop",
           "[Desktop Entry]\nType=Application\nName=Semaforo MacBook\n"
-          "Exec=sh -c \""
+          + exec_auto(1, "semaforo", "sh -c \"") +
           f"python3 \\\"{PROJ}/gerar-semaforo-v5.py\\\" >/dev/null 2>&1; "
           "xfconf-query -c xfwm4 -p /general/theme -s LiquidGlass 2>/dev/null || "
           "xfconf-query -c xfwm4 -p /general/theme -n -t string -s LiquidGlass; "
@@ -225,16 +295,16 @@ check:checked, radio:checked { background: #0071e3; color: #ffffff; }
     # Barra de menus MacBook (topo) + painel antigo escondido
     write(".config/autostart/barra-menus-macbook.desktop",
           "[Desktop Entry]\nType=Application\nName=Barra de menus MacBook\n"
-          f"Exec=python3 \"{PROJ}/apps/barra_menus.py\"\n"
+          f"Exec={INICIAR} 1 barra-menus -- python3 \"{PROJ}/apps/abrir_app.py\" \"{PROJ}/apps/barra_menus.py\"\n"
           "X-GNOME-Autostart-enabled=true\n")
     write(".config/autostart/painel-escondido.desktop",
           "[Desktop Entry]\nType=Application\nName=Painel antigo escondido\n"
-          "Exec=sh -c \"xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior -n -t int -s 2 2>/dev/null; "
+          + exec_auto(1, "painel-escondido", "sh -c \"xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior -n -t int -s 2 2>/dev/null; " +
           "xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 28 2>/dev/null; "
           "xfconf-query -c xfce4-notifyd -p /theme -n -t string -s Default 2>/dev/null; "
           "xfconf-query -c xfce4-notifyd -p /initial-opacity -n -t double -s 0.97 2>/dev/null; "
-          "xfconf-query -c xfce4-notifyd -p /notify-location -n -t int -s 3 2>/dev/null\"\n"
-          "X-GNOME-Autostart-enabled=true\n")
+          "xfconf-query -c xfce4-notifyd -p /notify-location -n -t int -s 3 2>/dev/null\"\n")
+          + "X-GNOME-Autostart-enabled=true\n")
     # Terminal com cara de MacBook: vidro escuro arredondado, sem menu antigo
     write(".config/xfce4/terminal/terminalrc",
           "[Configuration]\nFontName=Noto Sans Mono 12\n"

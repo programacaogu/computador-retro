@@ -24,7 +24,7 @@ aproveitar ao máximo cerca de 2 GB e parecer um sistema de 3 a 4 GB.
   x86_64 muitos programas rodam de verdade — foi provado instalando
   e abrindo o 7-Zip oficial. No UTM SE do iPad (ARM64) o `.exe`
   de PC ainda precisa de tradução de processador (box64/Hangover):
-  programa simples, mais lento; jogo pesado tipo FIFA não vem
+  programa simples, mais lento; jogo pesado não vem
   incluído e continua improvável no iPad.
 - **Canva**: abre no navegador do sistema, em canva.com (botão em
   Ajustes > Programas de Windows (.exe)). Entre com sua conta para
@@ -55,27 +55,14 @@ aproveitar ao máximo cerca de 2 GB e parecer um sistema de 3 a 4 GB.
 - Aplicativos de Mac não rodam nativos fora do Mac.
 - APK de Android é limitado sem virtualização completa.
 
-## FIFA com 2 GB de RAM e 4 GB de VRAM
-
-O mais recente que abre oficialmente é o **FIFA 14** (mínimo: 2 GB de
-RAM e 256 MB de vídeo). Os 4 GB de VRAM sobram; o gargalo é a RAM.
-FIFA 15/16 pedem 4 GB de RAM: com 2 GB + 4 GB de memória virtual,
-talvez abram no baixo, com engasgos, sem garantia. FIFA 17 a 20 e
-EA Sports FC 24/25 pedem 8 GB de RAM (o FC pede exatamente 4 GB de
-VRAM, GTX 1050 Ti / RX 570, e 100 GB de armazenamento). Com 4 GB de
-RAM, FIFA 16; com 8 GB de RAM e placa de 4 GB nesse nível, até o
-FC 24/25 no mínimo. Nenhum jogo vem incluído. Detalhes em
-Ajustes > FIFA no Modo Game.
+## Memória virtual
 
 Memória virtual nos Ajustes: 0,5 / 1 / 2 / 4 / 8 / 16 GB. Com
-2 GB de RAM + 8 GB virtual são 10 GB no papel, o que cabe no
-requisito de 8 GB do FIFA 17 a 20 e do FC 24/25 em capacidade, mas
-memória virtual é bem mais lenta que RAM de verdade: abrir é
-possível, jogar liso não é garantido. Alvo realista com 2 GB de
-RAM: FIFA 16 no baixo; FIFA 17/18 no baixo em 720p é tentativa;
-FC 24/25 ainda pede processador forte, DirectX 12 e 100 GB.
-Com 16 GB virtual são 18 GB de capacidade total, ocupando espaço
-em disco; o ponto ideal é 4 a 8 GB.
+2 GB de RAM + 8 GB virtual são 10 GB no papel, mas memória
+virtual é bem mais lenta que RAM de verdade: abrir um programa
+pesado é possível, rodar liso não é garantido. Com 16 GB
+virtual são 18 GB de capacidade total, ocupando espaço em
+disco; o ponto ideal é 4 a 8 GB.
 
 ## Atualização automática
 

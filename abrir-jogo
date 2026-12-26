@@ -2,14 +2,46 @@
 # Abre um jogo no emulador certo, pela extensao do arquivo.
 # Uso: ./abrir-jogo caminho/do/jogo.sfc
 set -u
+DIR="$(cd "$(dirname "$0")" && pwd)"
+EMULADORES="retroarch,pcsx2,pcsx2-qt,dolphin-emu,ppsspp,ppssppsdl,duckstation,duckstation-qt,melonds,mgba,mgba-qt,snes9x,snes9x-gtk,flycast,dosbox,scummvm,cemu,xemu,desmume,mednafen,ares,mame,redream,rpcs3,yuzu,ryujinx,bsnes,fceux,visualboyadvance,vbam,kega-fusion,gens"
+REGISTRO="$HOME/.local/share/computador-retro/comprimidos.json"
+# Jogo/emulador comprimido pelo guardiao de memoria (parado,
+# sem fechar, progresso guardado): clicar de novo acorda o que
+# ja esta aberto, em vez de abrir segunda copia do mesmo jogo
+# (RAM dobrada no PC de 2 GB). Outro jogo abre normal e o
+# comprimido segue guardado. Custo no clique comum: test/grep.
+acordar_jogo() {
+  [ -s "$REGISTRO" ] \
+    && grep -qiE 'retroarch|pcsx2|dolphin|ppsspp|duckstation|melonds|mgba|snes9x|flycast|dosbox|scummvm|cemu|xemu|desmume|mednafen|ares|mame|redream|rpcs3|yuzu|ryujinx|bsnes|fceux|visualboy|vbam|kega|gens' \
+         "$REGISTRO" 2>/dev/null \
+    && command -v python3 >/dev/null 2>&1 \
+    && python3 "$DIR/apps/abrir_app.py" --acordar-programa \
+         "$EMULADORES" "$@"
+}
+# Games da Dock/Biblioteca (sem arquivo): acorda o emulador
+# comprimido mais recente, ou abre o RetroArch normal.
+if [ "${1:-}" = "--acordar-ou-abrir" ]; then
+  if acordar_jogo; then
+    echo "O jogo ja estava aberto (comprimido); acordei ele."
+    exit 0
+  fi
+  exec retroarch
+fi
 JOGO="${1:-}"
 if [ -z "$JOGO" ] || [ ! -f "$JOGO" ]; then
   echo "Uso: ./abrir-jogo caminho/do/jogo"
   exit 1
 fi
+case "${JOGO##*.}" in
+  exe|msi|bat|apk|ipa) ;;  # esses acordam nos abridores deles
+  *)
+    if acordar_jogo "$JOGO"; then
+      echo "$(basename "$JOGO") ja estava aberto (comprimido); acordei ele."
+      exit 0
+    fi ;;
+esac
 
 # Se sobrar bastante RAM, ajusta o scaling dos graficos antes de abrir.
-DIR="$(cd "$(dirname "$0")" && pwd)"
 [ -x "$DIR/ajustar-graficos.sh" ] && bash "$DIR/ajustar-graficos.sh" >/dev/null 2>&1 || true
 
 ext="$(echo "${JOGO##*.}" | tr '[:upper:]' '[:lower:]')"

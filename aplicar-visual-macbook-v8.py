@@ -6,7 +6,7 @@
 - Cantos bem arredondados, compositor com fade suave, dock com zoom
 Uso: aplicar-visual-macbook-v8.py [HOME]
 """
-import base64, os, shutil, sys
+import base64, os, re, shutil, subprocess, sys
 
 HOME = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~")
 PROJ = os.path.dirname(os.path.abspath(__file__))
@@ -17,6 +17,128 @@ def write(rel, text):
     with open(p, "w", encoding="utf-8") as f:
         f.write(text)
     return p
+
+# --- xfconf ao vivo (correcao 2026-12-26, PC real Mint/Xfce) ---
+# Antes: escrevia xfce4-desktop.xml/xfwm4.xml direto no disco com
+# o xfconfd rodando (ele nao rele e sobrescreve no logout) e com
+# nomes de monitor fixos sem hifen (monitorHDMI1) que nao batem
+# com o conector real (monitorHDMI-1): aurora nunca aparecia.
+# Agora: com sessao viva, tudo via xfconf-query descobrindo o
+# monitor real; XML so em home isolada/sem xfconfd.
+
+def _sessao_viva():
+    """True se HOME e a home real, ha DISPLAY e xfconfd rodando."""
+    if os.path.abspath(HOME) != os.path.abspath(os.path.expanduser("~")):
+        return False
+    if not os.environ.get("DISPLAY"):
+        return False
+    try:
+        return subprocess.run(["pgrep", "-x", "xfconfd"],
+                              capture_output=True,
+                              timeout=5).returncode == 0
+    except Exception:
+        return False
+
+def _xfconf_set(canal, prop, tipo, valor):
+    try:
+        r = subprocess.run(
+            ["xfconf-query", "-c", canal, "-p", prop,
+             "-n", "-t", tipo, "-s", str(valor)],
+            capture_output=True, text=True, timeout=10)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+def _monitores_reais():
+    """Nomes monitorXXX do xfconf + xrandr (com hifen), sem repetir."""
+    mons = []
+    try:
+        r = subprocess.run(["xfconf-query", "-c", "xfce4-desktop",
+                            "-p", "/backdrop", "-l"],
+                           capture_output=True, text=True, timeout=10)
+        for linha in r.stdout.splitlines():
+            m = re.match(r"/backdrop/screen0/(monitor[^/]+)/", linha)
+            if m and m.group(1) not in mons:
+                mons.append(m.group(1))
+    except Exception:
+        pass
+    try:
+        r = subprocess.run(["xrandr"], capture_output=True,
+                           text=True, timeout=10)
+        for linha in r.stdout.splitlines():
+            m = re.match(r"^(\S+) connected", linha)
+            if m:
+                nome = "monitor" + m.group(1)
+                if nome not in mons:
+                    mons.append(nome)
+    except Exception:
+        pass
+    for nome in ("monitorHDMI-1", "monitorVGA-1", "monitoreDP-1",
+                 "monitorDP-1", "monitorVirtual-1", "monitor0",
+                 "monitorscreen", "monitorVirtual1", "monitorHDMI1",
+                 "monitoreDP1", "monitorDP1", "monitorVGA1"):
+        if nome not in mons:
+            mons.append(nome)
+    return mons
+
+def _aplicar_xfconf_ao_vivo(wall):
+    """Papel de parede + xfwm4 + bloqueio via xfconf-query."""
+    ok = 0; total = 0
+    for mon in _monitores_reais():
+        for ws in range(4):
+            base = f"/backdrop/screen0/{mon}/workspace{ws}"
+            for prop, tipo, valor in (
+                    ("color-style", "int", 0),
+                    ("image-style", "int", 5),
+                    ("last-image", "string", wall)):
+                total += 1
+                ok += _xfconf_set("xfce4-desktop",
+                                  f"{base}/{prop}", tipo, valor)
+    for prop, tipo, valor in (
+            ("/desktop-icons/style", "int", 0),
+            ("/desktop-icons/icon-size", "uint", 64),
+            ("/desktop-icons/show-home", "bool", "false"),
+            ("/desktop-icons/show-trash", "bool", "false"),
+            ("/desktop-icons/show-filesystem", "bool", "false"),
+            ("/desktop-icons/show-removable", "bool", "false"),
+            ("/desktop-menu/show", "bool", "false")):
+        total += 1
+        ok += _xfconf_set("xfce4-desktop", prop, tipo, valor)
+    for prop, tipo, valor in (
+            ("theme", "string", "LiquidGlass"),
+            ("button_layout", "string", "CHM|"),
+            ("title_alignment", "string", "center"),
+            ("use_compositing", "bool", "true"),
+            ("show_dock_shadow", "bool", "false"),
+            ("show_frame_shadow", "bool", "true"),
+            ("show_popup_shadow", "bool", "true"),
+            ("frame_opacity", "int", 96),
+            ("inactive_opacity", "int", 100),
+            ("move_opacity", "int", 92),
+            ("resize_opacity", "int", 92),
+            ("shadow_opacity", "int", 35),
+            ("shadow_delta_x", "int", 0),
+            ("shadow_delta_y", "int", 6),
+            ("shadow_delta_height", "int", 4),
+            ("workspace_count", "int", 4),
+            ("wrap_windows", "bool", "true"),
+            ("snap_to_border", "bool", "true"),
+            ("snap_to_windows", "bool", "true"),
+            ("focus_delay", "int", 120),
+            ("raise_delay", "int", 120)):
+        total += 1
+        ok += _xfconf_set("xfwm4", f"/general/{prop}", tipo, valor)
+    for prop, tipo, valor in (
+            ("/lock/enabled", "bool", "true"),
+            ("/saver/enabled", "bool", "true"),
+            ("/saver/mode", "int", 1),
+            ("/saver/image", "string", wall)):
+        total += 1
+        ok += _xfconf_set("xfce4-screensaver", prop, tipo, valor)
+    print(f"xfconf ao vivo: {ok}/{total} ajustes aplicados "
+          f"(monitores: {', '.join(_monitores_reais()[:4])}...)")
+    return ok >= total - 4
+
 
 def main():
     pics = os.path.join(HOME, "Pictures")
@@ -42,8 +164,12 @@ def main():
         return
 
     # Desktop limpa: aurora em todos os monitores/areas, sem icones
-    mons = ["monitor0", "monitorscreen", "monitorVirtual1", "monitorHDMI1",
-            "monitoreDP1", "monitorDP1", "monitorVGA1", "monitorVirtual-1"]
+    mons = _monitores_reais()
+    viva = _sessao_viva()
+    ao_vivo = _aplicar_xfconf_ao_vivo(wall) if viva else False
+    if viva and not ao_vivo:
+        print("AVISO: xfconf ao vivo falhou; NAO escrevo XML por "
+              "cima do xfconfd rodando (ele sobrescreveria).")
     backdrop = ""
     for mon in mons:
         backdrop += f'      <property name="{mon}" type="empty">\n'
@@ -54,56 +180,59 @@ def main():
                          f'<property name="last-image" type="string" value="{wall}"/>'
                          f'</property>\n')
         backdrop += "      </property>\n"
-    write(".config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml",
-          f"""<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfce4-desktop" version="1.0">
-  <property name="backdrop" type="empty">
-    <property name="screen0" type="empty">
-{backdrop}    </property>
-  </property>
-  <property name="desktop-icons" type="empty">
-    <property name="style" type="int" value="0"/>
-    <property name="icon-size" type="uint" value="64"/>
-    <property name="show-home" type="bool" value="false"/>
-    <property name="show-trash" type="bool" value="false"/>
-    <property name="show-filesystem" type="bool" value="false"/>
-    <property name="show-removable" type="bool" value="false"/>
-  </property>
-  <property name="desktop-menu" type="empty">
-    <property name="show" type="bool" value="false"/>
-  </property>
-</channel>
-""")
+    if not viva:
+        write(".config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml",
+              f"""<?xml version="1.0" encoding="UTF-8"?>
+    <channel name="xfce4-desktop" version="1.0">
+      <property name="backdrop" type="empty">
+        <property name="screen0" type="empty">
+    {backdrop}    </property>
+      </property>
+      <property name="desktop-icons" type="empty">
+        <property name="style" type="int" value="0"/>
+        <property name="icon-size" type="uint" value="64"/>
+        <property name="show-home" type="bool" value="false"/>
+        <property name="show-trash" type="bool" value="false"/>
+        <property name="show-filesystem" type="bool" value="false"/>
+        <property name="show-removable" type="bool" value="false"/>
+      </property>
+      <property name="desktop-menu" type="empty">
+        <property name="show" type="bool" value="false"/>
+      </property>
+    </channel>
+    """)
 
     # Janelas: semaforo a esquerda, compositor suave (fade, sombra leve)
-    write(".config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml",
-          """<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfwm4" version="1.0">
-  <property name="general" type="empty">
-    <property name="theme" type="string" value="LiquidGlass"/>
-    <property name="button_layout" type="string" value="CHM|"/>
-    <property name="title_alignment" type="string" value="center"/>
-    <property name="use_compositing" type="bool" value="true"/>
-    <property name="show_dock_shadow" type="bool" value="false"/>
-    <property name="show_frame_shadow" type="bool" value="true"/>
-    <property name="show_popup_shadow" type="bool" value="true"/>
-    <property name="frame_opacity" type="int" value="96"/>
-    <property name="inactive_opacity" type="int" value="100"/>
-    <property name="move_opacity" type="int" value="92"/>
-    <property name="resize_opacity" type="int" value="92"/>
-    <property name="shadow_opacity" type="int" value="35"/>
-    <property name="shadow_delta_x" type="int" value="0"/>
-    <property name="shadow_delta_y" type="int" value="6"/>
-    <property name="shadow_delta_height" type="int" value="4"/>
-    <property name="workspace_count" type="int" value="4"/>
-    <property name="wrap_windows" type="bool" value="true"/>
-    <property name="snap_to_border" type="bool" value="true"/>
-    <property name="snap_to_windows" type="bool" value="true"/>
-    <property name="focus_delay" type="int" value="120"/>
-    <property name="raise_delay" type="int" value="120"/>
-  </property>
-</channel>
-""")
+    # (ao vivo ja foi no _aplicar_xfconf_ao_vivo; XML so sem sessao)
+    if not viva:
+        write(".config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml",
+              """<?xml version="1.0" encoding="UTF-8"?>
+    <channel name="xfwm4" version="1.0">
+      <property name="general" type="empty">
+        <property name="theme" type="string" value="LiquidGlass"/>
+        <property name="button_layout" type="string" value="CHM|"/>
+        <property name="title_alignment" type="string" value="center"/>
+        <property name="use_compositing" type="bool" value="true"/>
+        <property name="show_dock_shadow" type="bool" value="false"/>
+        <property name="show_frame_shadow" type="bool" value="true"/>
+        <property name="show_popup_shadow" type="bool" value="true"/>
+        <property name="frame_opacity" type="int" value="96"/>
+        <property name="inactive_opacity" type="int" value="100"/>
+        <property name="move_opacity" type="int" value="92"/>
+        <property name="resize_opacity" type="int" value="92"/>
+        <property name="shadow_opacity" type="int" value="35"/>
+        <property name="shadow_delta_x" type="int" value="0"/>
+        <property name="shadow_delta_y" type="int" value="6"/>
+        <property name="shadow_delta_height" type="int" value="4"/>
+        <property name="workspace_count" type="int" value="4"/>
+        <property name="wrap_windows" type="bool" value="true"/>
+        <property name="snap_to_border" type="bool" value="true"/>
+        <property name="snap_to_windows" type="bool" value="true"/>
+        <property name="focus_delay" type="int" value="120"/>
+        <property name="raise_delay" type="int" value="120"/>
+      </property>
+    </channel>
+    """)
 
     # CSS: tudo bem arredondado, vidro suave, nada de cara nerd
     write(".config/gtk-3.0/gtk.css", """
@@ -148,19 +277,20 @@ notebook tab { border-radius: 14px 14px 0 0; padding: 6px 14px; }
                 f.write(txt.rstrip() + "\nNoDisplay=true\n")
 
     # Tela de bloqueio com a aurora (config do xfce4-screensaver + app proprio)
-    write(".config/xfce4/xfconf/xfce-perchannel-xml/xfce4-screensaver.xml",
-          f"""<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfce4-screensaver" version="1.0">
-  <property name="lock" type="empty">
-    <property name="enabled" type="bool" value="true"/>
-  </property>
-  <property name="saver" type="empty">
-    <property name="enabled" type="bool" value="true"/>
-    <property name="mode" type="int" value="1"/>
-    <property name="image" type="string" value="{wall}"/>
-  </property>
-</channel>
-""")
+    if not viva:
+        write(".config/xfce4/xfconf/xfce-perchannel-xml/xfce4-screensaver.xml",
+              f"""<?xml version="1.0" encoding="UTF-8"?>
+    <channel name="xfce4-screensaver" version="1.0">
+      <property name="lock" type="empty">
+        <property name="enabled" type="bool" value="true"/>
+      </property>
+      <property name="saver" type="empty">
+        <property name="enabled" type="bool" value="true"/>
+        <property name="mode" type="int" value="1"/>
+        <property name="image" type="string" value="{wall}"/>
+      </property>
+    </channel>
+    """)
     write(".config/computador-retro/papel-parede.txt", wall + "\n")
     print("v8 MacBook aplicado: aurora padrao, desktop limpa, dock sem terminal")
 

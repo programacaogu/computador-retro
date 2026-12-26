@@ -64,6 +64,7 @@ class Servidor:
         self.ao_evento = ao_evento or (lambda msg: print(msg, flush=True))
         self.sessoes = {}
         self.httpd = None
+        self._anunciando = False
 
     def iniciar(self):
         servidor = self
@@ -141,24 +142,50 @@ class Servidor:
                         self._json(404, {"message": "not found"})
                 except Exception as erro:
                     self._json(500, {"message": str(erro)})
-        self.httpd = ThreadingHTTPServer(("0.0.0.0", self.porta), Handler)
+        class _ServidorHTTP(ThreadingHTTPServer):
+            # religar logo depois de pausar nao pode dar
+            # 'porta ocupada' (TIME_WAIT do socket anterior)
+            allow_reuse_address = True
+            daemon_threads = True
+        self.httpd = _ServidorHTTP(("0.0.0.0", self.porta), Handler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         threading.Thread(target=self._anunciar, daemon=True).start()
         self.ao_evento(f"AirDrop pronto para receber na porta {self.porta} "
                        f"(arquivos vão para {self.destino})")
         return self
 
+    def parar(self):
+        """Para de verdade: fecha o servidor e o anuncio no Wi-Fi
+        (antes o anuncio continuava mesmo com o recebimento
+        pausado, e a pilula dizia que ninguem enxergava)."""
+        self._anunciando = False
+        if self.httpd:
+            try:
+                self.httpd.shutdown()
+            except Exception:
+                pass
+            try:
+                self.httpd.server_close()
+            except Exception:
+                pass
+            self.httpd = None
+
     def _anunciar(self):
         """Anuncia presenca por multicast, como o LocalSend faz."""
+        self._anunciando = True
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM,
                                  socket.IPPROTO_UDP)
             sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
             pacote = dict(info(self.porta, self.nome), announce=True)
             dados = json.dumps(pacote).encode()
-            while True:
+            while self._anunciando:
                 sock.sendto(dados, (MULTICAST, 53317))
-                time.sleep(5)
+                for _ in range(10):
+                    if not self._anunciando:
+                        break
+                    time.sleep(0.5)
+            sock.close()
         except Exception:
             pass
 
@@ -238,172 +265,403 @@ def enviar(ip, caminho, porta=PORTA, ao_progresso=None):
 # ---------------- janela do app ----------------
 def janela():
     import tkinter as tk
-    from tkinter import filedialog
+    import tkinter.font as tkfont
+    from macbook import (abrir_arquivo, salvar_arquivo)
     sys.path.insert(0, os.path.join(PROJ, "apps"))
-    from liquid import BotaoPilula, CartaoVidro, SwitchVidro
+    from liquid import BotaoPilula, CartaoVidro, SwitchVidro, _rr
+    FUNDO = "#f2f2f7"
     r = tk.Tk(); r.title("AirDrop")
     _x = max(0, (r.winfo_screenwidth() - 860) // 2)
-    _y = max(72, (r.winfo_screenheight() - 700) // 2)  # abaixo da Ilha
-    r.geometry(f"860x700+{_x}+{_y}")
-    r.configure(bg="#f2f2f7"); r.minsize(640, 480)
+    _y = max(72, (r.winfo_screenheight() - 740) // 2)  # abaixo da Ilha
+    r.geometry(f"860x740+{_x}+{_y}")
+    r.configure(bg=FUNDO, cursor="arrow"); r.minsize(640, 520)
+    try:
+        from macbook import flutuar_arredondado
+        flutuar_arredondado(r, w=860, h=740)
+    except Exception:
+        pass
     r.resizable(True, True)  # semaforo: verde de maximizar ativo
-    topo_j = tk.Frame(r, bg="#f2f2f7")
-    topo_j.pack(fill="x", padx=28, pady=(16, 0))
+    # Coluna centrada em largura de leitura: no zoom os cartoes
+    # nao esticam de ponta a ponta com o texto estreito nem
+    # sobra meio ecra vazio embaixo (foto antes 10:21).
+    coluna = tk.Frame(r, bg=FUNDO)
+    coluna.pack(fill="both", expand=True, padx=28, pady=(16, 14))
+    topo_j = tk.Frame(coluna, bg=FUNDO)
+    topo_j.pack(fill="x")
     try:
         from macbook import semaforo as _sem
         def _zoom():
-            try:
-                r.attributes("-zoomed", not r.attributes("-zoomed"))
-            except Exception:
-                r.geometry(f"860x700+{_x}+{_y}")
-        _sem(topo_j, "#f2f2f7", ao_fechar=r.destroy,
+            from macbook import alternar_zoom
+            alternar_zoom(r)
+        _sem(topo_j, FUNDO, ao_fechar=r.destroy,
              ao_minimizar=r.iconify, ao_maximizar=_zoom).pack(
                  side="left", padx=(0, 16))
     except Exception:
         pass
     tk.Label(topo_j, text="AirDrop", font=("Noto Sans", 26, "bold"),
-             bg="#f2f2f7", fg="#1d1d1f").pack(side="left")
-    # radar do AirDrop desenhado: aneis concentricos + ponto central
-    radar = tk.Canvas(topo_j, width=54, height=54, bg="#f2f2f7",
+             bg=FUNDO, fg="#1d1d1f").pack(side="left")
+    # Radar no fundinho branco igual ao do iPad (2026-12-24):
+    # squircle branco com fio de borda e sombra macia, glifo
+    # centrado e alinhado com o titulo (antes ia solto).
+    radar = tk.Canvas(topo_j, width=64, height=64, bg=FUNDO,
                       highlightthickness=0)
     radar.pack(side="right")
-    for raio, cor in ((24, "#b9d9f8"), (17, "#7fb8f0"), (10, "#3d94e8")):
-        radar.create_oval(27 - raio, 27 - raio, 27 + raio, 27 + raio,
-                          outline=cor, width=3)
-    radar.create_oval(23, 23, 31, 31, fill="#0071e3", outline="")
-    tk.Label(r, text="Envie e receba arquivos pelo Wi-Fi, sem cabo — "
+    _rr(radar, 5, 7, 60, 62, 15, fill="#dcdce6", outline="")
+    _rr(radar, 4, 3, 59, 58, 15, fill="#ffffff", outline="#e3e3ea")
+    for raio, cor in ((19, "#b9d9f8"), (13, "#7fb8f0"), (7, "#3d94e8")):
+        radar.create_oval(31.5 - raio, 30.5 - raio, 31.5 + raio,
+                          30.5 + raio, outline=cor, width=3)
+    radar.create_oval(28.5, 27.5, 34.5, 33.5, fill="#0071e3",
+                      outline="")
+    subtitulo = tk.Label(
+        coluna, text="Envie e receba arquivos pelo Wi-Fi, sem cabo — "
                      "como o AirDrop, usando o app gratuito LocalSend "
                      "no iPhone/iPad.",
-             font=("Noto Sans", 12), bg="#f2f2f7", fg="#6e6e73",
-             wraplength=760, justify="left").pack(anchor="w", padx=28,
-                                                  pady=(4, 0))
-    estado = {"servidor": None, "arquivo": None, "aparelhos": {}}
-    status = tk.Label(r, text="", font=("Noto Sans", 12), bg="#f2f2f7",
-                      fg="#248a3d", wraplength=760, justify="left")
+        font=("Noto Sans", 12), bg=FUNDO, fg="#6e6e73",
+        wraplength=760, justify="left")
+    subtitulo.pack(anchor="w", pady=(6, 0))
+    fio = tk.Frame(coluna, bg="#dcdce4", height=1)
+    fio.pack(fill="x", pady=(12, 0))
+    estado = {"servidor": None, "arquivo": None, "aparelhos": {},
+              "sel": None, "hover": None, "procurando": True}
+    # Area do aviso com altura reservada: trocar o texto nao
+    # empurra os cartoes. Cor pelo tipo: verde ok, ambar aviso.
+    area_status = tk.Frame(coluna, bg=FUNDO, height=42)
+    status = tk.Label(area_status, text="", font=("Noto Sans", 12),
+                      bg=FUNDO, fg="#248a3d", wraplength=760,
+                      justify="left")
+
+    def definir_status(texto, tipo="ok"):
+        cores = {"ok": "#248a3d", "aviso": "#b25e09",
+                 "neutro": "#6e6e73"}
+        status.config(text=texto, fg=cores.get(tipo, "#248a3d"))
+
     # receber
-    c1 = CartaoVidro(r, "#f2f2f7", fundo="#ffffff", borda="#e4e4ee")
-    c1.pack(fill="x", padx=28, pady=12)
-    linha = tk.Frame(c1.corpo, bg="#ffffff"); linha.pack(fill="x", padx=8, pady=10)
-    caixa = tk.Frame(linha, bg="#ffffff"); caixa.pack(side="left", fill="x",
-                                                      expand=True)
-    tk.Label(caixa, text="Receber arquivos", font=("Noto Sans", 15, "bold"),
+    c1 = CartaoVidro(coluna, FUNDO, fundo="#ffffff", borda="#e4e4ee")
+    c1.pack(fill="x", pady=(12, 12))
+    linha = tk.Frame(c1.corpo, bg="#ffffff")
+    linha.pack(fill="x", padx=10, pady=12)
+    caixa = tk.Frame(linha, bg="#ffffff")
+    caixa.pack(side="left", fill="x", expand=True)
+    tk.Label(caixa, text="Receber arquivos",
+             font=("Noto Sans", 15, "bold"),
              bg="#ffffff", fg="#1d1d1f").pack(anchor="w")
-    tk.Label(caixa, text="Este computador aparece como “Computador Retrô” "
-                          "no LocalSend. Arquivos recebidos vão para "
-                          "Downloads/AirDrop.",
-             font=("Noto Sans", 11), bg="#ffffff", fg="#6e6e73",
-             wraplength=560, justify="left").pack(anchor="w")
-    # pilula de estado real: verde = servidor recebendo, cinza = pausado
-    pil = tk.Canvas(caixa, width=310, height=26, bg="#ffffff",
+    desc_receber = tk.Label(
+        caixa, text="Este computador aparece como “Computador Retrô” "
+                    "no LocalSend. Arquivos recebidos vão para "
+                    "Downloads/AirDrop.",
+        font=("Noto Sans", 11), bg="#ffffff", fg="#6e6e73",
+        wraplength=560, justify="left")
+    desc_receber.pack(anchor="w", pady=(2, 0))
+    # Pilula de estado medida no texto (antes largura fixa de
+    # 310px com sobra vazia no estado pausado).
+    pil = tk.Canvas(caixa, width=200, height=28, bg="#ffffff",
                     highlightthickness=0)
-    pil.pack(anchor="w", pady=(6, 0))
+    pil.pack(anchor="w", pady=(8, 0))
+    fonte_pil = tkfont.Font(family="Noto Sans", size=10)
+
     def desenhar_pilula(ligado):
+        texto = ("Visível no Wi-Fi — pronto para receber" if ligado
+                 else "Pausado — ninguém enxerga você")
+        largura = fonte_pil.measure(texto) + 44
+        pil.configure(width=largura)
         pil.delete("all")
-        try:
-            from liquid import _rr
-            _rr(pil, 2, 3, 308, 23, 10, fill="#f2f2f7", outline="")
-        except Exception:
-            pass
-        pil.create_oval(12, 9, 20, 17,
-                        fill="#34c759" if ligado else "#8e8e93", outline="")
-        pil.create_text(27, 13, anchor="w",
-                        text=("Visível no Wi-Fi — pronto para receber"
-                              if ligado else "Pausado — ninguém enxerga você"),
-                        font=("Noto Sans", 10), fill="#1d1d1f")
+        _rr(pil, 1, 2, largura - 1, 26, 12, fill="#f2f2f7",
+            outline="")
+        pil.create_oval(13, 10, 21, 18,
+                        fill="#34c759" if ligado else "#8e8e93",
+                        outline="")
+        pil.create_text(28, 14, anchor="w", text=texto,
+                        font=fonte_pil, fill="#1d1d1f")
+
+    interruptor = None
+
     def alternar_receber(ligado):
         if ligado and not estado["servidor"]:
-            estado["servidor"] = Servidor(
-                ao_evento=lambda m: r.after(
-                    0, lambda: status.config(text=m))).iniciar()
-            status.config(text="Pronto para receber. Abra o LocalSend "
-                               "no iPhone/iPad e envie o arquivo.")
-        elif not ligado and estado["servidor"]:
-            # pausa de verdade: desliga o servidor, nao so o rotulo
             try:
-                estado["servidor"].httpd.shutdown()
+                def _evento(m):
+                    # sem caminho completo nem bytes na tela
+                    if m.startswith("AirDrop pronto"):
+                        return
+                    if m.startswith("Recebido:"):
+                        m = ("Arquivo recebido em "
+                             "Downloads/AirDrop.")
+                    r.after(0, lambda: definir_status(m))
+                estado["servidor"] = Servidor(
+                    ao_evento=_evento).iniciar()
             except Exception:
-                pass
+                # Porta ocupada nao pode deixar o interruptor
+                # ligado com a pilula em 'Pausado' (bug da foto
+                # antes): volta o interruptor e avisa.
+                estado["servidor"] = None
+                if interruptor is not None:
+                    interruptor.ligado = False
+                    interruptor._x = 16
+                    interruptor._desenhar()
+                definir_status("Não consegui ligar o recebimento "
+                               "agora (porta ocupada). Tente de novo "
+                               "em alguns segundos.", "aviso")
+                desenhar_pilula(False)
+                return
+            definir_status("Pronto para receber. Abra o LocalSend "
+                           "no iPhone/iPad e envie o arquivo.")
+        elif not ligado and estado["servidor"]:
+            # pausa de verdade: desliga servidor e anuncio
+            estado["servidor"].parar()
             estado["servidor"] = None
-            status.config(text="Recebimento pausado de verdade: o servidor "
-                               "desligou e este computador sumiu do Wi-Fi.")
+            definir_status("Recebimento pausado de verdade: o "
+                           "servidor desligou e este computador "
+                           "sumiu do Wi-Fi.", "neutro")
         desenhar_pilula(bool(estado["servidor"]))
-    SwitchVidro(linha, "#ffffff", ligado=True,
-                ao_mudar=alternar_receber).pack(side="right", padx=(10, 2))
+
+    interruptor = SwitchVidro(linha, "#ffffff", ligado=True,
+                              ao_mudar=alternar_receber)
+    interruptor.pack(side="right", padx=(14, 2))
     alternar_receber(True)
+
     # enviar
-    c2 = CartaoVidro(r, "#f2f2f7", fundo="#ffffff", borda="#e4e4ee")
-    c2.pack(fill="both", expand=True, padx=28, pady=(0, 8))
-    tk.Label(c2.corpo, text="Enviar arquivo", font=("Noto Sans", 15, "bold"),
-             bg="#ffffff", fg="#1d1d1f").pack(anchor="w", padx=8, pady=(10, 2))
-    escolhido = tk.Label(c2.corpo, text="Nenhum arquivo escolhido.",
-                         font=("Noto Sans", 12), bg="#ffffff", fg="#6e6e73")
-    escolhido.pack(anchor="w", padx=8)
-    lista = tk.Listbox(c2.corpo, font=("Noto Sans", 13), relief="flat",
-                       bg="#f2f2f7", highlightthickness=1,
-                       highlightbackground="#e3e3e8", height=4)
-    lista.pack(fill="both", expand=True, padx=8, pady=10)
-    lista.insert("end", "  Procurando aparelhos no Wi-Fi…")
+    c2 = CartaoVidro(coluna, FUNDO, fundo="#ffffff", borda="#e4e4ee",
+                     preencher=True)
+    c2.pack(fill="both", expand=True)
+    tk.Label(c2.corpo, text="Enviar arquivo",
+             font=("Noto Sans", 15, "bold"),
+             bg="#ffffff", fg="#1d1d1f").pack(anchor="w", padx=10,
+                                              pady=(12, 4))
+    # Arquivo escolhido numa pilula medida, nao texto solto.
+    escolhido = tk.Canvas(c2.corpo, width=230, height=30,
+                          bg="#ffffff", highlightthickness=0)
+    escolhido.pack(anchor="w", padx=10)
+    fonte_esc = tkfont.Font(family="Noto Sans", size=11)
+
+    def desenhar_escolhido(texto, ativo=False):
+        largura = min(fonte_esc.measure(texto) + 40,
+                      max(230, c2.corpo.winfo_width() - 20))
+        escolhido.configure(width=largura)
+        escolhido.delete("all")
+        _rr(escolhido, 1, 2, largura - 1, 28, 13,
+            fill="#e8f3fe" if ativo else "#f2f2f7", outline="")
+        escolhido.create_oval(13, 11, 21, 19,
+                               fill="#0071e3" if ativo else "#c7c7cc",
+                               outline="")
+        escolhido.create_text(28, 15, anchor="w", text=texto,
+                              font=fonte_esc,
+                              fill="#1d1d1f" if ativo else "#6e6e73")
+
+    desenhar_escolhido("Nenhum arquivo escolhido.")
+    # Lista de aparelhos arredondada (antes Listbox cinza de
+    # cantos retos com vao vazio): linhas de 46px com divisores
+    # recuados, selecao em pilula azul, estado vazio centrado
+    # com o radar. Clique e setas do teclado selecionam.
+    lista = tk.Canvas(c2.corpo, bg="#ffffff", highlightthickness=0,
+                      height=140,
+                      cursor="arrow", takefocus=True)
+    lista.pack(fill="both", expand=True, padx=10, pady=10)
+
+    def desenhar_lista():
+        lista.delete("all")
+        w, h = lista.winfo_width(), lista.winfo_height()
+        if w < 80 or h < 60:
+            return
+        _rr(lista, 1, 1, w - 1, h - 1, 16, fill="#f2f2f7",
+            outline="#e3e3e8")
+        aparelhos = list(estado["aparelhos"].items())
+        if not aparelhos:
+            cx, cy = w // 2, h // 2 - 26
+            for raio, cor in ((30, "#cfe6fb"), (21, "#a8d2f7"),
+                              (12, "#7fb8f0")):
+                lista.create_oval(cx - raio, cy - raio, cx + raio,
+                                  cy + raio, outline=cor, width=4)
+            lista.create_oval(cx - 4, cy - 4, cx + 4, cy + 4,
+                              fill="#0071e3", outline="")
+            texto = ("Procurando aparelhos no Wi-Fi…"
+                     if estado["procurando"] else
+                     "Nenhum aparelho por perto ainda")
+            lista.create_text(cx, cy + 52, text=texto,
+                              font=("Noto Sans", 13, "bold"),
+                              fill="#1d1d1f")
+            lista.create_text(
+                cx, cy + 76,
+                text="Abra o LocalSend no iPhone/iPad, no mesmo "
+                     "Wi-Fi.",
+                font=("Noto Sans", 11), fill="#6e6e73")
+            return
+        y = 8
+        for i, (ip, outro) in enumerate(aparelhos):
+            if y + 46 > h - 6:
+                break
+            if estado["sel"] == i:
+                _rr(lista, 8, y, w - 8, y + 46, 12, fill="#0071e3",
+                    outline="")
+                cor_nome, cor_ip = "#ffffff", "#d6ebff"
+            elif estado["hover"] == i:
+                _rr(lista, 8, y, w - 8, y + 46, 12, fill="#e9e9ef",
+                    outline="")
+                cor_nome, cor_ip = "#1d1d1f", "#6e6e73"
+            else:
+                cor_nome, cor_ip = "#1d1d1f", "#6e6e73"
+                if i:
+                    lista.create_line(24, y, w - 24, y,
+                                      fill="#e0e0e6")
+            lista.create_oval(24, y + 17, 36, y + 29,
+                              fill="#34c759", outline="")
+            lista.create_text(48, y + 23, anchor="w",
+                              text=outro.get("alias", "Aparelho"),
+                              font=("Noto Sans", 13, "bold"),
+                              fill=cor_nome)
+            lista.create_text(w - 24, y + 23, anchor="e", text=ip,
+                              font=("Noto Sans", 11), fill=cor_ip)
+            y += 46
+
+    def _linha_em(evento):
+        aparelhos = list(estado["aparelhos"])
+        i = (evento.y - 8) // 46
+        return i if 0 <= i < len(aparelhos) else None
+
+    def _clicar_lista(evento):
+        i = _linha_em(evento)
+        if i is not None:
+            estado["sel"] = i
+            lista.focus_set()
+            desenhar_lista()
+
+    def _hover_lista(evento):
+        i = _linha_em(evento)
+        lista.configure(cursor="hand2" if i is not None else "arrow")
+        if i != estado["hover"]:
+            estado["hover"] = i
+            desenhar_lista()
+
+    def _tecla_lista(evento):
+        aparelhos = list(estado["aparelhos"])
+        if not aparelhos:
+            return
+        atual = estado["sel"] if estado["sel"] is not None else -1
+        if evento.keysym == "Down":
+            estado["sel"] = min(len(aparelhos) - 1, atual + 1)
+        elif evento.keysym == "Up":
+            estado["sel"] = max(0, atual - 1)
+        else:
+            return
+        desenhar_lista()
+
+    lista.bind("<Button-1>", _clicar_lista)
+    lista.bind("<Motion>", _hover_lista)
+    lista.bind("<Leave>", lambda e: (estado.update(hover=None),
+                                     desenhar_lista()))
+    lista.bind("<Key>", _tecla_lista)
+    lista.bind("<Configure>", lambda e: desenhar_lista())
+
     def escolher():
-        caminho = filedialog.askopenfilename(title="Escolher arquivo")
+        caminho = abrir_arquivo(title="Escolher arquivo")
         if caminho:
             estado["arquivo"] = caminho
             n = os.path.getsize(caminho)
             tam = (f"{n/1e9:.2f} GB" if n >= 1e9 else
                    f"{n/1e6:.1f} MB" if n >= 1e6 else
                    f"{max(1, round(n/1e3))} KB")
-            escolhido.config(text=f"Arquivo: {os.path.basename(caminho)} "
-                                  f"({tam})")
+            desenhar_escolhido(
+                f"{os.path.basename(caminho)} ({tam})", ativo=True)
+
     def procurar():
-        status.config(text="Procurando aparelhos no Wi-Fi…")
+        estado["procurando"] = True
+        desenhar_lista()
+        definir_status("Procurando aparelhos no Wi-Fi…", "neutro")
         def trabalho():
             achados = descobrir(4)
             estado["aparelhos"] = achados
+            estado["sel"] = None
+            estado["procurando"] = False
             def mostrar():
-                lista.delete(0, "end")
-                if not achados:
-                    lista.insert("end", "  Nenhum aparelho por perto ainda — abra o LocalSend no mesmo Wi-Fi.")
-                for ip, outro in achados.items():
-                    lista.insert("end", f"  {outro.get('alias','Aparelho')}  ({ip})")
-                status.config(text=(f"{len(achados)} aparelho(s) encontrado(s)."
-                                    if achados else
-                                    "Nenhum aparelho encontrado. Abra o "
-                                    "LocalSend no iPhone/iPad, no mesmo "
-                                    "Wi-Fi, e toque em Procurar de novo."))
+                desenhar_lista()
+                if achados:
+                    definir_status(
+                        f"{len(achados)} aparelho(s) encontrado(s).")
+                else:
+                    definir_status(
+                        "Nenhum aparelho encontrado. Abra o "
+                        "LocalSend no iPhone/iPad, no mesmo Wi-Fi, "
+                        "e toque em Procurar de novo.", "aviso")
             r.after(0, mostrar)
         threading.Thread(target=trabalho, daemon=True).start()
+
     def enviar_sel():
         if not estado["arquivo"]:
-            status.config(text="Escolha um arquivo primeiro."); return
-        sel = lista.curselection()
+            definir_status("Escolha um arquivo primeiro.", "aviso")
+            return
         ips = list(estado["aparelhos"].keys())
-        if not sel or sel[0] >= len(ips):
-            status.config(text="Toque num aparelho da lista primeiro."); return
-        ip = ips[sel[0]]
+        if estado["sel"] is None or estado["sel"] >= len(ips):
+            definir_status("Toque num aparelho da lista primeiro.",
+                           "aviso")
+            return
+        ip = ips[estado["sel"]]
         porta = estado["aparelhos"][ip].get("port", PORTA)
-        status.config(text=f"Enviando para {ip}…")
+        definir_status(f"Enviando para {ip}…", "neutro")
         def trabalho():
             try:
                 enviar(ip, estado["arquivo"], porta)
-                r.after(0, lambda: status.config(text="Enviado!"))
+                r.after(0, lambda: definir_status("Enviado!"))
             except Exception as erro:
-                r.after(0, lambda: status.config(
-                    text=f"Não consegui enviar: {erro}"))
+                r.after(0, lambda: definir_status(
+                    f"Não consegui enviar: {erro}", "aviso"))
         threading.Thread(target=trabalho, daemon=True).start()
-    barra = tk.Frame(c2.corpo, bg="#ffffff"); barra.pack(fill="x", padx=8,
-                                                         pady=(0, 12))
-    BotaoPilula(barra, "#ffffff", "Escolher arquivo…", escolher).pack(side="left")
+
+    barra = tk.Frame(c2.corpo, bg="#ffffff")
+    barra.pack(fill="x", padx=10, pady=(0, 12))
+    BotaoPilula(barra, "#ffffff", "Escolher arquivo…",
+                escolher).pack(side="left")
     BotaoPilula(barra, "#ffffff", "Procurar aparelhos", procurar,
                 cor="#e8e8ed", fg="#1d1d1f").pack(side="left", padx=8)
     BotaoPilula(barra, "#ffffff", "Enviar", enviar_sel,
-                cor="#30d158").pack(side="left")
-    status.pack(anchor="w", padx=28, pady=(2, 6))
-    tk.Label(r, text="Sendo sincero: o AirDrop nativo da Apple é fechado e "
-                     "não conversa com outros sistemas. Este AirDrop usa o "
-                     "LocalSend, gratuito na App Store, e transfere de "
-                     "verdade no mesmo Wi-Fi.",
-             font=("Noto Sans", 10), bg="#f2f2f7", fg="#8e8e93",
-             wraplength=760, justify="left").pack(anchor="w", padx=28,
-                                                  pady=(0, 16))
+                cor="#30d158").pack(side="right")
+    area_status.pack(fill="x", pady=(10, 0))
+    area_status.pack_propagate(False)
+    status.pack(anchor="w")
+    rodape = tk.Label(
+        coluna, text="Sendo sincero: o AirDrop nativo da Apple é "
+                     "fechado e não conversa com outros sistemas. "
+                     "Este AirDrop usa o LocalSend, gratuito na App "
+                     "Store, e transfere de verdade no mesmo Wi-Fi.",
+        font=("Noto Sans", 10), bg=FUNDO, fg="#8e8e93",
+        wraplength=760, justify="left")
+    rodape.pack(anchor="w", pady=(4, 0))
+
+    # Redimensionar assentado: coluna centrada e textos com a
+    # largura de verdade, sem redesenhar a cada pixel.
+    ajuste = {"job": None}
+
+    def _ajustar():
+        ajuste["job"] = None
+        w = r.winfo_width()
+        margem = max(28, (w - 920) // 2)
+        coluna.pack_configure(padx=margem)
+        largura = max(320, min(920, w - 2 * margem))
+        subtitulo.configure(wraplength=largura)
+        status.configure(wraplength=largura)
+        rodape.configure(wraplength=largura)
+        desc_receber.configure(
+            wraplength=max(280, largura - 190))
+        desenhar_lista()
+
+    def _agendar_ajuste(_e=None):
+        if ajuste["job"] is not None:
+            r.after_cancel(ajuste["job"])
+        ajuste["job"] = r.after(120, _ajustar)
+
+    r.bind("<Configure>", _agendar_ajuste, add="+")
+
+    def _cursor_seta(widget=None):
+        # Fundo sem cursor proprio mostra o X do X11; seta em
+        # tudo, mao so nos controles (botao/interruptor ja tem).
+        widget = widget or r
+        try:
+            if str(widget.cget("cursor")) in ("", "None"):
+                widget.config(cursor="arrow")
+        except Exception:
+            pass
+        for filho in widget.winfo_children():
+            _cursor_seta(filho)
+
+    r.after(300, _cursor_seta)
     r.after(600, procurar)
     r.mainloop()
 

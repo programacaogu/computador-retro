@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 # Abre um programa de Windows (.exe/.msi) no Computador Retrô.
 # Uso: ./abrir-exe programa.exe
+#
+# Otimização de abertura (2026-12-24, medido localmente):
+# o caro não é o programa, é subir a infraestrutura do Wine
+# (wineserver + services + explorer) do zero a cada clique:
+# 2,1 s para um .exe trivial, contra 0,03 s com a infra já de pé.
+# Por isso o servidor fica vivo por 5 minutos depois que o
+# programa fecha (o próximo .exe abre quase na hora) e depois
+# morre sozinho e libera a RAM. Desliga com
+# COMPUTADOR_RETRO_EXE_TEMPO=0; outro tempo em segundos na
+# mesma variável. Também: sem python3 só para ler o cabeçalho
+# PE (od faz em ~3 ms contra ~28 ms aqui, bem mais no UTM SE),
+# sem winemenubuilder varrendo menu a cada abertura e sem
+# saída de debug do Wine (WINEDEBUG=-all).
 set -u
 ARQUIVO="${1:-}"
 if [ -z "$ARQUIVO" ] || [ ! -f "$ARQUIVO" ]; then
@@ -9,7 +22,8 @@ if [ -z "$ARQUIVO" ] || [ ! -f "$ARQUIVO" ]; then
 fi
 DIR="$(cd "$(dirname "$0")" && pwd)"
 export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-computador-retro}"
-export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
+export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=,winemenubuilder.exe=d}"
+export WINEDEBUG="${WINEDEBUG:--all}"
 mkdir -p "$WINEPREFIX"
 
 if ! command -v wine >/dev/null 2>&1 && ! command -v box64 >/dev/null 2>&1; then
@@ -21,8 +35,61 @@ if ! command -v wine >/dev/null 2>&1 && ! command -v box64 >/dev/null 2>&1; then
   exit 1
 fi
 
-ext="$(echo "${ARQUIVO##*.}" | tr '[:upper:]' '[:lower:]')"
+# Prefixo enxuto (2026-12-24, medido): o wineboot copia todas
+# as DLLs do Wine para dentro do prefixo — 690 MB de cópias
+# idênticas às já instaladas. Uma única vez (marca no prefixo),
+# as cópias idênticas viram link para o original: prefixo de
+# 75 MB, reabertura igual (0,065 s), Notepad abre, e os links
+# sobrevivem à atualização do Wine. DLL que um instalador
+# trocou tem conteúdo diferente e nunca é linkada. Desliga com
+# COMPUTADOR_RETRO_EXE_ENXUGAR=0.
+# Prefixo novo já nasce enxuto (2026-12-24, medido): links
+# criados antes do wineboot, que então não copia ~600 MB de
+# DLLs — prefixo nasce com 62 MB em vez de 652 MB e some a
+# passada de enxugar (~6,6 s) na segunda abertura. Só quando
+# ainda não há system.reg; prefixo em uso não é tocado aqui.
+if [ "${COMPUTADOR_RETRO_EXE_ENXUGAR:-1}" != "0" ] \
+   && [ ! -f "$WINEPREFIX/system.reg" ] \
+   && [ -f "$DIR/enxugar-prefixo-exe.py" ] \
+   && command -v python3 >/dev/null 2>&1
+then
+  python3 "$DIR/enxugar-prefixo-exe.py" --preparar "$WINEPREFIX" \
+    >/dev/null 2>&1 || true
+fi
+
+if [ "${COMPUTADOR_RETRO_EXE_ENXUGAR:-1}" != "0" ] \
+   && [ -d "$WINEPREFIX/drive_c/windows/system32" ] \
+   && [ ! -f "$WINEPREFIX/.computador-retro-enxuto" ] \
+   && [ -f "$DIR/enxugar-prefixo-exe.py" ] \
+   && command -v python3 >/dev/null 2>&1 \
+   && { [ -d /usr/lib/x86_64-linux-gnu/wine/x86_64-windows ] \
+        || [ -d /usr/lib/i386-linux-gnu/wine/i386-windows ] \
+        || [ -d /usr/lib/aarch64-linux-gnu/wine/aarch64-windows ]; }
+then
+  echo "Enxugando o prefixo do Wine (só desta vez, libera disco)..."
+  python3 "$DIR/enxugar-prefixo-exe.py" "$WINEPREFIX" || true
+fi
+
+ext="${ARQUIVO##*.}"
+ext="${ext,,}"
 ARQ="$(uname -m)"
+
+# .exe comprimido pelo guardiao de memoria (parado, sem
+# fechar): clicar no mesmo arquivo acorda o que ja esta
+# aberto, em vez de abrir segunda copia pelo Wine com o
+# original congelado segurando o estado. Custo no clique
+# comum: sem registro de comprimidos, um test; com registro
+# sem este nome, um grep; python3 so quando pode ser ele.
+REGISTRO="$HOME/.local/share/computador-retro/comprimidos.json"
+if [ "$ext" != "msi" ] && [ -s "$REGISTRO" ] \
+   && grep -qiF "$(basename "$ARQUIVO")" "$REGISTRO" 2>/dev/null \
+   && command -v python3 >/dev/null 2>&1 \
+   && python3 "$DIR/apps/abrir_app.py" --acordar-exe \
+        "$ARQUIVO" "${@:2}"
+then
+  echo "$(basename "$ARQUIVO") ja estava aberto (comprimido); acordei ele."
+  exit 0
+fi
 echo "Abrindo $(basename "$ARQUIVO") com o Wine..."
 
 # No ARM64 (UTM SE/iPad), .exe de PC precisa do box64 traduzindo.
@@ -35,27 +102,51 @@ if [ "$ARQ" = "aarch64" ] || [ "$ARQ" = "arm64" ]; then
 fi
 
 # Detalhe importante: .exe 64-bit abre com o wine64; instalador
-# 32-bit (a maioria) precisa do wine32. Escolhe pelo cabeçalho PE.
+# 32-bit (a maioria) precisa do wine32. Escolhe pelo cabeçalho PE,
+# lido com od (sem subir um python3 a cada clique).
 WINE=wine
 if command -v wine64 >/dev/null 2>&1; then
   WINE=wine64
 elif [ -x /usr/lib/wine/wine64 ]; then
   WINE=/usr/lib/wine/wine64
 fi
-if command -v python3 >/dev/null 2>&1; then
-  MAQUINA="$(python3 - "$ARQUIVO" <<'PY' 2>/dev/null
-import struct, sys
-try:
-    with open(sys.argv[1], "rb") as f:
-        dados = f.read(4096)
-    pe = struct.unpack_from("<I", dados, 0x3c)[0]
-    print(hex(struct.unpack_from("<H", dados, pe + 4)[0]))
-except Exception:
-    print("")
-PY
-)"
-  if [ "$MAQUINA" = "0x14c" ] && command -v wine >/dev/null 2>&1; then
-    WINE=wine
+if command -v od >/dev/null 2>&1; then
+  PE_OFF="$(od -An -tu4 -j 60 -N 4 "$ARQUIVO" 2>/dev/null)"
+  PE_OFF="${PE_OFF//[[:space:]]/}"
+  case "$PE_OFF" in
+    ''|*[!0-9]*) PE_OFF="" ;;
+  esac
+  if [ -n "$PE_OFF" ] && [ "$PE_OFF" -lt 1048576 ]; then
+    MAQUINA="$(od -An -tu2 -j $((PE_OFF + 4)) -N 2 "$ARQUIVO" 2>/dev/null)"
+    MAQUINA="${MAQUINA//[[:space:]]/}"
+    # 332 = 0x14c, Intel 386: instalador/programa 32-bit.
+    if [ "$MAQUINA" = "332" ] && command -v wine >/dev/null 2>&1; then
+      WINE=wine
+    fi
+  fi
+fi
+
+# Servidor persistente: sobe antes do programa (se já estiver de
+# pé, a chamada falha em silêncio e não muda nada) e fica vivo
+# pelo tempo configurado depois que o último programa fecha.
+# Direto no binário, não no atalho "wineserver" do sistema: o
+# atalho injeta -p0 e cancela a persistência. Saída para
+# /dev/null para os serviços não segurarem o terminal aberto.
+TEMPO="${COMPUTADOR_RETRO_EXE_TEMPO:-300}"
+case "$TEMPO" in
+  ''|*[!0-9]*) TEMPO=300 ;;
+esac
+if [ "$TEMPO" -gt 0 ]; then
+  SERVIDOR=""
+  for candidato in /usr/lib/wine/wineserver64 \
+                   /usr/lib/wine/wineserver32; do
+    if [ -x "$candidato" ]; then
+      SERVIDOR="$candidato"
+      break
+    fi
+  done
+  if [ -n "$SERVIDOR" ]; then
+    "$SERVIDOR" "-p$TEMPO" </dev/null >/dev/null 2>&1 || true
   fi
 fi
 

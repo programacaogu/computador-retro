@@ -4,6 +4,25 @@
 # Sem login automatico: quem entra e o Gustavo, com a conta dele.
 set -u
 NOME="${1:-web}"; URL="${2:-about:blank}"
+DIR="$(cd "$(dirname "$0")" && pwd)"
+# App comprimido pelo guardiao de memoria (parado, sem fechar):
+# clicar de novo acorda o que ja esta aberto, em vez de lancar
+# um Chromium novo com o mesmo perfil -- ele encaminha o clique
+# pra instancia congelada e a janela nunca aparece. Outra URL
+# no mesmo perfil: acorda e lanca mesmo assim, pra URL nova
+# chegar na instancia acordada. Custo no clique comum: sem
+# registro, um test; com registro sem navegador, um grep.
+REGISTRO="$HOME/.local/share/computador-retro/comprimidos.json"
+if [ -s "$REGISTRO" ] \
+   && grep -qiE 'chrom|brave|vivaldi|opera' "$REGISTRO" 2>/dev/null \
+   && command -v python3 >/dev/null 2>&1; then
+  python3 "$DIR/apps/abrir_app.py" --acordar-perfil \
+    "$HOME/.config/webapps/$NOME" "$URL"
+  if [ $? -eq 0 ]; then
+    echo "$NOME ja estava aberto (comprimido); acordei ele."
+    exit 0
+  fi
+fi
 # Semaforo do MacBook tambem nas janelas do Chromium: barra de titulo
 # do sistema (XFWM, botoes vermelho/amarelo/verde a esquerda) em vez
 # da moldura propria do navegador.
