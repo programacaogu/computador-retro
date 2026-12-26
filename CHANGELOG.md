@@ -1,5 +1,28 @@
 # Novidades do Computador Retrô
 
+## v10.13.4 — publicado no GitHub em 2026-12-26 (relato do Gustavo 19:09)
+
+- **App Store nova com a loja do Linux**: app Retrô cara Apple
+  (busca, Descobrir/Instalados/Atualizações, categorias, cartões
+  Instalar) sobre backend real detectado: APT/dpkg (padrão),
+  Flatpak e PackageKit/pkcon se existirem, botão pra loja do
+  Mint. Senha em janela nativa só em memória, progresso real,
+  erro em português, estado relido do backend. Ícone estilo
+  App Store; registrada em Biblioteca, Tela de Início e Dock.
+- **Tela de Início ícones enormes**: grade 6 colunas estilo iPad,
+  25 apps, ícone 84px em 1080p/60px em 1366x768 proporcional à
+  resolução real; config antiga de 8 migra sozinha.
+- **Biblioteca bugada + fundo**: categorias cabem inteiras na
+  largura e altura (Entretenimento dentro, segunda fileira acima
+  da Dock), fundo aurora borrada de verdade (blur leve, sem
+  azul sólido nem flash), busca em grade de cartões.
+- **Dock sumiu (as 2)**: painel Mint continua fora; Dock visível
+  sempre na Tela de Início, hover 32px, autocura contra a
+  decisão registrada com motivo no dock.log. Config herdada
+  dock_visivel=false sem marca de escolha religa com aviso em
+  pílula (inclusive retratos de área e .bak); desligar depois
+  nos Ajustes é escolha consciente e é respeitado.
+
 ## v10.13.3 — publicado no GitHub em 2026-12-26 (relatos do Gustavo 18:22/18:23)
 
 - **Skydive sem IA**: sem chave caía em frase enlatada sem dizer
