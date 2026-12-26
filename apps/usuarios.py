@@ -37,10 +37,40 @@ PASTA_USUARIOS = os.path.join(CONF_DIR, "usuarios")
 CORES_AVATAR = ["#2f7df6", "#bf5af2", "#ff375f", "#ff9f0a",
                 "#30d158", "#64d2ff", "#ffd60a", "#8e8e93"]
 
-# Pastas de arquivos que são de cada usuário (nomes reais no disco;
-# o Arquivos mostra Documentos/Imagens/Área de Trabalho).
-PASTAS_ARQUIVOS = ["Desktop", "Documents", "Downloads", "Pictures",
-                   "Music", "Videos", "Projetos"]
+# Pastas de arquivos que são de cada usuário, com o nome REAL no
+# disco (correção 2026-12-26: no Mint pt são Documentos/Imagens/
+# Área de Trabalho/Música/Vídeos; guardar só as em inglês deixava
+# os arquivos de verdade visíveis pro outro usuário do Retrô).
+_CHAVES_PASTAS = ("area_de_trabalho", "documentos", "downloads",
+                  "imagens", "musica", "videos")
+
+
+def _pastas_arquivos():
+    """[(caminho ativo, nome guardado, principal)] das pastas de
+    cada usuário: a real do sistema, a variante antiga em inglês
+    se ela existir com algo dentro (Pictures das capturas) e
+    Projetos."""
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from configuracoes import pastas_usuario
+    lista, vistos = [], set()
+    for chave in _CHAVES_PASTAS:
+        for i, caminho in enumerate(pastas_usuario(chave)):
+            nome = os.path.basename(caminho)
+            if nome in vistos:
+                continue
+            vistos.add(nome)
+            lista.append((caminho, nome, i == 0))
+    # variantes guardadas por versoes antigas (Documents/Pictures
+    # no UTM) voltam tambem, mesmo sem existir a pasta ativa agora
+    for nome in ("Desktop", "Documents", "Pictures", "Music",
+                 "Videos", "Área de Trabalho", "Documentos",
+                 "Imagens", "Música", "Vídeos"):
+        if nome not in vistos:
+            vistos.add(nome)
+            lista.append((os.path.join(HOME, nome), nome, False))
+    lista.append((os.path.join(HOME, "Projetos"), "Projetos", True))
+    return lista
 
 # Arquivos passageiros que NÃO são de usuário nenhum: pid, trava,
 # comando entre vigias, evento da Ilha, estado da Ponte etc.
@@ -88,9 +118,10 @@ def _pasta(uid):
 def _criar_pastas(uid):
     for sub in ("config", "dados", "arquivos"):
         os.makedirs(os.path.join(_pasta(uid), sub), exist_ok=True)
-    for nome in PASTAS_ARQUIVOS:
-        os.makedirs(os.path.join(_pasta(uid), "arquivos", nome),
-                    exist_ok=True)
+    for _ativa, nome, principal in _pastas_arquivos():
+        if principal:
+            os.makedirs(os.path.join(_pasta(uid), "arquivos", nome),
+                        exist_ok=True)
 
 
 def garantir():
@@ -319,8 +350,7 @@ def _guardar_ativos(uid):
             if os.path.islink(caminho):
                 continue
             shutil.move(caminho, os.path.join(destino, nome))
-    for nome in PASTAS_ARQUIVOS:
-        ativa = os.path.join(HOME, nome)
+    for ativa, nome, _principal in _pastas_arquivos():
         guardada = os.path.join(_pasta(uid), "arquivos", nome)
         if os.path.islink(ativa) or not os.path.isdir(ativa):
             continue
@@ -339,16 +369,17 @@ def _restaurar(uid):
                 continue
             shutil.move(os.path.join(guardado, nome),
                         os.path.join(destino, nome))
-    for nome in PASTAS_ARQUIVOS:
+    for ativa, nome, principal in _pastas_arquivos():
         guardada = os.path.join(_pasta(uid), "arquivos", nome)
-        ativa = os.path.join(HOME, nome)
         if os.path.islink(ativa):
             continue
-        if os.path.isdir(guardada):
+        if os.path.isdir(guardada) and (
+                principal or os.listdir(guardada)):
             if os.path.isdir(ativa):
                 shutil.rmtree(ativa, ignore_errors=True)
             shutil.move(guardada, ativa)
-        os.makedirs(ativa, exist_ok=True)
+        if principal:
+            os.makedirs(ativa, exist_ok=True)
 
 
 def trocar(uid, senha=""):
