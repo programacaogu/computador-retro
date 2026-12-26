@@ -1,14 +1,17 @@
 {
  "branch": "main",
  "canal": "estavel",
- "data": "2026-12-16",
- "nome": "v10.8",
+ "data": "2026-12-26",
+ "nome": "v10.12",
  "novidades": [
-  "Fila de IAs NA NUVEM com plano gratis (Groq, Gemini, OpenRouter :free, SambaNova, Mistral, Cerebras) em Configurar Muse: ordem de prioridade, chave de cada uma so neste computador, botao Pegar chave gratis; se o credito/quota de uma acabar, troca pra proxima sozinho e avisa na tela (padrao do LiteLLM do GitHub, implementado leve sem o pacote pesado)",
-  "Mesmo motor no Spotlight e no Skydive; local/offline so como ultimo recurso",
-  "Skydive por VOZ de verdade: aperte Voz e so fale — ouve (Whisper via Groq/Gemini na nuvem com troca de IA, ou Vosk local pt), entende numeros falados, executa e RESPONDE FALANDO (Piper local pt-BR), conversa continua maos-livres com botao Parar; instalar-voz.sh baixa os modelos locais",
-  "Limite honesto: no UTM SE o microfone do iPad pode nao passar pra maquina (nao confirmado); se nao passar, o Skydive avisa e aceita texto, ou mande audio no WhatsApp pro Muse"
+  "v10.12 publicada no GitHub com aprovacao do Gustavo (2026-12-26): junta tudo que entrou desde a v10.8, incluindo v10.9-v10.11 que nunca tinham sido publicadas",
+  "Guardiao de memoria que comprime o app parado em vez de fechar (95% de RAM: comprime o que nao e util, descomprime quando a RAM cai ou ao reabrir, sem perder estado; fechar so cache/Wine parado), com zram e swap de emergencia no PC",
+  "Todos os apps com fundinho branco igual ao do iPad, na Dock, Biblioteca, Spotlight, Tela de Inicio e Launcher",
+  "Ponte iPhone sem aplicativo: QR e codigo de pareamento, arquivos e fotos nos dois sentidos, area de transferencia, teclado/mouse do iPhone, tela do PC no iPhone, avisos, Lembretes, Notas e Calendario do PC no iPhone (interruptores sensiveis desligados por padrao)",
+  "Janelas divididas ao abrir (so ao abrir, depois nada se move sozinho), areas de trabalho no Ctrl+T com apps, papel de parede e configuracao proprios, e usuarios nos Ajustes com senha numerica e dados separados",
+  "Polimento visual completo: Ilha Dinamica, menus e botoes Liquid Glass nos lugares certos, curvatura das janelas, Dock com pontinho de app aberto, Spotlight, Biblioteca, Tela de Inicio, todos os apps e todas as paginas dos Ajustes revisadas, interruptores mortos removidos",
+  "Instalado e rodando no PC real do Gustavo (Core 2 Duo E8400, 4 GB, Linux Mint Xfce) com Bambu Studio oficial; reparo v5 corrigiu Dock escondida, papel de parede aurora no monitor real e janelas azuis presas no primeiro login"
  ],
  "repositorio": "programacaogu/computador-retro",
- "versao": "10.8.0"
+ "versao": "10.12.0"
 }
