@@ -6472,8 +6472,13 @@ class Ajustes(tk.Tk):
             "<Configure>",
             lambda _e: self._desenhar_status_update())
         self._verificando = False
+        # Erro de apt registrado (relato 2026-12-26 20:08: ele
+        # saiu da tela e o erro sumiu): o botão vira Tentar de
+        # novo e o erro continua visível aqui ao reabrir.
+        rotulo_botao = ("Tentar de novo" if self._erro_instalacao()
+                        else "Verificar agora")
         self.botao_verificar = BotaoPilula(
-            c, self.CARD, "Verificar agora", self._verificar,
+            c, self.CARD, rotulo_botao, self._verificar,
             cor=self.AZUL)
         self.botao_verificar.pack(anchor="w", padx=14,
                                   pady=(6, 12))
@@ -6499,7 +6504,21 @@ class Ajustes(tk.Tk):
         self._status_cor = cor
         self._desenhar_status_update()
 
+    def _erro_instalacao(self):
+        """Erro permanente do apt (erro-instalacao.json, gravado
+        por pc/dependencias.sh e pelo instalador do Bambu):
+        fechar a tela não apaga mais o erro (relato 20:08)."""
+        try:
+            with open(os.path.join(CONFIG_DIR,
+                                   "erro-instalacao.json"),
+                      encoding="utf-8") as f:
+                e = json.load(f)
+            return e if e.get("causa") else None
+        except Exception:
+            return None
+
     def _status_update(self):
+        erro = self._erro_instalacao()
         try:
             with open(os.path.join(CONFIG_DIR, "atualizacao-status.json"),
                       encoding="utf-8") as f:
@@ -6510,15 +6529,38 @@ class Ajustes(tk.Tk):
                 "atualizado-agora":
                     f"Atualizado para a versão {remota}.",
                 "atualizado": "Você já está na versão mais recente.",
+                "atualizado-com-aviso":
+                    "Atualizado, com um aviso abaixo.",
+                "conferencia": "Conferência feita.",
                 "versao-nova-disponivel":
                     f"Tem versão nova disponível: {remota}. "
                     "Clique em Verificar agora pra baixar e instalar.",
                 "sem-conexao-ou-repositorio":
                     "Não consegui pesquisar o GitHub da última vez.",
             }.get(feito, feito or "—")
-            return (f"Última verificação: "
-                    f"{s.get('ultima_verificacao', '—')} • {amigavel}")
+            texto = (f"Última verificação: "
+                     f"{s.get('ultima_verificacao', '—')} • "
+                     f"{amigavel}")
+            aviso = (s.get("aviso") or "").strip()
+            if aviso and aviso not in texto:
+                texto += " " + aviso
+            if erro:
+                texto += (f" Último erro de instalação "
+                          f"({erro.get('quando', '')}): "
+                          f"{erro.get('causa', '')}")
+                detalhe = (erro.get("detalhe_apt") or "").strip()
+                if detalhe:
+                    texto += (" Detalhe do apt: "
+                              + " | ".join(
+                                  detalhe.splitlines()[-4:]))
+                texto += " Clique em Tentar de novo."
+            return texto
         except Exception:
+            if erro:
+                return (f"Último erro de instalação "
+                        f"({erro.get('quando', '')}): "
+                        f"{erro.get('causa', '')} "
+                        "Clique em Tentar de novo.")
             return "Ainda não houve verificação nesta instalação."
 
     def _pedir_senha_atualizacao(self, resultado):

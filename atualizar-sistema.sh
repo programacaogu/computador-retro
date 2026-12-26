@@ -151,6 +151,17 @@ dados = {
     "resultado": sys.argv[4],
     "aviso": __import__("os").environ.get("AVISO_REPARO", ""),
 }
+# Erro permanente do apt (20:08: erro sumiu ao fechar a tela):
+# vai junto no status pros Ajustes mostrarem ao reabrir.
+try:
+    import os as _os
+    _erro = json.load(open(_os.path.join(
+        _os.path.dirname(sys.argv[1]), "erro-instalacao.json"),
+        encoding="utf-8"))
+    if _erro.get("causa"):
+        dados["erro_apt"] = _erro
+except Exception:
+    pass
 import os
 tmp = sys.argv[1] + ".tmp"
 with open(tmp, "w", encoding="utf-8") as f:
@@ -277,7 +288,19 @@ instalar_dependencias_durante() {
   if [ "${PIPESTATUS[0]}" -eq 0 ]; then
     registrar "Dependências instaladas e conferidas durante a atualização."
   else
-    AVISO_REPARO="Não consegui instalar todas as dependências agora. Você não precisa fazer nada: o sistema segue funcionando, algum app (Bambu, .exe ou .apk) pode não abrir, e na próxima atualização eu tento de novo."
+    # Causa real do registro permanente (erro-instalacao.json),
+    # não aviso genérico: o erro não some ao fechar a tela e os
+    # Ajustes mostram causa + detalhe do apt ao reabrir (20:08).
+    local causa_erro
+    causa_erro="$(python3 - "$CONFIG_DIR/erro-instalacao.json" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    print(json.load(open(sys.argv[1], encoding="utf-8")).get("causa", ""))
+except Exception:
+    pass
+PY
+)"
+    AVISO_REPARO="Não consegui instalar todas as dependências agora. ${causa_erro:-O erro ficou registrado em Ajustes > Atualizações.} Enquanto isso, algum app (Bambu, .exe ou .apk) pode não abrir."
     export AVISO_REPARO
     registrar "$AVISO_REPARO"
   fi

@@ -281,6 +281,82 @@ def rodar(cmd, senha_txt, rotulo):
     proc.wait()
     registrar("%s terminou com codigo %s" % (cmd[1] if len(cmd) > 1 else cmd[0], proc.returncode))
     return proc.returncode, ultimas
+def gravar_erro_permanente(causa, ultimas):
+    # Mesmo registro dos Ajustes > Atualizações (relato 20:08:
+    # erro do apt sumiu ao fechar a tela). Fechar esta janela
+    # não apaga o erro; sucesso apaga.
+    import datetime, json
+    pasta = os.path.expanduser("~/.config/computador-retro")
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        dados = {"quando": datetime.datetime.now().strftime(
+                     "%Y-%m-%d %H:%M"),
+                 "causa": causa,
+                 "detalhe_apt": "\n".join((ultimas or [])[-12:]),
+                 "faltou": "bibliotecas do Bambu Studio"}
+        tmp = os.path.join(pasta, "erro-instalacao.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(dados, ensure_ascii=False, indent=2))
+        os.replace(tmp, os.path.join(pasta, "erro-instalacao.json"))
+    except Exception:
+        pass
+def classificar(linhas):
+    texto = "\n".join(linhas or []).lower()
+    if "no space left" in texto:
+        return "espaco"
+    if "dpkg was interrupted" in texto or "configure -a" in texto:
+        return "dpkg-interrompido"
+    if "could not get lock" in texto or "unable to lock" in texto \
+            or "waiting for cache lock" in texto:
+        return "trava"
+    if "unmet dependencies" in texto or "broken packages" in texto:
+        return "quebrados"
+    if "temporary failure resolving" in texto \
+            or "network is unreachable" in texto:
+        return "rede"
+    if "failed to fetch" in texto or "unable to fetch" in texto \
+            or "some index files failed" in texto:
+        return "repositorio"
+    return "outro"
+def rodar_com_recuperacao(cmd, senha_txt, rotulo):
+    # Mesma recuperação da atualização: trava espera, dpkg
+    # interrompido conserta, pacotes quebrados conserta,
+    # repositório quebrado tolera e repete -- antes de desistir.
+    import time
+    for tentativa in range(3):
+        codigo, ultimas = rodar(cmd, senha_txt, rotulo)
+        if codigo == 0:
+            return codigo, ultimas
+        causa = classificar(ultimas)
+        if tentativa == 2 or causa in ("espaco", "rede", "outro"):
+            return codigo, ultimas
+        if causa == "trava":
+            fila.put(("linha", "Outro programa está usando o "
+                      "instalador de pacotes; esperando..."))
+            time.sleep(float(os.environ.get(
+                "RETRO_APT_ESPERA_SEG", "20")))
+        elif causa == "dpkg-interrompido":
+            fila.put(("linha", "Instalação anterior interrompida; "
+                      "consertando (dpkg --configure -a)..."))
+            dpkg_cmd = os.environ.get("BAMBU_DPKG_CMD_BIN", "dpkg")
+            rodar([SUDO, "-S", dpkg_cmd, "--configure", "-a"],
+                  senha_txt, "Consertando o instalador...")
+        elif causa == "quebrados":
+            fila.put(("linha", "Pacotes quebrados; consertando "
+                      "(apt-get -f install)..."))
+            rodar([SUDO, "-S", APT, "-o",
+                   "DPkg::Lock::Timeout=300", "-f", "install", "-y"],
+                  senha_txt, "Consertando pacotes quebrados...")
+        elif causa == "repositorio":
+            fila.put(("linha", "Repositório falhou; atualizando a "
+                      "lista tolerando o quebrado..."))
+            rodar([SUDO, "-S", APT, "-o",
+                   "DPkg::Lock::Timeout=300", "update",
+                   "--fix-missing"], senha_txt,
+                  "Atualizando a lista de pacotes...")
+            if "install" in cmd and "--fix-missing" not in cmd:
+                cmd = cmd + ["--fix-missing"]
+    return codigo, ultimas
 def existe(pacote):
     try:
         r = subprocess.run([APTCACHE, "policy", pacote],
@@ -307,11 +383,13 @@ def trabalhador(senha_txt):
     if r[0] != 0:
         fila.put(("erro", "A senha não foi aceita. Confira e tente de novo; nada foi instalado."))
         return
-    r = rodar([SUDO, "-S", APT, "update"], senha_txt,
-              "Atualizando a lista de pacotes...")
+    r = rodar_com_recuperacao(
+        [SUDO, "-S", APT, "-o", "DPkg::Lock::Timeout=300", "update"],
+        senha_txt, "Atualizando a lista de pacotes...")
     if r[0] != 0:
-        fila.put(("erro", "Não consegui atualizar a lista de pacotes (internet?). Erro do apt:\n" + "\n".join(r[1][-4:])))
-        return
+        # lista velha ainda instala o que der; não é beco
+        fila.put(("linha", "A lista de pacotes não atualizou; "
+                  "tentando instalar com a lista atual."))
     escolhidos = []
     sem_nome = []
     for grupo in grupos:
@@ -333,11 +411,29 @@ def trabalhador(senha_txt):
         else:
             fila.put(("sucesso", "Todas as bibliotecas já estavam instaladas. Abrindo o Bambu Studio..."))
         return
-    # UMA transacao so com TODAS as faltantes.
-    r = rodar([SUDO, "-S", APT, "install", "-y"] + escolhidos,
-              senha_txt, "Instalando todas de uma vez (%d pacotes): %s..." % (len(escolhidos), ", ".join(escolhidos)))
+    # UMA transacao so com TODAS as faltantes, com a mesma
+    # recuperação da atualização (trava/dpkg/quebrados/repo).
+    r = rodar_com_recuperacao(
+        [SUDO, "-S", APT, "-o", "DPkg::Lock::Timeout=300",
+         "install", "-y"] + escolhidos,
+        senha_txt, "Instalando todas de uma vez (%d pacotes): %s..." % (len(escolhidos), ", ".join(escolhidos)))
     if r[0] != 0:
-        fila.put(("erro", "A instalação falhou. Erro real do apt:\n" + "\n".join(r[1][-5:])))
+        causa = {
+            "espaco": "O disco encheu durante a instalação. Libere espaço e tente de novo.",
+            "rede": "Sem internet durante a instalação. Confira o cabo/Wi-Fi e tente de novo.",
+            "trava": "Outro programa de atualização estava usando o instalador ao mesmo tempo. Tente de novo daqui a pouco.",
+            "dpkg-interrompido": "Uma instalação anterior foi interrompida e travou o instalador; tentei consertar e não resolveu.",
+            "quebrados": "Há pacotes quebrados atrapalhando; tentei consertar e não resolveu.",
+            "repositorio": "Um repositório de pacotes falhou ao baixar; tente de novo daqui a pouco.",
+        }.get(classificar(r[1]),
+              "O instalador de pacotes (apt) deu erro.")
+        gravar_erro_permanente(
+            causa + " As bibliotecas do Bambu não entraram; o "
+            "erro ficou registrado em Ajustes > Atualizações.",
+            r[1])
+        fila.put(("erro", causa + " Erro real do apt (também "
+                  "registrado em Ajustes > Atualizações, não some "
+                  "ao fechar):\n" + "\n".join(r[1][-5:])))
         return
     fila.put(("estado", "Conferindo se entraram de verdade..."))
     for pacote in escolhidos:
@@ -355,6 +451,11 @@ def trabalhador(senha_txt):
                 return
         except Exception:
             pass
+    try:
+        os.remove(os.path.expanduser(
+            "~/.config/computador-retro/erro-instalacao.json"))
+    except Exception:
+        pass
     aviso = (" (sem pacote neste Mint, pulados: %s)" % "; ".join(sem_nome)) if sem_nome else ""
     fila.put(("sucesso", "Bibliotecas instaladas e conferidas de uma vez: %s.%s Abrindo o Bambu Studio..." % (", ".join(escolhidos), aviso)))
 def instalar():

@@ -1,5 +1,39 @@
 # Novidades do Computador Retrô
 
+## v10.13.8 — publicado no GitHub em 2026-12-26 (relato do Gustavo 20:08)
+
+- **Erro do apt nunca some**: "tinha começado a dar erro no
+  apt", ele saiu da tela sem querer, o erro sumiu e o Bambu
+  segue sem abrir. Agora o erro real fica gravado em
+  `~/.config/computador-retro/erro-instalacao.json` (causa em
+  português + últimas linhas do apt + o que faltou) e aparece
+  em Ajustes > Atualizações ao reabrir, com o botão virando
+  **Tentar de novo**. Fechar a tela não apaga; sucesso apaga.
+  O status da atualização carrega o erro junto e o aviso diz a
+  causa, não texto genérico.
+- **Recuperação automática antes de desistir**, tudo durante a
+  atualização, uma senha só (`pc/dependencias.sh`): trava de
+  outro apt/mintupdate espera (`DPkg::Lock::Timeout=300` +
+  espera e repete, com aviso); dpkg interrompido conserta com
+  `dpkg --configure -a` e repete; pacotes quebrados conserta
+  com `apt-get -f install` e repete; lista/repositório
+  falhando tolera o repo quebrado (`apt-get update
+  --fix-missing`) e repete o install com `--fix-missing`;
+  disco cheio avisa o espaço livre; sem internet diz que é
+  internet. Cada recuperação uma vez por causa, saída ao vivo.
+- **Bambu com a mesma recuperação**: o instalador de
+  bibliotecas do abridor usa a mesma sequência e o mesmo
+  registro permanente; lista velha não é mais beco, e a janela
+  mostra quais bibliotecas faltam e instala o conjunto.
+- Teste Xvfb 1920x1080 sem compositor, apt/sudo/dpkg dublês
+  falhando de seis jeitos: dpkg interrompido, trava, quebrados
+  e repositório se recuperam e instalam; disco cheio e sem
+  internet gravam o erro permanente com causa em português;
+  foto dos Ajustes reabertos mostrando o erro + Tentar de
+  novo (`hidden_files/erro-apt-ajustes-2008.png`, teste
+  `teste-erro-apt-2008.py`). Erro exato do PC dele desconhecido
+  (a tela fechou) — o registro novo é quem vai dizer.
+
 ## v10.13.7 — publicado no GitHub em 2026-12-26 (relato do Gustavo 19:55)
 
 - **Dependências DURANTE a atualização**: nada de janela

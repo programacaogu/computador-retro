@@ -29,7 +29,15 @@ SUDO_BIN="${RETRO_SUDO_BIN:-sudo}"
 APT_BIN="${RETRO_APT_BIN:-apt-get}"
 APTCACHE_BIN="${RETRO_APT_CACHE_BIN:-apt-cache}"
 DPKG_BIN="${RETRO_DPKG_BIN:-dpkg-query}"
+DPKG_CMD="${RETRO_DPKG_CMD_BIN:-dpkg}"
 CONFIG_DIR="$HOME/.config/computador-retro"
+# Erro de apt NUNCA some (relato 2026-12-26 20:08: "tinha
+# começado a dar erro no apt", ele saiu da tela sem querer e o
+# erro sumiu; Bambu segue sem abrir). O erro real fica gravado
+# aqui, em português + últimas linhas do apt, pros Ajustes >
+# Atualizações mostrarem ao reabrir, com botão tentar de novo.
+# Sucesso apaga o registro.
+ERRO_ARQ="$CONFIG_DIR/erro-instalacao.json"
 
 # Grupos separados por espaço; alternativas por | (nome muda entre
 # Mint 21/Ubuntu 22.04 e Mint 22/Ubuntu 24.04 t64: libfuse2 x
@@ -96,6 +104,144 @@ candidato() {
 }
 eh_opcional() {
   case " $GRUPOS_OPCIONAIS " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+
+# --- recuperação de apt (relato 2026-12-26 20:08) -------------------
+# Erro no apt durante a atualização, tela fechada sem querer,
+# erro sumido e Bambu sem abrir. Agora: cada causa conhecida tem
+# recuperação automática antes de desistir (tudo durante a
+# atualização, uma senha só), e o que não se recuperar fica
+# gravado em $ERRO_ARQ com as últimas linhas reais do apt.
+ULTIMA_SAIDA=""
+ULTIMA_CAUSA=""
+gravar_erro() { # causa em português, arquivo com a saída, faltou
+  mkdir -p "$CONFIG_DIR" 2>/dev/null || true
+  python3 - "$ERRO_ARQ" "$1" "${2:-}" "${3:-}" <<'PY' 2>/dev/null || true
+import datetime, json, os, sys
+saida = ""
+try:
+    linhas = [l.rstrip() for l in open(sys.argv[3],
+              encoding="utf-8", errors="replace") if l.strip()]
+    saida = "\n".join(linhas[-12:])
+except Exception:
+    pass
+dados = {"quando": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+         "causa": sys.argv[2], "detalhe_apt": saida,
+         "faltou": sys.argv[4]}
+tmp = sys.argv[1] + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    f.write(json.dumps(dados, ensure_ascii=False, indent=2))
+os.replace(tmp, sys.argv[1])
+PY
+}
+limpar_erro() { rm -f "$ERRO_ARQ" 2>/dev/null || true; }
+# Classifica a saída do apt/dpkg numa causa conhecida.
+classificar_erro() { # arquivo de saída -> código da causa
+  local arq="$1"
+  if grep -qiE 'no space left|sem espaço|disco cheio' "$arq"; then
+    echo espaco
+  elif grep -qiE 'dpkg was interrupted|dpkg foi interrompido|configure -a|half-configured|meio configurado' "$arq"; then
+    echo dpkg-interrompido
+  elif grep -qiE 'could not get lock|unable to lock|waiting for cache lock|não foi possível obter trava|outro processo.*(apt|dpkg)' "$arq"; then
+    echo trava
+  elif grep -qiE 'unmet dependencies|dependências desencontradas|broken packages|pacotes quebrados|held broken' "$arq"; then
+    echo quebrados
+  elif grep -qiE 'temporary failure resolving|falha temporária.*resolv|network is unreachable|rede.*inalcançável|name or service not known' "$arq"; then
+    echo rede
+  elif grep -qiE 'failed to fetch|unable to fetch|falhou ao buscar|impossível buscar|hash sum mismatch|some index files failed' "$arq"; then
+    echo repositorio
+  else
+    echo outro
+  fi
+}
+causa_em_portugues() { # código -> frase pro Gustavo
+  case "$1" in
+    espaco)
+      local livre
+      livre="$(df -Pm "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+      echo "O disco encheu durante a instalação (sobram ${livre:-?} MB livres). Libere espaço ou me peça uma limpeza, depois clique em Tentar de novo." ;;
+    dpkg-interrompido)
+      echo "Uma instalação anterior foi interrompida no meio e travou o instalador de pacotes. Tentei consertar sozinho e não resolveu; clique em Tentar de novo." ;;
+    trava)
+      echo "Outro programa de atualização (o do Mint) estava usando o instalador de pacotes ao mesmo tempo. Esperei e tentei de novo; clique em Tentar de novo daqui a pouco." ;;
+    quebrados)
+      echo "Há pacotes quebrados no sistema atrapalhando a instalação. Tentei consertar sozinho e não resolveu; clique em Tentar de novo." ;;
+    rede)
+      echo "Sem internet durante a instalação, então as bibliotecas não baixaram. Confira o cabo/Wi-Fi e clique em Tentar de novo." ;;
+    repositorio)
+      echo "Um repositório de pacotes falhou ao baixar. Tentei ignorar o quebrado e seguir; clique em Tentar de novo daqui a pouco." ;;
+    *)
+      echo "O instalador de pacotes (apt) deu erro e as bibliotecas não entraram. O detalhe real ficou registrado abaixo; clique em Tentar de novo." ;;
+  esac
+}
+# Roda um comando de apt capturando a saída (mostra ao vivo,
+# guarda pra classificar/gravar) e, falhando por causa conhecida,
+# recupera e tenta de novo UMA vez por causa:
+#  trava              -> espera e repete (apt já espera na trava
+#                        via DPkg::Lock::Timeout; isto é a reserva)
+#  dpkg interrompido  -> dpkg --configure -a e repete
+#  pacotes quebrados  -> apt-get -f install e repete
+#  repositório/fetch  -> apt-get update tolerante + repete com
+#                        --fix-missing (se for install)
+#  disco cheio / rede -> não repete à toa; causa dita em português
+# $SUDO precisa estar definido antes (vazio se já é root).
+rodar_com_recuperacao() { # rótulo, comando...
+  local rotulo="$1"; shift
+  local tentativa=0 causa recuperou
+  while :; do
+    tentativa=$((tentativa+1))
+    ULTIMA_SAIDA="$(mktemp)"
+    echo "$rotulo"
+    # shellcheck disable=SC2086
+    $SUDO env DEBIAN_FRONTEND=noninteractive "$@" 2>&1 \
+      | tee "$ULTIMA_SAIDA"
+    local codigo="${PIPESTATUS[0]}"
+    [ "$codigo" -eq 0 ] && { ULTIMA_CAUSA=""; return 0; }
+    causa="$(classificar_erro "$ULTIMA_SAIDA")"
+    ULTIMA_CAUSA="$causa"
+    [ "$tentativa" -ge 3 ] && return "$codigo"
+    recuperou=""
+    case "$causa" in
+      trava)
+        echo "Outro programa está usando o instalador de pacotes; esperando ele terminar pra tentar de novo..."
+        sleep "${RETRO_APT_ESPERA_SEG:-20}"
+        recuperou=1 ;;
+      dpkg-interrompido)
+        echo "Instalação anterior interrompida; consertando o instalador de pacotes (dpkg --configure -a)..."
+        # shellcheck disable=SC2086
+        $SUDO "$DPKG_CMD" --configure -a 2>&1 | tee -a "$ULTIMA_SAIDA" \
+          && recuperou=1 ;;
+      quebrados)
+        echo "Pacotes quebrados atrapalhando; consertando (apt-get -f install)..."
+        # shellcheck disable=SC2086
+        $SUDO env DEBIAN_FRONTEND=noninteractive "$APT_BIN" \
+          -o DPkg::Lock::Timeout=300 -f install -y 2>&1 \
+          | tee -a "$ULTIMA_SAIDA" && recuperou=1 ;;
+      repositorio)
+        echo "Repositório falhou; atualizando a lista tolerando o quebrado e tentando de novo..."
+        # update tolerante: repo quebrado não derruba os outros
+        # shellcheck disable=SC2086
+        $SUDO env DEBIAN_FRONTEND=noninteractive "$APT_BIN" \
+          -o DPkg::Lock::Timeout=300 update --fix-missing 2>&1 \
+          | tee -a "$ULTIMA_SAIDA" || true
+        recuperou=1 ;;
+      espaco|rede)
+        return "$codigo" ;;
+      *)
+        return "$codigo" ;;
+    esac
+    [ -n "$recuperou" ] || return "$codigo"
+    # install que falhou por fetch volta com --fix-missing
+    if [ "$causa" = "repositorio" ]; then
+      case " $* " in
+        *" install "*)
+          case " $* " in
+            *" --fix-missing "*) ;;
+            *) set -- "$@" --fix-missing ;;
+          esac ;;
+      esac
+    fi
+  done
 }
 
 case "$MODO" in
@@ -232,6 +378,7 @@ esac
 FALTA="$(faltantes)"
 if [ -z "$FALTA" ]; then
   echo "Todas as dependências já estão instaladas."
+  limpar_erro
   exit 0
 fi
 echo "Faltando (vou instalar tudo de uma vez):"
@@ -245,9 +392,12 @@ if [ "$(uname -m)" = "x86_64" ] \
   echo "Registrando a arquitetura 32-bit (pro Wine abrir instaladores)..."
   $SUDO dpkg --add-architecture i386 || echo "AVISO: não consegui registrar i386; .exe 32-bit pode não abrir."
 fi
-echo "Atualizando a lista de pacotes..."
-$SUDO env DEBIAN_FRONTEND=noninteractive "$APT_BIN" update \
-  || echo "AVISO: apt update falhou; tentando com a lista atual."
+# update tolerante: um repositório quebrado não pode derrubar a
+# instalação inteira; se a lista não atualizar, segue com a que
+# já existe e o install --fix-missing resolve o que der.
+rodar_com_recuperacao "Atualizando a lista de pacotes..." \
+  "$APT_BIN" -o DPkg::Lock::Timeout=300 update \
+  || echo "AVISO: a lista de pacotes não atualizou ($(causa_em_portugues "${ULTIMA_CAUSA:-outro}")); tentando instalar com a lista atual."
 
 ESCOLHIDOS=""; ESCOLHIDOS_OPCIONAIS=""; SEM_NOME=""
 for grupo in $FALTA; do
@@ -268,20 +418,23 @@ done
 [ -n "$SEM_NOME" ] && echo "Registro: sem pacote nesta versão do Mint, pulei sem problema:$SEM_NOME. Você não precisa fazer nada."
 
 FALHOU=0
+SAIDA_ESSENCIAL=""; CAUSA_ESSENCIAL=""
 if [ -n "$ESCOLHIDOS" ]; then
-  echo "Instalando tudo numa transação só:$ESCOLHIDOS"
   # shellcheck disable=SC2086
-  $SUDO env DEBIAN_FRONTEND=noninteractive \
-    "$APT_BIN" install -y --no-install-recommends $ESCOLHIDOS \
-    || FALHOU=1
+  rodar_com_recuperacao \
+    "Instalando tudo numa transação só:$ESCOLHIDOS" \
+    "$APT_BIN" -o DPkg::Lock::Timeout=300 install -y \
+    --no-install-recommends $ESCOLHIDOS || FALHOU=1
+  SAIDA_ESSENCIAL="$ULTIMA_SAIDA"; CAUSA_ESSENCIAL="$ULTIMA_CAUSA"
 fi
 # Opcionais depois, transação separada: tema/ícone que falhar
 # ou não existir nunca bloqueia o essencial.
 if [ -n "$ESCOLHIDOS_OPCIONAIS" ]; then
-  echo "Instalando os opcionais (temas, ícones, loja):$ESCOLHIDOS_OPCIONAIS"
   # shellcheck disable=SC2086
-  $SUDO env DEBIAN_FRONTEND=noninteractive \
-    "$APT_BIN" install -y --no-install-recommends $ESCOLHIDOS_OPCIONAIS \
+  rodar_com_recuperacao \
+    "Instalando os opcionais (temas, ícones, loja):$ESCOLHIDOS_OPCIONAIS" \
+    "$APT_BIN" -o DPkg::Lock::Timeout=300 install -y \
+    --no-install-recommends $ESCOLHIDOS_OPCIONAIS \
     || echo "Registro: algum opcional não instalou; o sistema segue sem ele, sem problema."
 fi
 
@@ -293,8 +446,9 @@ if ! command -v waydroid >/dev/null 2>&1; then
   if [ -n "${RETRO_SEM_WAYDROID_REPO:-}" ]; then
     echo "AVISO: repositório do Waydroid pulado (RETRO_SEM_WAYDROID_REPO)."
   elif curl -s https://repo.waydro.id | $SUDO bash; then
-    $SUDO env DEBIAN_FRONTEND=noninteractive \
-      "$APT_BIN" install -y waydroid || FALHOU=1
+    rodar_com_recuperacao "Instalando o Waydroid..." \
+      "$APT_BIN" -o DPkg::Lock::Timeout=300 install -y waydroid \
+      || FALHOU=1
   else
     echo "AVISO: não consegui adicionar o repositório do Waydroid (internet?)."
     FALHOU=1
@@ -334,13 +488,20 @@ for grupo in $(faltantes); do
 "
 done
 if [ -n "$RESTA" ]; then
-  echo "Não consegui instalar tudo agora. Você não precisa fazer"
-  echo "nada: o sistema segue funcionando e na próxima atualização"
-  echo "eu tento de novo. Enquanto isso, algum app (Bambu, .exe ou"
-  echo ".apk) pode não abrir. Faltou:"
+  # Erro permanente (20:08): causa em português + últimas linhas
+  # reais do apt gravadas pros Ajustes mostrarem ao reabrir, com
+  # botão Tentar de novo -- fechar a tela não apaga mais o erro.
+  CAUSA_TXT="$(causa_em_portugues "${CAUSA_ESSENCIAL:-outro}")"
+  gravar_erro "$CAUSA_TXT" "$SAIDA_ESSENCIAL" \
+    "$(printf '%s' "$RESTA" | tr '\n' ' ')"
+  echo "Não consegui instalar tudo agora. $CAUSA_TXT"
+  echo "O erro ficou registrado em Ajustes > Atualizações (não"
+  echo "some se fechar a tela). Enquanto isso, algum app (Bambu,"
+  echo ".exe ou .apk) pode não abrir. Faltou:"
   printf '%s' "$RESTA" | sed 's/^/  /'
   exit 1
 fi
 [ "$FALHOU" = 1 ] && echo "AVISO: alguma etapa falhou (veja acima), mas os pacotes conferiram."
+limpar_erro
 echo "Pronto: dependências instaladas e conferidas. Bambu, .exe e .apk abrem direto."
 exit 0
