@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""Icones v9.1 do Computador Retro: ORIGINAIS e limpos.
+"""Icones do Computador Retro: originais sobre fundinho branco.
 
 Pedido do Gustavo (2026-12-15): tirar o efeito de macOS antigo
 (brilho/reflexo/squircle de vidro) e deixar os aplicativos com os
 icones normais, originais. Spotify, Canva, Maps, ChatGPT, YouTube,
 Gmail, Firefox, Unity, WhatsApp e Telegram usam o icone original do
 app (assets/icones-originais/, fontes em FONTES.md). Os apps do
-sistema usam desenho flat moderno, sem gloss, sem reflexo e sem
-fundo preto, sobre transparencia.
+sistema usam desenho flat moderno, sem gloss e sem reflexo.
+
+Pedido do Gustavo (2026-12-24 15:10): "todos os apps devem ter um
+fundinho branco, igual ao do iPad". Todo icone gerado aqui ganha o
+squircle branco limpo atras do glifo/logo (sem gloss/reflexo velho),
+preservando cores e desenho; icone que ja e branco ganha sombra e
+borda sutis pra continuar legivel sobre o branco.
 Uso: gerar-icones-v9.py [HOME]"""
 import math, os, sys
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HOME = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~")
 PROJ = os.path.dirname(os.path.abspath(__file__))
@@ -24,7 +29,8 @@ SISTEMA = ["notas", "lembretes", "atalhos", "ajustes", "arquivos",
            "calculadora", "calendario", "camera", "galeria", "jogos",
            "relogio", "clima", "telefone", "traduzir", "terminal",
            "muse", "launchpad", "biblioteca", "navegador", "fotos", "musica",
-           "airdrop", "android", "ipa", "launcher", "skydive"]
+           "airdrop", "android", "ipa", "launcher", "skydive", "muft", "bambu",
+           "lixeira"]
 
 def fonte(s, bold=True):
     for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
@@ -199,6 +205,13 @@ def sistema(chave, s=512):
         for x in (.22, .50, .78):
             d.line([(s*x, s*.42), (c, s*.68)], fill=W, width=w)
         d.ellipse([c-s*.07, s*.64, c+s*.07, s*.78], fill=W)
+    elif chave == "muft":  # Muft Playground: roxo, M branco + play
+        d.rounded_rectangle([s*.08, s*.08, s*.92, s*.92], radius=s//5,
+                            fill=(191, 90, 242, 255))
+        d.text((c - s*.06, c), "M", font=fonte(int(s*.52)), fill=W,
+               anchor="mm")
+        d.polygon([(s*.66, s*.62), (s*.66, s*.86), (s*.86, s*.74)],
+                  fill=W)
     elif chave == "android":  # robozinho verde flat
         verde = (61, 220, 132, 255)
         d.rounded_rectangle([s*.24, s*.34, s*.76, s*.78], radius=s//12, fill=verde)
@@ -220,6 +233,36 @@ def sistema(chave, s=512):
                             fill=(90, 90, 96, 255))
         d.text((c, s*.50), "A", font=fonte(int(s*.34)),
                fill=(0, 113, 227, 255), anchor="mm")
+    elif chave == "bambu":  # carretel de filamento verde (Bambu Studio)
+        verde = (0, 174, 66, 255)
+        escuro = (0, 120, 52, 255)
+        d.ellipse([s*.14, s*.14, s*.86, s*.86], fill=verde)
+        d.ellipse([s*.24, s*.24, s*.76, s*.76], fill=escuro)
+        for raio in (.20, .155, .11):
+            d.ellipse([c-s*raio, c-s*raio, c+s*raio, c+s*raio],
+                      outline=(140, 240, 180, 255), width=max(5, s//64))
+        d.ellipse([c-s*.075, c-s*.075, c+s*.075, c+s*.075], fill=W)
+        # ponta do filamento saindo do carretel
+        d.line([(s*.72, s*.30), (s*.92, s*.16)], fill=verde,
+               width=max(8, s//36))
+    elif chave == "lixeira":  # cesto de arame cinza, como a do MacBook
+        cinza = (174, 174, 178, 255)
+        claro = (229, 229, 234, 255)
+        # corpo afunilando pra baixo, fundo claro translucido
+        d.polygon([(s*.24, s*.30), (s*.76, s*.30), (s*.70, s*.90),
+                   (s*.30, s*.90)], fill=claro)
+        w = max(6, s//36)
+        # arames verticais seguindo o funil
+        for x_topo, x_base in ((.34, .38), (.50, .50), (.66, .62)):
+            d.line([(s*x_topo, s*.32), (s*x_base, s*.88)],
+                   fill=cinza, width=w)
+        # contorno do corpo e base
+        d.line([(s*.24, s*.30), (s*.30, s*.90), (s*.70, s*.90),
+                (s*.76, s*.30)], fill=cinza, width=w, joint="curve")
+        # boca: elipse do aro
+        d.ellipse([s*.20, s*.20, s*.80, s*.36], outline=cinza,
+                  width=w)
+        d.ellipse([s*.20, s*.20, s*.80, s*.36], fill=None)
     return img
 
 def icone(chave):
@@ -236,15 +279,49 @@ def icone(chave):
         return Image.open(caminho).convert("RGBA")
     return sistema(chave)
 
+def fundinho_branco(img, s=512):
+    """Squircle branco estilo iPad atras do icone, sem gloss.
+
+    O glifo/logo entra aparado e encaixado em 80% do tile, com as
+    cores e o desenho intactos. Sombra suave da silhueta + borda
+    cinza bem leve: icone branco (Notas, Gmail...) continua
+    legivel sobre o fundinho branco, e o tile se separa de fundo
+    claro (Ajustes) sem virar moldura pesada."""
+    img = img.convert("RGBA")
+    caixa = img.getchannel("A").getbbox()
+    if caixa:
+        img = img.crop(caixa)
+    dentro = int(s * 0.80)
+    escala = min(dentro / img.width, dentro / img.height)
+    img = img.resize((max(1, round(img.width * escala)),
+                      max(1, round(img.height * escala))),
+                     Image.LANCZOS)
+    tile = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(tile)
+    margem = int(s * 0.02)
+    d.rounded_rectangle([margem, margem, s - margem - 1, s - margem - 1],
+                        radius=int(s * 0.235), fill=(255, 255, 255, 255),
+                        outline=(205, 212, 224, 255),
+                        width=max(2, s // 170))
+    x = (s - img.width) // 2
+    y = (s - img.height) // 2
+    sombra = Image.new("RGBA", img.size, (30, 40, 60, 0))
+    sombra.putalpha(img.getchannel("A").point(lambda a: a * 78 // 255))
+    sombra = sombra.filter(ImageFilter.GaussianBlur(max(2, s // 90)))
+    tile.alpha_composite(sombra, (x, y + max(2, s // 110)))
+    tile.alpha_composite(img, (x, y))
+    return tile
+
 def main():
     for chave in MARCA + SISTEMA:
-        grande = icone(chave)
+        grande = fundinho_branco(icone(chave))
         for tam in (48, 64, 128, 256):
             pasta = os.path.join(HOME, f".local/share/icons/liquidglass/apps/{tam}")
             os.makedirs(pasta, exist_ok=True)
             grande.resize((tam, tam), Image.LANCZOS).save(
                 os.path.join(pasta, f"{chave}.png"))
-    print(f"icones originais gerados: {len(MARCA)+len(SISTEMA)} apps "
+    print(f"icones gerados com fundinho branco: "
+          f"{len(MARCA)+len(SISTEMA)} apps "
           f"({len(MARCA)} de marca, sem gloss/reflexo)")
 
 if __name__ == "__main__":

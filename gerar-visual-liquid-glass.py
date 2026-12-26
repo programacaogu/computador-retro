@@ -100,7 +100,7 @@ LineWidth=1
 OuterStrokeColor=255;;255;;255;;205
 FillStartColor=255;;255;;255;;72
 FillEndColor=170;;215;;255;;38
-InnerStrokeColor=255;;255;;255;;36
+InnerStrokeColor=255;;255;;255;;80
 
 [PlankDockTheme]
 HorizPadding=2.6
@@ -218,7 +218,9 @@ ZoomPercent=155
     wall_abs = os.path.join(HOME, WALL_REL)
     # Todos os nomes de monitor provaveis (Xvfb usa "screen"), 4 areas
     mons = ["monitor0", "monitorscreen", "monitorVirtual1", "monitorHDMI1",
-            "monitoreDP1", "monitorDP1", "monitorVGA1"]
+            "monitoreDP1", "monitorDP1", "monitorVGA1", "monitorHDMI-1",
+            "monitorVGA-1", "monitoreDP-1", "monitorDP-1",
+            "monitorVirtual-1"]
     backdrop = ""
     for mon in mons:
         backdrop += f'      <property name="{mon}" type="empty">\n'

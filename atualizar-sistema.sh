@@ -227,8 +227,9 @@ chmod +x "$SCRIPT_DIR/atualizar-sistema.sh" "$SCRIPT_DIR/abrir-jogo" \
 # autostarts) sem esperar reinstalar; nao mexe em jogos/arquivos
 python3 "$SCRIPT_DIR/aplicar-visual-macbook-v9.py" >/dev/null 2>&1 || true
 if [ -n "${DISPLAY:-}" ]; then
-  pgrep -f "apps/dock_vigia.py$" >/dev/null 2>&1 || \
-    (python3 "$SCRIPT_DIR/apps/dock_vigia.py" >/dev/null 2>&1 &)
+  pkill -x plank >/dev/null 2>&1 || true
+  pgrep -f "apps/dock_vidro.py$" >/dev/null 2>&1 || \
+    (python3 "$SCRIPT_DIR/apps/abrir_app.py" "$SCRIPT_DIR/apps/dock_vidro.py" >/dev/null 2>&1 &)
 fi
 
 VERSAO_LOCAL="$VERSAO_REMOTA"

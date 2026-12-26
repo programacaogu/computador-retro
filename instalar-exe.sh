@@ -61,12 +61,32 @@ case "$ARQ" in
     ;;
 esac
 
-# Prefixo limpo, sem janelinha de mono/gecko travando a primeira vez.
+# Prefixo limpo, sem janelinha de mono/gecko travando a primeira vez
+# e sem winemenubuilder varrendo menu (mesmo ambiente do abrir-exe).
 export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-computador-retro}"
-export WINEDLLOVERRIDES="mscoree,mshtml="
+export WINEDLLOVERRIDES="mscoree,mshtml=,winemenubuilder.exe=d"
+export WINEDEBUG="-all"
 mkdir -p "$WINEPREFIX"
 if command -v wine >/dev/null 2>&1; then
+  # Prefixo novo já nasce enxuto: links antes do wineboot,
+  # que então não copia ~600 MB de DLLs (medido 2026-12-24:
+  # nasce com 62 MB em vez de 652 MB). Ver enxugar-prefixo-exe.py.
+  DIR_PRE="$(cd "$(dirname "$0")" && pwd)"
+  if [ -f "$DIR_PRE/enxugar-prefixo-exe.py" ] \
+     && command -v python3 >/dev/null 2>&1; then
+    python3 "$DIR_PRE/enxugar-prefixo-exe.py" --preparar \
+      "$WINEPREFIX" || true
+  fi
   wine wineboot --init >/dev/null 2>&1 || true
+  # Prefixo enxuto: as DLLs copiadas pelo wineboot (medido:
+  # 690 MB de cópias idênticas às do Wine instalado) viram link
+  # para o original e o prefixo cai para ~75 MB. Só linka o que
+  # é idêntico byte a byte; ver enxugar-prefixo-exe.py.
+  DIR="$(cd "$(dirname "$0")" && pwd)"
+  if [ -f "$DIR/enxugar-prefixo-exe.py" ] \
+     && command -v python3 >/dev/null 2>&1; then
+    python3 "$DIR/enxugar-prefixo-exe.py" "$WINEPREFIX" || true
+  fi
   echo
   echo "Pronto! Suporte a .exe instalado ($(wine --version 2>/dev/null))."
   echo "Clique num arquivo .exe ou rode: ./abrir-exe programa.exe"
