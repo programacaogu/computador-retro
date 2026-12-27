@@ -1,5 +1,29 @@
 # Novidades do Computador Retrô
 
+## v10.13.10 — publicado no GitHub em 2026-12-26 (relato do Gustavo 20:22)
+
+- **Verificar agora nunca roda infinito**: clicou na 10.13.8,
+  ficou "verificando" pra sempre e nem a senha perguntou.
+  Causas: etapas silenciosas sem teto (rede, conferência de
+  peças, ícones com saída só no log), único teto de 1 hora nos
+  Ajustes, diálogo de senha podendo nascer atrás da janela e
+  outra verificação (boot) segurando a trava em silêncio.
+- Agora: teto em cada etapa (rede 30s, conferência de peças
+  90s, ícones 240s, associações/Bambu 60s, instalação 30min),
+  progresso em linguagem simples com tempo decorrido, sem
+  nenhum sinal por 2 minutos (fora espera da senha) cancela
+  sozinho matando o grupo, diz o motivo e o botão vira
+  **Tentar de novo**. Senha espera no máximo 5 minutos e o
+  diálogo sobe/foca sempre na frente. Outra verificação
+  rodando: o clique espera com progresso, teto 2 minutos.
+- Teste Xvfb 1920x1080 sem compositor, casa isolada,
+  curl/apt/sudo dublês (`teste-verificando-infinito-2022.py`):
+  caminho completo clicou → senha na frente (foto
+  `verificando-infinito-senha.png`) → instalou → terminou
+  10.13.10; rede travada sem sinal cancelou sozinho com
+  motivo + Tentar de novo (foto
+  `verificando-infinito-cancelado.png`).
+
 ## v10.13.9 — publicado no GitHub em 2026-12-26 (relato do Gustavo 20:20)
 
 - **Linguagem simples, sem jargão**: foto da tela Atualizações

@@ -6651,6 +6651,15 @@ class Ajustes(tk.Tk):
         y = max(0, (dialogo.winfo_screenheight()
                     - dialogo.winfo_reqheight()) // 3)
         dialogo.geometry("+%d+%d" % (x, y))
+        # relato 20:22: "nem a senha ele vai perguntar" -- o
+        # dialogo podia nascer atras dos Ajustes (janela sem
+        # moldura do sistema). Sobe, foca e repete o lift.
+        dialogo.deiconify()
+        dialogo.lift()
+        dialogo.focus_force()
+        campo.focus_force()
+        dialogo.after(300, lambda: dialogo.winfo_exists()
+                      and (dialogo.lift(), campo.focus_force()))
         dialogo.grab_set()
 
     def _verificar(self):
@@ -6721,22 +6730,63 @@ class Ajustes(tk.Tk):
                     ["bash", script], stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, text=True, bufsize=1,
-                    env=ambiente)
-                # download do pacote pode levar minutos em
-                # internet lenta (o script aceita 600s); teto
-                # folgado aqui, sem travar a janela esperando
-                vigia = threading.Timer(3600, proc.kill)
-                vigia.daemon = True
+                    env=ambiente, start_new_session=True)
+                # Relato 20:22: "verificando rodando
+                # infinitamente, nem a senha perguntou". Antes
+                # o unico teto era 1 hora e etapa silenciosa
+                # (rede, conferencia, icones) nao dizia nada.
+                # Agora: sem nenhuma linha por X segundos (fora
+                # a espera da senha), cancela sozinho, mata o
+                # grupo inteiro e diz o motivo + tentar de novo.
+                resultado["inicio"] = time.time()
+                resultado["ultima_linha"] = time.time()
+                sem_sinal = float(os.environ.get(
+                    "RETRO_VERIFICAR_SEM_SINAL_SEG", "120"))
+                parar_vigia = threading.Event()
+
+                def vigiar():
+                    while not parar_vigia.wait(2):
+                        if proc.poll() is not None:
+                            return
+                        if resultado.get("pede_senha"):
+                            resultado["ultima_linha"] = time.time()
+                            continue
+                        if (time.time()
+                                - resultado.get("ultima_linha", 0)
+                                > sem_sinal):
+                            resultado["cancelado"] = (
+                                "Parei sozinho: fiquei "
+                                f"{int(sem_sinal)} segundos sem "
+                                "nenhum sinal da atualização, "
+                                "então ela travou. Nada foi "
+                                "alterado; clica em Tentar de "
+                                "novo. Se repetir, manda foto "
+                                "desta tela.")
+                            try:
+                                os.killpg(proc.pid, 9)
+                            except Exception:
+                                proc.kill()
+                            return
+
+                vigia = threading.Thread(target=vigiar,
+                                         daemon=True)
                 vigia.start()
                 try:
                     for linha in proc.stdout:
+                        resultado["ultima_linha"] = time.time()
                         if linha.strip() == "RETRO_PEDE_SENHA":
                             resultado["pede_senha"] = True
                             resultado["progresso"] = (
                                 "Preciso da sua senha uma vez só "
                                 "pra instalar tudo durante a "
                                 "atualização…")
+                            espera_senha = float(os.environ.get(
+                                "RETRO_SENHA_ESPERA_SEG", "300"))
+                            limite_senha = time.time() + espera_senha
                             while "senha" not in resultado:
+                                if time.time() > limite_senha:
+                                    resultado["senha"] = ""
+                                    break
                                 time.sleep(0.15)
                             try:
                                 proc.stdin.write(
@@ -6752,13 +6802,18 @@ class Ajustes(tk.Tk):
                             resultado["progresso"] = linha
                     proc.wait()
                 finally:
-                    vigia.cancel()
+                    parar_vigia.set()
                 codigo = proc.returncode
             except Exception as erro:
                 resultado["texto"] = (
                     f"Não consegui atualizar agora: {erro}. "
                     "Nada foi alterado.")
                 resultado["cor"] = "#ff453a"
+                return
+            if resultado.get("cancelado"):
+                resultado["texto"] = resultado["cancelado"]
+                resultado["cor"] = "#ff453a"
+                resultado["tentar_de_novo"] = True
                 return
             ultima = linhas[-1] if linhas else ""
             estado = {}
@@ -6847,13 +6902,20 @@ class Ajustes(tk.Tk):
                         resultado["texto"], resultado["cor"])
                     botao.cor = self.AZUL
                     botao.configure(cursor="hand2")
-                    botao.definir_texto("Verificar agora")
+                    botao.definir_texto(
+                        "Tentar de novo"
+                        if resultado.get("tentar_de_novo")
+                        else "Verificar agora")
                 return
             if (resultado.get("pede_senha")
                     and not resultado.get("dialogo_senha")):
                 resultado["dialogo_senha"] = True
                 self._pedir_senha_atualizacao(resultado)
             progresso = resultado.get("progresso", "")
+            decorrido = int(time.time()
+                            - resultado.get("inicio", time.time()))
+            if progresso and decorrido >= 5:
+                progresso = f"{progresso} ({decorrido}s)"
             if progresso.startswith("Baixando a versão"):
                 if not instalando[0] and botao.winfo_exists():
                     instalando[0] = True

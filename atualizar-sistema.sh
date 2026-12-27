@@ -110,18 +110,38 @@ trava_viva() {
   case "$cmd" in *atualizar-sistema*) return 0 ;; *) return 1 ;; esac
 }
 if ! mkdir "$LOCK" 2>/dev/null; then
-  if trava_viva "$LOCK" \
+  # Relato 20:22: clicar e ficar "verificando" sem senha pode
+  # ser a verificacao do boot ainda rodando segurando a trava.
+  # No clique (interativo), espera ela terminar com teto e
+  # progresso, em vez de sair calado ou rodar infinito.
+  if [ -n "${RETRO_ATUALIZACAO_INTERATIVA:-}" ]; then
+    espera_trava=0
+    while ! mkdir "$LOCK" 2>/dev/null; do
+      if ! trava_viva "$LOCK" && [ -f "$LOCK/pid" ]; then
+        rm -rf "$LOCK"; continue
+      fi
+      if [ "$espera_trava" -ge 120 ]; then
+        registrar "Outra verificação está demorando demais (2 minutos). Parei esta; clica em Tentar de novo daqui a pouco."
+        sair 1
+      fi
+      registrar "Outra verificação já está rodando; esperando ela terminar (${espera_trava}s)..."
+      sleep 5; espera_trava=$((espera_trava+5))
+    done
+    TRAVA_PEGA=1
+  elif trava_viva "$LOCK" \
        || { [ ! -f "$LOCK/pid" ] \
             && [ -n "$(find "$LOCK" -maxdepth 0 -mmin -2 \
                         2>/dev/null)" ]; }; then
     registrar "Outra verificação de atualização já está rodando."
     sair 0
   fi
-  registrar "Trava de atualização velha (desligamento no meio?) removida; verificando de novo."
-  rm -rf "$LOCK"
-  if ! mkdir "$LOCK" 2>/dev/null; then
-    registrar "Outra verificação de atualização já está rodando."
-    sair 0
+  if [ -z "${TRAVA_PEGA:-}" ]; then
+    registrar "Trava de atualização velha (desligamento no meio?) removida; verificando de novo."
+    rm -rf "$LOCK"
+    if ! mkdir "$LOCK" 2>/dev/null; then
+      registrar "Outra verificação de atualização já está rodando."
+      sair 0
+    fi
   fi
 fi
 echo $$ > "$LOCK/pid"
@@ -240,7 +260,8 @@ instalar_dependencias_durante() {
   DEPS_TENTOU=1
   local script_deps="$1" faltando_deps=""
   [ -f "$script_deps" ] || return 0
-  faltando_deps="$(bash "$script_deps" --conferir 2>/dev/null || true)"
+  registrar "Conferindo as peças do Bambu, EXE, APK e App Store..."
+  faltando_deps="$(timeout 90 bash "$script_deps" --conferir 2>/dev/null || true)"
   [ -n "$faltando_deps" ] || return 0
   registrar "Dependências faltando, instalando durante a atualização (tudo de uma vez): $(printf '%s' "$faltando_deps" | tr '\n' ' ')"
   if [ -n "${COMPUTADOR_RETRO_SEM_APT:-}" ]; then
@@ -284,7 +305,7 @@ instalar_dependencias_durante() {
     fi
   fi
   registrar "Instalando as peças que faltam agora, durante a atualização..."
-  timeout 3600 bash "$script_deps" --instalar 2>&1 | tee -a "$LOG"
+  timeout 1800 bash "$script_deps" --instalar 2>&1 | tee -a "$LOG"
   if [ "${PIPESTATUS[0]}" -eq 0 ]; then
     registrar "Dependências instaladas e conferidas durante a atualização."
   else
@@ -307,6 +328,7 @@ PY
   return 0
 }
 conferir_e_consertar() {
+  registrar "Conferindo o sistema e consertando o que precisar..."
   local consertos=0 auto="$HOME/.config/autostart" f nome
   mkdir -p "$auto" "$CONFIG_DIR"
 
@@ -326,7 +348,7 @@ conferir_e_consertar() {
   # escolha consciente posterior e nao se mexe. A propria
   # Dock tambem migra ao nascer, se o conferir nao rodar.
   local saida_dock
-  saida_dock="$(python3 - "$SCRIPT_DIR" <<'PY' 2>/dev/null || echo "DOCK_MIGRACAO=falhou"
+  saida_dock="$(timeout 30 python3 - "$SCRIPT_DIR" <<'PY' 2>/dev/null || echo "DOCK_MIGRACAO=falhou"
 import sys
 sys.path.insert(0, sys.argv[1] + "/apps")
 from dock_vidro import migrar_config_dock_herdada
@@ -401,6 +423,7 @@ EOF
   # registro no xfconf. Re-registra SEM -n (sobrescreve caminho
   # velho/morto); -n so como reserva pra propriedade nova.
   if [ -n "${DISPLAY:-}" ] && command -v xfconf-query >/dev/null 2>&1; then
+    xfconf-query() { timeout 5 command xfconf-query "$@"; }
     local tecla atual alvo="python3 $SCRIPT_DIR/apps/abrir_app.py $SCRIPT_DIR/apps/apps_v9.py spotlight"
     for tecla in "<Primary>space" "<Super>space"; do
       atual="$(xfconf-query -c xfce4-keyboard-shortcuts \
@@ -440,7 +463,7 @@ EOF
   # 2026-12-26 18:22: sistema ja era pra abrir EXE nativo; a
   # associacao so existia no setup UTM e nao chegava via
   # atualizacao). Idempotente, sem sudo, mescla mimeapps.
-  bash "$SCRIPT_DIR/associacoes/instalar-associacoes.sh" \
+  timeout 60 bash "$SCRIPT_DIR/associacoes/instalar-associacoes.sh" \
     >>"$LOG" 2>&1 || registrar "Autoconserto: associacoes nao registraram (veja o log)."
 
   # painel do Mint: nao ressuscita no hover (relato 18:22,
@@ -448,13 +471,13 @@ EOF
   # se ele saiu pro Mint de proposito, nao briga.
   if [ -f "$CONFIG_DIR/painel-mint-escondido" ] \
      || pgrep -f "apps/dock_vidro.py" >/dev/null 2>&1; then
-    sh "$SCRIPT_DIR/pc/painel-mint.sh" esconder >>"$LOG" 2>&1 || true
+    timeout 30 sh "$SCRIPT_DIR/pc/painel-mint.sh" esconder >>"$LOG" 2>&1 || true
   fi
 
   # Bambu Studio: Dock aponta pro abridor gerado; regenera o
   # abridor novo (erro visivel, reserva sem FUSE) na atualizacao
   if [ -f "$HOME/.local/opt/bambu-studio/BambuStudio.AppImage" ]; then
-    bash "$SCRIPT_DIR/pc/instalar-bambu.sh" --so-atalhos \
+    timeout 60 bash "$SCRIPT_DIR/pc/instalar-bambu.sh" --so-atalhos \
       >>"$LOG" 2>&1 || registrar "Autoconserto: atalhos do Bambu nao regeneraram (veja o log)."
   fi
 
@@ -468,7 +491,8 @@ EOF
   # Ajustes e tenta de novo na proxima conferencia; nunca
   # anuncia sucesso falso.
   local saida_icones status_icones
-  saida_icones="$(python3 "$SCRIPT_DIR/gerar-icones-v9.py" "$HOME" 2>&1)"
+  registrar "Conferindo os ícones..."
+  saida_icones="$(timeout 240 python3 "$SCRIPT_DIR/gerar-icones-v9.py" "$HOME" 2>&1)"
   status_icones=$?
   printf '%s\n' "$saida_icones" >> "$LOG"
   if [ "$status_icones" -ne 0 ]; then
@@ -506,11 +530,11 @@ TOKEN=""
 baixar() { # url, destino, limite_segundos (pacote pede mais)
   local limite="${3:-60}"
   if [ -n "$TOKEN" ]; then
-    curl -fsSL --max-time "$limite" \
+    curl -fsSL --connect-timeout 10 --max-time "$limite" \
          -H "Authorization: Bearer $TOKEN" \
          -H "Accept: application/vnd.github.raw+json" "$1" -o "$2"
   else
-    curl -fsSL --max-time "$limite" "$1" -o "$2"
+    curl -fsSL --connect-timeout 10 --max-time "$limite" "$1" -o "$2"
   fi
 }
 
@@ -524,7 +548,8 @@ else
   else
     URL_VERSAO="https://raw.githubusercontent.com/$REPO/$BRANCH/version.json"
   fi
-  if ! baixar "$URL_VERSAO" "$TMP_JSON"; then
+  registrar "Procurando versão nova..."
+  if ! baixar "$URL_VERSAO" "$TMP_JSON" 30; then
     registrar "Não consegui pesquisar o repositório $REPO (sem internet, repositório ainda não criado ou privado sem token). Tento de novo na próxima vez que ligar."
     gravar_status "sem-conexao-ou-repositorio" ""
     rm -f "$TMP_JSON"
